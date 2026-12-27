@@ -1,0 +1,483 @@
+# TASK.md — Swarm (working codename)
+
+> Open-source, ad-free, cross-platform BitTorrent client with built-in search (Prowlarr) and streaming.
+> Stack: **Rust core + Svelte 5 UI + Tauri 2** (desktop + mobile).
+> "Swarm" is a placeholder. The name lives in one place (`branding.toml`) so it can be renamed in one commit.
+
+You are the engineering agent. **Read `AGENT.md` first and follow it on every task.** This file says *what* to build and in *what order*. `AGENT.md` says *how well* it must be built. If the two conflict, stop and raise it (see 0.3). Do not resolve it silently.
+
+---
+
+## 0. Operating protocol
+
+### 0.1 Autonomous batches (one phase at a time)
+1. **A batch is one complete phase** (all of its `T.X.*` tasks). When the human approves a phase, work through every task in it, in dependency order, **without asking for approval between tasks**. A task whose dependency is `Blocked` does not start. If the dependency is `Needs human verification`, continue only if its code and automated checks pass, and list the risk in the phase report.
+2. **Stop at the phase gate.** After the last task, send the phase report (0.2) and wait. Never start the next phase without explicit approval.
+3. **Before starting a batch,** read `AGENT.md`, this file, and `PROGRESS.md`, then list every human decision or access the phase needs (section 2.2, devices, keys, accounts) in **one** message. If none block the start, begin immediately.
+4. **Optional tasks** that need an approval (T4.6, and all of Phase 8) are not part of a batch unless the human has approved them.
+5. **Batch order:** Phase 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 9. Phase 8 only if H3 becomes "go".
+6. Every task ends with code, tests, docs, the Definition of Done (`AGENT.md` §12), a commit, a Status Board update, and a new `PROGRESS.md` entry. Only then start the next task.
+7. Git: work on branch `phase/<n>-<name>`, at least one commit per task. Push the phase branch if a remote is configured. **Never merge into `main`** until the human approves the phase.
+8. Record every non-trivial technical choice as an ADR in `docs/adr/NNNN-title.md`. Each Phase-0 spike ends in an ADR.
+9. Follow the strict instructions in `AGENT.md` §0 at all times.
+
+### 0.2 Reporting
+After **each task**, append to `PROGRESS.md` (format in `AGENT.md` §0.5) and continue. At the **phase gate**, send one report:
+- **Tasks:** each task ID with its true status (Done / Blocked / Needs human verification).
+- **Verified by:** commands run and their actual results.
+- **Not verified:** what you could not run, why, and the exact steps for the human to check it.
+- **Decisions:** ADRs created or updated.
+- **Approval needed:** open questions, and what the next phase is.
+
+### 0.3 When blocked
+Block on a human only when:
+- A choice affects licensing, legal exposure, store policy, code signing, or user privacy.
+- An open decision (section 2.2) is required.
+- A spike shows a fixed decision (section 2.1) is not viable.
+- You would need to delete user data, rewrite git history, or add a network call that is not specified.
+- You are still unsure after reading the docs and source, or cannot access them.
+
+Do not stop the whole batch for one blocked task: finish every task that does not depend on it, then raise all blockers together. If nothing independent remains, ask immediately. A blocked task is never marked Done.
+
+```
+BLOCKED: <task id>
+Question: <one sentence>
+Checked: <docs/files/URLs you read>
+Options: A) ... (cost/risk)  B) ... (cost/risk)
+Recommendation: <A|B> because <reason>
+Still progressing on: <independent task ids, or none>
+```
+
+---
+
+## 1. Product
+
+### 1.1 Vision
+A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTorrent classic, without ads, bundled offers, telemetry, or accounts. It runs on Windows, macOS, Linux, and Android (iOS is gated, see H3). It can search for torrents through the user's Prowlarr and stream video while it downloads.
+
+### 1.2 Principles
+- **Core in Rust, UI is a view.** Svelte renders state and dispatches user intents. All logic, validation, persistence, networking, and orchestration is Rust.
+- **Honest and private by default.** No telemetry, no ads, no accounts, no network calls the user did not trigger (the update check is a visible, switchable setting).
+- **Reliable over clever.** Prefer proven components (librqbit, mpv, Media3, ExoPlayer-class players) over custom engines.
+- **Designed, not generated.** Material 3 Expressive, custom-built. See `AGENT.md` §10.
+
+### 1.3 Non-goals (v1)
+- Building our own BitTorrent engine, media decoder, or transcoder.
+- Reimplementing Prowlarr or its indexer definitions.
+- Web UI / remote control / headless daemon (the architecture must *allow* it later; do not build it).
+- Social features, accounts, cloud sync, built-in VPN, built-in content catalog or "discover" feeds.
+- Hosting or promoting any content or indexer. The app ships with **no** indexers or sources configured.
+- Online subtitle download (OpenSubtitles etc.). Only subtitles inside or beside the torrent in v1.
+
+---
+
+## 2. Decisions
+
+### 2.1 Fixed (change only via ADR + human approval)
+| ID | Decision |
+|---|---|
+| D1 | All logic in Rust. Svelte 5 + TypeScript renders and dispatches intents only. |
+| D2 | Tauri 2 shell. Desktop: Windows, macOS, Linux. Mobile: Android first; iOS gated by H3. |
+| D3 | Torrent engine: **librqbit** behind a `TorrentEngine` trait. Gaps are handled by the ladder in 3.4. |
+| D4 | Async runtime: tokio. |
+| D5 | Search: Prowlarr REST API (+ generic Torznab) behind a `SearchProvider` trait. |
+| D6 | Playback: tiered `PlayerBackend` (section 3.5). No custom media engine. |
+| D7 | UI: Svelte 5 (runes) + SvelteKit as a static SPA (`adapter-static`, SSR off). Own M3E component library in `packages/ui`. |
+| D8 | Persistence: SQLite with versioned migrations. |
+| D9 | IPC: typed commands + event channels, TypeScript bindings **generated** from Rust types. No hand-written duplicate types. |
+| D10 | No telemetry, analytics, ads, or accounts. Crash data stays local; the user may export a redacted diagnostics bundle. |
+| D11 | Monorepo: cargo workspace + pnpm workspace, tasks via `just`. |
+
+### 2.2 Open — need a human answer (do not guess)
+| ID | Question | Agent recommendation |
+|---|---|---|
+| H1 | Project license | GPL-3.0-or-later. Matches Prowlarr (GPL-3.0), is compatible with Apache-2.0/MIT deps and LGPL mpv, and keeps forks open. This is not legal advice; a human confirms. |
+| H2 | Final app name, bundle ID, icon | Keep the codename until decided. |
+| H3 | iOS: go / no-go | No-go for v1. Background torrenting is not viable on iOS and App Store acceptance of torrent clients is uncertain. Revisit after Android ships. |
+| H4 | Bundle Prowlarr as a desktop sidecar? | Not in v1. Connect to a user-run Prowlarr first (T4.1–T4.4). Sidecar is T4.6, optional, and has GPL and size implications. |
+| H5 | Distribution channels | GitHub Releases + F-Droid + Flathub + winget/Homebrew; Play Store later. |
+| H6 | Code signing | Unsigned dev builds are fine. For releases, investigate free OSS signing programs (e.g. SignPath Foundation) and note Apple Developer Program cost for macOS notarization. |
+| H7 | Default connection settings | DHT/PEX/LSD/uTP on. No auto-added public tracker lists. Encryption "prefer" if the engine supports it. |
+
+---
+
+## 3. Target architecture
+
+### 3.1 Layout
+```
+swarm/
+├─ Cargo.toml                 # workspace
+├─ justfile  rust-toolchain.toml  deny.toml  branding.toml
+├─ crates/
+│  ├─ swarm-domain/           # pure types: ids, enums, errors, value objects. No IO, no tokio.
+│  ├─ swarm-engine/           # TorrentEngine trait + librqbit adapter. Only crate that imports librqbit.
+│  ├─ swarm-search/           # SearchProvider trait + Prowlarr and Torznab clients
+│  ├─ swarm-stream/           # loopback HTTP range server, subtitle conversion, playback session logic
+│  ├─ swarm-store/            # SQLite persistence, migrations, settings, secrets abstraction
+│  ├─ swarm-core/             # application services: queue, scheduler, limits, orchestration, event bus
+│  ├─ swarm-ipc/              # DTOs + command/event definitions + binding generation
+│  └─ swarm-cli/              # dev/headless harness driving swarm-core (used by integration tests)
+├─ apps/
+│  └─ app/
+│     ├─ src-tauri/           # THIN Tauri crate: wiring, capabilities, plugins. No business logic.
+│     └─ ui/                  # SvelteKit SPA
+├─ packages/
+│  └─ ui/                     # @swarm/ui — M3E design system (tokens, shapes, components, gallery)
+├─ plugins/
+│  ├─ player-android/         # Kotlin Tauri plugin (Media3) — only if T0.4 selects it
+│  └─ platform-android/       # foreground service, storage access, permissions
+├─ docs/  (architecture.md, adr/, runbooks/, security/threat-model.md)
+├─ fuzz/                      # cargo-fuzz targets
+└─ xtask/                     # codegen, licensing report, release helpers
+```
+Dependency direction (enforced in CI by `cargo-deny`/`cargo-modules` checks): `domain ← engine/search/stream/store ← core ← ipc ← src-tauri`. Nothing depends "up". `swarm-core` talks to adapters only through traits defined in `swarm-domain` or the owning crate.
+
+### 3.2 The four seams (and no others)
+1. `TorrentEngine` — add/remove/pause/resume, file selection and priorities, stats, peers, trackers, piece map, open-stream, rate limits, session config. Adapter: librqbit.
+2. `SearchProvider` — search, list indexers, health. Adapters: Prowlarr, Torznab.
+3. `PlayerBackend` — see 3.5.
+4. `Store` — repositories over SQLite, plus `SecretStore` for API keys.
+
+Everything else is concrete code. Do not add traits "for testing" unless a test genuinely needs a fake; use in-process fakes in `#[cfg(test)]` or a `testing` module.
+
+### 3.3 Data flow
+- **Commands** (UI → Rust): typed request/response, validated in Rust, return `Result<T, AppError>` with stable error codes.
+- **Events** (Rust → UI): a coalesced snapshot/delta stream over a Tauri `Channel`. The core emits **at most ~2–4 Hz** for stats, immediately for state changes (added, finished, error). Never emit per-piece or per-packet events.
+- **State ownership:** Rust owns truth. The UI keeps a read-only projection (Svelte `$state`) rebuilt from snapshots + deltas, and it must recover from missed events by requesting a fresh snapshot.
+
+### 3.4 Engine-gap ladder
+When a required feature is missing from librqbit, apply in this order and document in an ADR:
+1. Implement it in `swarm-core` above the engine (queueing, scheduling, ratio/time limits, completion actions, per-torrent bookkeeping).
+2. Contribute upstream to librqbit (preferred for protocol features).
+3. Carry a small, documented vendored patch with a rebase plan.
+4. Replace the adapter (e.g. libtorrent-rasterbar through a custom `cxx` bridge). **Last resort,** needs human approval, because Rust bindings for libtorrent in the ecosystem are young and cross-compiling to Android multiplies cost.
+
+### 3.5 Playback tiers (`PlayerBackend`)
+- **Tier 1 — HTML5 `<video>` over loopback.** The Rust stream server serves the torrent file with HTTP Range support. Works wherever the platform WebView can decode the container/codecs. Subtitles: convert SRT (and simple ASS) to WebVTT in Rust and attach as `<track>`.
+- **Tier 2 — Native player when Tier 1 cannot play it** (MKV, HEVC, AC-3/DTS, multiple audio tracks, embedded subtitles):
+  - Android: Media3/ExoPlayer via a Kotlin Tauri plugin (reports audio/subtitle tracks natively).
+  - Desktop: libmpv embedding (Windows first; see research), else
+  - **Escape hatch on every platform:** "Open in external player" handing the loopback URL (or file path) to the system/default player (mpv, VLC, etc.).
+- The **player reports its own tracks.** We do not build a container prober. The UI shows whatever audio/subtitle tracks the active backend exposes and lets the user pick.
+- T0.4 decides which tiers ship in v1. Prefer fewer working tiers over more flaky ones.
+
+---
+
+## 4. Research notes (snapshot — re-verify in Phase 0)
+
+**Observed**
+- **librqbit** 9.0.1 is the current line seen on docs.rs (8.1.1 also seen). Feature flags/dependencies indicate: DHT, uTP (`librqbit-utp`), Local Service Discovery, UPnP port forwarding, rate limiting (`governor`), SOCKS5 proxy, PEX, fastresume, streaming with seek, torrent creation, pluggable session persistence, and "dynamic configurable storages" (release notes), which matters for Android storage.
+- The project README lists **sequential downloading as the default and only mode**. Verify whether 9.x offers rarest-first; it matters for swarm health and seeding efficiency.
+- A third-party client (NanoTorrent) states **no librqbit release implements BEP 52 (v2 torrents)** and carries patches for it, plus web-seed (BEP 19) support. Treat v2/hybrid torrents and web seeds as likely gaps.
+- **Not verified:** MSE/PE protocol encryption, per-file priorities beyond select/deselect, per-torrent rate limits, IP-filter/blocklist, network interface binding, super-seeding, tracker editing. T0.2 must answer each.
+- librqbit's own full HTTP API has no auth unless configured. **Do not expose it.** Use the embedded library API only.
+- **Tauri background plugin** (`tauri-plugin-background-service`) exists: Android uses a foreground service; iOS only gets BGTaskScheduler windows (~30 s every 15+ min) and is killed on force-quit. Conclusion: **continuous background torrenting on iOS is not realistic.**
+- **tauri-plugin-libmpv** (0.3.x): Windows fully tested; Linux "experimental, window embedding not working"; macOS untested; no mobile. It needs a transparent window and ships dynamic libs. Treat as Windows-only unless T0.4 proves more.
+- **Prowlarr** (OpenAPI seen at v2.0.5.x): `GET /api/v1/search?query=&indexerIds=-1&categories=&type=&limit=&offset=` with header `X-Api-Key`. Authentication is mandatory in v1+. The Torznab surface is per-indexer (`/{indexerId}/api?t=search`); there is intentionally no aggregate Torznab endpoint, so use `/api/v1/search` for aggregate search. Prowlarr is a separate .NET server (GPL-3.0); it cannot run on mobile, so mobile uses a remote Prowlarr. A generated Rust `prowlarr` crate exists but is young; we need ~4 endpoints, so a small hand-written client with contract tests is preferred.
+- **Material 3 Expressive:** the loading indicator is a looping morph through 7 of the 35 M3E shapes, intended for waits under ~5 s; longer progress uses the new wavy linear/circular indicators. Kotlin's `androidx.graphics.shapes` (RoundedPolygon + Morph) is the canonical shape engine. Flutter ports exist and are useful as references. `@material/web` is not expressive and should not be the base. A third-party "pure ESM M3E" web component library exists; it may be a **reference** only after a supply-chain review.
+- **Rust bindings to libtorrent** (`lt-rs`, `libtorrent-sys`) exist but are early-stage (0.1.x/1.0 with narrow API coverage), a reason D3 starts with librqbit.
+
+**Known platform risks to resolve by spike**
+- Android storage: scoped storage means plain filesystem paths may not reach user-chosen folders. Options: app-specific external dir, MediaStore, or SAF tree URIs exposed as file descriptors to a custom librqbit storage backend.
+- Android foreground-service type and time limits on recent Android versions.
+- Cleartext HTTP to a LAN Prowlarr on Android (network security config) and local-network permission prompts on newer iOS/Android.
+- Store policy for torrent clients (Google Play, Apple, F-Droid).
+
+---
+
+## 5. Feature requirements (uTorrent/BitTorrent parity)
+
+Legend: **P0** = MVP, **P1** = v1.0, **P2** = after. "Engine" column is a *hypothesis* for T0.2 to confirm (Y = observed, ? = verify, N = likely gap → ladder 3.4).
+
+### 5.1 Torrent management
+| Feature | Pri | Engine |
+|---|---|---|
+| Add via .torrent file, magnet link, URL, drag-drop, clipboard detection | P0 | Y |
+| Metadata fetch for magnets with live preview; choose files/folder before start | P0 | Y |
+| Pause / resume / remove (with or without data) / force recheck | P0 | Y/? |
+| Per-file select and priority (skip/low/normal/high) | P0/P1 | ? |
+| Queue: max active downloads/seeds, order, force-start | P0 | N → core |
+| Global and per-torrent rate limits; alternative-speed schedule | P0/P1 | Y/? |
+| Seeding goals: ratio and time limit, then pause/remove | P1 | N → core |
+| Labels / categories / save-path rules; incomplete vs complete directory; move on complete | P1 | core |
+| Completion actions: notification, open folder; optional "run program" (opt-in, warned) | P1 | core |
+| Create torrent (files/folder, trackers, private flag, piece size) | P1 | Y |
+| Watch folder for .torrent files (desktop) | P1 | Y |
+| Export/import settings and torrent list | P2 | core |
+| RSS auto-download rules | P2 | core |
+
+### 5.2 Network and privacy
+| Feature | Pri | Engine |
+|---|---|---|
+| Listen port (random/fixed), UPnP/NAT-PMP mapping, port-check hint | P0 | Y/? |
+| DHT, PEX, LSD, uTP, IPv6 | P0 | Y/? |
+| Protocol encryption (prefer/require/off) | P1 | ? |
+| SOCKS5 proxy (incl. proxy for peers/trackers) | P1 | Y |
+| **Bind to network interface** + "pause if interface drops" (VPN kill-switch) | P1 | ? |
+| IP blocklist import (ipfilter.dat / PeerGuardian formats) | P2 | ? |
+| BitTorrent v2 / hybrid, web seeds | P2 | N |
+
+### 5.3 Inspect
+| Feature | Pri |
+|---|---|
+| Torrent list: sort/filter/search, virtualized, multi-select, context menu | P0 |
+| Detail panes: general, files, peers (flags, client, speeds, progress), trackers (status, edit), pieces map and availability, speed graphs | P0 files/general, P1 rest |
+| Global stats and speed history | P1 |
+| Peer country (offline GeoIP, license-checked database) | P2 |
+
+### 5.4 Search (Prowlarr)
+| Feature | Pri |
+|---|---|
+| Configure Prowlarr URL + API key (stored in the OS keystore); connection test and health | P0 |
+| Aggregate search with category and indexer filters, sort by seeders/size/age, dedupe by info-hash, partial-failure reporting | P0 |
+| One-tap "Download" and "Stream" from a result; magnet and .torrent-URL handling through the backend | P0 |
+| Generic Torznab endpoint as a second provider | P1 |
+| Optional managed Prowlarr sidecar on desktop | P2 |
+
+### 5.5 Streaming
+| Feature | Pri |
+|---|---|
+| Stream a video file while downloading, with seeking; prioritizes pieces at the play cursor plus read-ahead and tail pieces | P0 |
+| Audio-track and subtitle-track selection as exposed by the active backend; external SRT/VTT/ASS found beside the video | P0 |
+| Resume position, watched state, next-episode autoplay in multi-file torrents | P1 |
+| Picture-in-picture, casting, chapters, playback speed | P2 |
+| "Open in external player" everywhere | P0 |
+
+### 5.6 App shell
+| Feature | Pri |
+|---|---|
+| Tray/menu-bar, start-on-login, single instance, `magnet:` and `.torrent` association (desktop) | P1 |
+| Notifications; Android foreground service with pause/resume actions | P0 (Android) |
+| Light/dark/AMOLED, dynamic color from seed (and system color on Android where available), density modes | P0 |
+| Adaptive layout: compact/medium/expanded window classes | P0 |
+| i18n-ready (English shipped); full keyboard navigation; screen-reader support | P0 |
+| Signed auto-update (desktop, user-switchable); store updates on mobile | P1 |
+| In-app log viewer, redacted diagnostics export | P1 |
+
+---
+
+## 6. Work breakdown
+
+Estimates are rough working-days for one engineer; use them to size, not to promise.
+
+### Phase 0 — Foundations and de-risking (spikes end in an ADR, not in shipped code)
+
+**T0.1 Repo, tooling, CI** (P0, 2d)
+- Cargo workspace, pnpm workspace, `rust-toolchain.toml`, `justfile` (`check`, `test`, `dev`, `build`, `android`), `deny.toml`, lint configs, pre-commit hooks, PR template, CODEOWNERS, `SECURITY.md`, `CONTRIBUTING.md`, ADR template.
+- CI matrix: Windows, macOS, Ubuntu (fmt, clippy `-D warnings`, tests, `cargo deny`, `cargo audit`, UI lint/type-check/tests). Android build job (emulator tests can come later).
+- Accept: a clean clone passes `just check` on all three OSes in CI; an intentionally bad PR (unused dep with banned license, failing clippy) is blocked.
+
+**T0.2 Engine evaluation spike** (P0, 3d) → ADR-0002
+- Build a throwaway harness around librqbit 9.x. Fill in the gap matrix for every "?" in section 5 (answer Y/N/Partial with evidence and version).
+- Measure: add a magnet, fetch metadata, download a legal public torrent (a Linux ISO), seed to a second local instance, 500-torrent list memory, startup with persisted state, behavior on forced kill and restart (no re-hash storm).
+- Confirm sequential vs rarest-first behavior and streaming piece prioritization.
+- Cross-compile the engine for `aarch64-linux-android`.
+- Accept: ADR lists each gap with its ladder step (3.4), effort estimate, and a go/no-go on librqbit. If no-go, use the BLOCKED template and do not start any task that depends on the engine choice.
+
+**T0.3 Tauri mobile spike** (P0, 3d) → ADR-0003
+- Run a "hello torrent" app on an Android emulator and a physical device: engine starts, downloads, survives screen-off with a foreground service, survives process kill and resumes.
+- Resolve the Android storage strategy (app-specific vs MediaStore vs SAF-backed storage) with a working prototype for the chosen option.
+- Determine foreground-service type and limits; notification actions; Wi-Fi-only toggle feasibility; cleartext-to-LAN configuration.
+- iOS: document feasibility and App Store risk only; **do not build** unless H3 changes.
+- Accept: ADR with measured battery/memory notes, chosen approach, and rejected alternatives.
+
+**T0.4 Playback capability spike** (P0, 3d) → ADR-0004
+- Build a test matrix: containers (MP4, MKV, WebM) × video (H.264, HEVC, VP9, AV1) × audio (AAC, AC-3, Opus) × multi-audio × embedded vs external subtitles, tested on WebView2, WKWebView, WebKitGTK, and Android WebView.
+- Prototype Tier 1 over a loopback Range server fed by a fake file. Prototype libmpv on Windows and Media3 on Android only far enough to read tracks and play.
+- Accept: ADR chooses which tiers ship in v1 per platform, with the matrix attached, and states the fallback ("open externally") per cell.
+
+**T0.5 Prowlarr contract spike** (P0, 1.5d) → ADR-0005
+- Run Prowlarr in Docker (pin a version); capture real responses for `/api/v1/system/status`, `/api/v1/indexer`, `/api/v1/search`, `/api/v1/health`, and a `.torrent` download through Prowlarr's proxy URL, using only legal test indexers or a local Torznab stub.
+- Decide: hand-written client vs generated. Define a minimal typed model and the error taxonomy (unreachable, auth, timeout, partial indexer failure).
+- Accept: recorded fixtures committed (secrets scrubbed); contract tests planned in T4.2.
+
+**T0.6 M3E feasibility spike** (P0, 3d) → ADR-0006
+- Port the RoundedPolygon + Morph algorithm to TypeScript (or WASM from Rust if faster; decide on measurement) with unit tests against reference outputs from Kotlin's `graphics-shapes`.
+- Prototype the morphing loading indicator and wavy progress with Svelte 5 + Canvas/SVG. Test on a low-end Android WebView.
+- Accept: sustained 60 fps (or documented fallback to 30 fps) on the target low-end device; `prefers-reduced-motion` produces a static alternative; ADR records rendering approach (SVG path vs Canvas vs CSS `clip-path`).
+
+**T0.7 IPC contract and codegen** (P0, 2d) → ADR-0007
+- Evaluate `tauri-specta` (or equivalent) for generating TypeScript bindings from Rust command/event types. Fallback: `specta`/`ts-rs` + a build step.
+- Define the error envelope `{ code, message_key, details }`, the event envelope, snapshot+delta rules, and the versioning policy.
+- Accept: a sample command and event round-trip with generated types; CI fails if generated bindings are stale.
+
+### Phase 1 — Headless core (no UI)
+
+**T1.1 Domain model** (P0, 2d) — `swarm-domain`
+- Newtypes: `InfoHash`, `TorrentId`, `FileIndex`, `Bytes`, `Rate`, `Percent`; enums for torrent state; `AppError` with stable codes; validation for magnets and paths.
+- Accept: property tests for parsing and path sanitization (reject `..`, absolute paths, reserved Windows names, NUL, over-long names, symlink traversal).
+
+**T1.2 Engine adapter** (P0, 5d) — `swarm-engine`
+- Implement `TorrentEngine` over librqbit: session config, add (magnet/file/url), metadata events, file selection, pause/resume/remove, stats, peers, trackers, rate limits, open-stream, graceful shutdown.
+- Only this crate imports librqbit. Expose librqbit failures as typed errors; never leak its types.
+- Accept: integration test with an in-process seeder and leecher over loopback completes a multi-file torrent with hash verification; shutdown during download resumes without a full re-hash.
+
+**T1.3 Store** (P0, 3d) — `swarm-store`
+- SQLite schema + migrations for torrents (app-level metadata, labels, queue order), settings, search history, playback positions. `SecretStore` trait with a complete OS-keychain implementation on desktop. The Android Keystore implementation is scope of T7.1; do not add a stub or plaintext fallback for it.
+- Accept: migration tests (forward-only, tested from every previous version); corrupt-DB recovery test; secrets never appear in the DB or logs.
+
+**T1.4 Core services** (P0, 5d) — `swarm-core`
+- Queue manager, rate-limit/scheduler, seeding goals, completion actions, event bus with coalescing, settings service, startup restore, shutdown ordering.
+- Accept: deterministic tests using an injectable clock; queue rules verified with property tests (never exceeds max active; order stable; force-start honored).
+
+**T1.5 CLI harness** (P0, 2d) — `swarm-cli`
+- Drive the full core from the terminal (add, list, stats, pause, limits). Used by integration/e2e tests and for debugging without UI.
+- Accept: scripted CI scenario adds a local torrent and verifies completion.
+
+### Phase 2 — UI shell and design system
+
+**T2.1 `@swarm/ui` foundations** (P0, 5d)
+- Tokens: HCT-based color roles from a seed (use a maintained color-utilities library), light/dark/AMOLED, type scale (self-hosted variable font; no CDN), M3E shape scale plus the shape-morph library from T0.6, elevation/state layers, **spring-based motion tokens** (expressive spatial/effects).
+- Component gallery route with every component in every state, theme, and density.
+- Accept: gallery passes automated axe checks; visual-regression baseline committed; zero hard-coded colors/radii outside tokens (lint rule).
+
+**T2.2 Core components** (P0, 8d)
+- Buttons, button groups, split buttons, FAB/FAB-menu, icon buttons, chips, switches/checkbox/radio, sliders, text fields, search bar/view, menus, dialogs, bottom/side sheets, snackbar, tooltip, tabs, navigation rail/bar/drawer (adaptive), toolbars, app bars, lists, cards, **virtualized data table**, progress (linear flat/wavy, circular flat/wavy), **morphing loading indicator** (plain and contained), carousel.
+- Accept: each component has keyboard support, focus-visible styling, ARIA semantics, RTL support, and reduced-motion behavior; unit tests (vitest + testing-library) for behavior; gallery snapshots.
+
+**T2.3 App shell and IPC client** (P0, 3d)
+- Routing, adaptive layout (window size classes), the single `ipc` module (the only place allowed to call Tauri `invoke`), the event projection store, error toasts keyed by error code, i18n scaffolding.
+- Accept: UI runs against a mock IPC in the browser (for fast dev and Playwright), and against the real core inside Tauri.
+
+### Phase 3 — Torrent management (parity features)
+
+**T3.1 List and add flows** (P0, 5d): torrent list, add dialog (file/magnet/URL/drag-drop/clipboard), metadata preview, file selection, save-path choice.
+**T3.2 Detail panes** (P0/P1, 6d): general, files (priorities), peers, trackers (add/remove/edit), pieces map, speed graphs.
+**T3.3 Queue, limits, scheduler, seeding goals** (P0/P1, 4d): UI + core wiring.
+**T3.4 Settings** (P0, 4d): connection, speed, BitTorrent, paths, proxy, interface binding, UI, advanced; every setting validated in Rust with inline errors.
+**T3.5 Create torrent, watch folder, labels** (P1, 4d).
+**T3.6 Engine-gap closures** (P0/P1, variable): implement each gap decision from ADR-0002 (ladder 3.4).
+- Accept for Phase 3 overall: an end-to-end test adds, downloads, pauses, resumes, restarts the app, seeds to a ratio goal, and removes with data, on all desktop OSes; the list stays at 60 fps with 2,000 torrents (synthetic).
+
+### Phase 4 — Search (Prowlarr)
+
+**T4.1 Provider trait and Prowlarr client** (P0, 3d) — `swarm-search`
+- Minimal typed client: status, indexers, health, search (query, categories, indexerIds, limit, offset), `.torrent` fetch through the proxy URL, `X-Api-Key` auth, timeouts, retries with jitter, cancellation.
+- Accept: handles unreachable/401/timeouts/partial results with distinct typed errors; no API key in logs or error messages.
+
+**T4.2 Contract and security tests** (P0, 2d)
+- Fixture-based contract tests (wiremock) built from T0.5 captures; an optional Docker-based live test behind a feature flag.
+- SSRF controls for result `downloadUrl`/`magnetUrl`: only follow URLs on the configured Prowlarr origin or valid `magnet:` URIs; cap size, redirects, and content type; reject private-range redirects to other hosts.
+- Accept: malicious-result tests pass (HTML/JS in titles, huge sizes, bogus hashes, redirect to an internal address).
+
+**T4.3 Search UX** (P0, 4d): debounced search, in-flight cancel, filters, sort, dedupe by info-hash, health badges (seeders/leechers), per-indexer failure banner, empty/error/loading states using the M3E loading indicator.
+**T4.4 Settings and onboarding** (P0, 2d): Prowlarr URL + key, test connection, clear explanation that the app ships with no indexers and Prowlarr is user-provided.
+**T4.5 Torznab provider** (P1, 2d).
+**T4.6 Managed Prowlarr sidecar (desktop, optional)** (P2, 6d): only after H4 approval. Lifecycle, port selection, API-key bootstrap, health, shutdown, GPL source-offer obligations, installer size impact. Document an ADR first.
+
+### Phase 5 — Streaming and playback
+
+**T5.1 Loopback stream server** (P0, 4d) — `swarm-stream`
+- Bind `127.0.0.1` on a random port; per-session unguessable token in the path; strict `Host` check (anti DNS-rebinding); no CORS; correct `Range`/`206`/`416`/`Content-Type`/`Accept-Ranges`; backpressure; cancels on client disconnect.
+- Engine `open_stream` drives piece prioritization (play cursor + read-ahead window + tail pieces for containers that need an index at the end).
+- Accept: seek-heavy tests against a slow simulated swarm; no stalls on forward seeks into undownloaded regions beyond the expected wait; server rejects requests without a valid token/host.
+
+**T5.2 Subtitle pipeline** (P0, 3d): detect sidecar `.srt/.vtt/.ass`, decode with encoding detection, convert SRT/ASS to WebVTT for Tier 1; fuzz the converter.
+**T5.3 Tier 1 player UI** (P0, 4d): custom M3E video controls over `<video>`, buffering state tied to piece availability (show "waiting for pieces", not an infinite spinner), error fallback to "Open externally".
+**T5.4 Tier 2 backends** (per ADR-0004, 6–10d): Android Media3 plugin and/or Windows libmpv, implementing `PlayerBackend` (load, play/pause/seek, tracks, select audio/subtitle, position events, errors).
+**T5.5 Playback state and playlists** (P1, 3d): resume position, watched flag, natural-sort episode order, autoplay next.
+**T5.6 External-player handoff** (P0, 1.5d): per-platform launch with a validated URL/path; no shell string interpolation.
+- Accept for Phase 5: play a legal test video (e.g. Blender open-movie torrent) while it downloads, switch audio and subtitle tracks on supported backends, seek, close and resume, and fall back to external player when the backend reports "unsupported".
+
+### Phase 6 — Desktop polish and release
+
+**T6.1 Native integration** (P1, 4d): tray/menu bar, start-on-login, single instance, `magnet:`/`.torrent` association, notifications, window state.
+**T6.2 Packaging** (P1, 4d): installers (MSI/NSIS, DMG, AppImage/deb/rpm, Flatpak manifest), reproducible-build notes, SBOM, third-party license report generation.
+**T6.3 Updater** (P1, 3d): signed updates, user-switchable, release-channel aware, rollback guidance.
+**T6.4 Performance pass** (P1, 3d): against budgets in `AGENT.md` §9, with profiles attached to the PR.
+
+### Phase 7 — Android
+
+**T7.1 Android platform plugin** (P0, 6d): foreground service + notification actions, Android Keystore-backed `SecretStore`, wake/Wi-Fi locks as justified by T0.3, storage backend (per ADR-0003), runtime permissions, "Wi-Fi only" and battery-aware settings.
+**T7.2 Mobile UX** (P0, 6d): compact layouts, bottom navigation, sheets instead of dialogs, predictive back, share-sheet and `magnet:` intent handling, edge-to-edge, system dynamic color.
+**T7.3 Mobile hardening** (P0, 4d): process-death recovery, low-storage handling, Doze behavior, emulator smoke tests in CI, APK/AAB size budget.
+**T7.4 Release** (P1, 3d): signed AAB/APK, F-Droid metadata (no proprietary deps), store-listing text that does not promote infringement.
+
+### Phase 8 — iOS (blocked on H3)
+Only if H3 flips to "go": foreground-only operation, streaming-first, explicit user expectations, App Store policy review. No work before approval.
+
+### Phase 9 — Hardening and 1.0
+**T9.1 Security review** (P0, 4d): update the threat model; run cargo-fuzz targets for ≥ 1 h each in CI nightly; dependency review; Tauri capability audit (least privilege per window); CSP audit.
+**T9.2 Accessibility and i18n audit** (P0, 3d): screen readers (NVDA/VoiceOver/TalkBack), keyboard-only, contrast, reduced motion, large text, RTL pseudo-locale.
+**T9.3 Soak and chaos** (P0, 3d): 72-hour soak with 100+ torrents; kill -9 tests; disk-full; network flap; clock changes.
+**T9.4 Docs and release** (P0, 2d): README with honest feature/limitation list, `ARCHITECTURE.md`, user guide, legal notice (no content, user responsibility), `CHANGELOG.md`, v1.0 tag.
+
+---
+
+## 7. Cross-cutting requirements (apply to every task)
+- **No UI logic leaks:** parsing, validation, state machines, rate math, queue rules, URL/magnet handling are Rust. The UI formats numbers/dates for display (Intl) and nothing more.
+- **Untrusted input everywhere:** torrent names, file paths, tracker URLs, peer data, indexer results, subtitle files, and Prowlarr responses are hostile until validated. See `AGENT.md` §5.
+- **Resilience:** every long operation is cancellable, has a timeout, and reports progress. App kill at any instant must not corrupt state or lose a completed download.
+- **Privacy:** the only outbound connections are torrent-protocol traffic, user-configured Prowlarr, user-initiated downloads, and the optional update check.
+- **Cross-platform parity:** if a feature differs by platform, the difference is explicit in code (`cfg`), in settings UI, and in docs.
+
+## 8. MVP definition (first usable release, "v0.1")
+Desktop (Windows + Linux + macOS): add torrents (file/magnet), manage queue and limits, file selection, detail panes, settings, Prowlarr search + one-tap download, Tier 1 streaming with external-player fallback, tray, signed installers where possible. M3E UI complete for these screens. Android MVP follows as v0.2.
+
+---
+
+## 9. Status Board (agent keeps this current)
+
+Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verification`, `Done`. `Done` means every acceptance criterion was run and passed.
+
+| Task | Status |
+|---|---|
+| T0.1 | Not started |
+| T0.2 | Not started |
+| T0.3 | Not started |
+| T0.4 | Not started |
+| T0.5 | Not started |
+| T0.6 | Not started |
+| T0.7 | Not started |
+| T1.1 | Not started |
+| T1.2 | Not started |
+| T1.3 | Not started |
+| T1.4 | Not started |
+| T1.5 | Not started |
+| T2.1 | Not started |
+| T2.2 | Not started |
+| T2.3 | Not started |
+| T3.1 | Not started |
+| T3.2 | Not started |
+| T3.3 | Not started |
+| T3.4 | Not started |
+| T3.5 | Not started |
+| T3.6 | Not started |
+| T4.1 | Not started |
+| T4.2 | Not started |
+| T4.3 | Not started |
+| T4.4 | Not started |
+| T4.5 | Not started |
+| T4.6 | Not started |
+| T5.1 | Not started |
+| T5.2 | Not started |
+| T5.3 | Not started |
+| T5.4 | Not started |
+| T5.5 | Not started |
+| T5.6 | Not started |
+| T6.1 | Not started |
+| T6.2 | Not started |
+| T6.3 | Not started |
+| T6.4 | Not started |
+| T7.1 | Not started |
+| T7.2 | Not started |
+| T7.3 | Not started |
+| T7.4 | Not started |
+| T9.1 | Not started |
+| T9.2 | Not started |
+| T9.3 | Not started |
+| T9.4 | Not started |
+
+| Phase gate | Human approval |
+|---|---|
+| Phase 0 | Pending |
+| Phase 1 | Pending |
+| Phase 2 | Pending |
+| Phase 3 | Pending |
+| Phase 4 | Pending |
+| Phase 5 | Pending |
+| Phase 6 | Pending |
+| Phase 7 | Pending |
+| Phase 9 | Pending |
+
+**Open human decisions:** H1 license · H2 name/bundle ID · H3 iOS · H4 Prowlarr sidecar · H5 distribution · H6 signing · H7 default connection settings
