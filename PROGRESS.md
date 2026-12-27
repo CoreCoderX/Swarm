@@ -143,3 +143,70 @@ delete older entries. Format follows `AGENT.md` §0.5.
   2026-12-27); Tauri 2 Google Play guide (Android 7.0 / API 24).
 - Commit: 17c29a7 (work; this entry is committed separately).
 - Next: T0.3 Tauri mobile spike (ADR-0003).
+
+## 2026-12-28 00:58 — T0.3 Tauri mobile spike — Needs human verification
+
+- Last job done: Built the Tauri 2 Android hello-torrent spike and recorded
+  ADR-0003. Added the workspace plugin `tauri-plugin-platform-android` (Rust
+  `plugin::Builder` + Kotlin `PlatformPlugin`, `SwarmForegroundService` of type
+  `dataSync`, `SwarmForegroundState` snapshot, `SwarmNotifications` channel and
+  Pause/Resume/Stop actions, manifest/resources), the throwaway `hello.rs`
+  engine/poller (librqbit 9.1.0 session over app-specific external storage
+  `<getExternalFilesDir>/swarm/{downloads,session,hello-state.json,hello-status.json}`,
+  rate limit, persisted state, launch extras) and the Svelte hello page
+  (`src/lib/ipc.ts`, `+page.svelte`). Extended `spikes/engine` with the `serve`
+  seeder/tracker scenario and `justfile` with `android-init`/`android`.
+  Recorded the ringbuf advisory analysis (RUSTSEC-2026-0293) in `deny.toml` and
+  `.cargo/audit.toml`, added `.tauri` to hygiene/secrets/gitignore and a
+  version to the plugin path dependency (cargo-deny wildcard).
+- Files: `plugins/platform-android/**`, `apps/app/src-tauri/src/{lib.rs,hello.rs}`,
+  `apps/app/src-tauri/Cargo.toml`,
+  `apps/app/ui/{package.json,src/lib/ipc.ts,src/routes/+page.svelte}`,
+  `spikes/engine/{src/serve.rs,src/main.rs,src/util.rs,README.md}`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `justfile`, `Cargo.toml`,
+  `Cargo.lock`, `pnpm-lock.yaml`, `deny.toml`, `.cargo/audit.toml`,
+  `.gitignore`, `xtask/src/{hygiene.rs,secrets.rs}`, `xtask/tests/hygiene.rs`,
+  `TASK.md`.
+- Verified: `just check` exit 0 (fmt, clippy `-D warnings`, Rust tests
+  swarm-app 4 / plugin 6 / xtask 9+7, hygiene 65 files, secrets 102 files,
+  cargo deny advisories/bans/licenses/sources ok, cargo audit with one allowed
+  unmaintained warning, prettier, eslint, svelte-check 0 errors/0 warnings,
+  7 UI tests, SPA build). Android: debug x86_64 APK built (249.3 MB universal,
+  targetSdk 37, minSdk 24) and installed on AVD `Medium_Phone_API_36.1`
+  (Android 16 / API 36): cold-start HTTP torrent add + 64 MiB download with
+  matching SHA-256; notification Pause/Resume/Stop via real taps; screen-off
+  survival (progress 28.8 -> 38.8 MB in 10 s, `isForeground=true`,
+  foregroundId 4201, `dataSync`); `kill -9` at 90.2% and cold relaunch
+  restored from fastresume to seeding (SHA matched; seeder 68,583,424 B
+  uploaded = 102.2%); Wi-Fi-only pause on LTE and resume on Wi-Fi; cleartext
+  proof (APK rebuilt with `usesCleartextTraffic=false` still fetched
+  `http://10.0.2.2` torrent/tracker and downloaded all 64 MiB; seeder
+  67,108,864 B = 1.0x, announces 82). Memory PSS: 118,251 KiB UI-only stopped;
+  125,920 KiB background/screen-off active download; 134,108 KiB seeding;
+  170,586-179,764 KiB foreground/stalled runs. Battery window (46.1 s,
+  simulated unplugged, screen off, active 1 MiB/s): emulator computed drain
+  0 mAh (unusable), app UID 0.00119 mAh, CPU 5.01 s, 36 notification
+  wakelocks 7.80 s, Wi-Fi 37.98 MB rx / 451 KB tx; a 62 s stalled run showed
+  49 wakelocks 9.88 s. The 6 h `dataSync` timeout was not waited out.
+  Cleanup after gates (reclaimed 15,401 MB): deleted `spikes/engine/out`
+  (192.0 MB), `spikes/engine/target` (1,386.5 MB), root `target`
+  (12,554.8 MB), gitignored `gen/android` (1,248.9 MB), plugin `.tauri` and
+  `build` (0.9 MB), and temporary logs/screens/measurement directories
+  (~18.1 MB); the Android emulator was killed and Gradle daemons stopped.
+- Not verified: physical Android device (none attached; run the same APK and
+  flow on hardware); `ACCESS_LOCAL_NETWORK` runtime grant/deny on Android 17 /
+  API 37 (no system image; state normalised to `unknown` on API 36); real 6 h
+  `dataSync` timeout and deep-Doze behaviour (45 s window stayed
+  `mState=INACTIVE`); real battery drain; iOS (not built per H3; foreground-only
+  feasibility and App Store risk documented in ADR-0003); a second download
+  against the same seeder stalled at 4 MiB in one measurement run and was not
+  reproduced in the clean run (re-check in T1.2 with an in-process seeder);
+  Android build emits one `unused_must_use` warning from Tauri's mobile entry
+  wrapper (documented in ADR-0003, T7.1 follow-up). Human: confirm the
+  RUSTSEC-2026-0293 reachability-based ignore in `deny.toml`.
+- Sources: ADR-0003 (Android FGS timeout/types and local-network docs, Apple
+  guideline 2.5.4, background task docs, TorrentFreak 2009, librqbit /
+  librqbit-utp / tauri-macros source paths); TASK.md T0.3; AGENT.md §0, §3.2,
+  §12, §16.
+- Commit: f352b27 (work; this entry is committed separately).
+- Next: T0.4 Playback capability spike (ADR-0004).

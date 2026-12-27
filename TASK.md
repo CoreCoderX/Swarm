@@ -424,7 +424,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 |---|---|
 | T0.1 | Needs human verification |
 | T0.2 | Needs human verification |
-| T0.3 | Not started |
+| T0.3 | Needs human verification |
 | T0.4 | Not started |
 | T0.5 | Not started |
 | T0.6 | Not started |
