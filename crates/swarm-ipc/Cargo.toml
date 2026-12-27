@@ -1,0 +1,20 @@
+[package]
+name = "swarm-ipc"
+description = "IPC contract types for Swarm: error envelope, event envelope, snapshot/delta sample DTOs, and protocol constants."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+specta-typescript = "0.0.16"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

@@ -20,26 +20,30 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                  | Phase 0 state                              |
-| --------------------- | ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors, path sanitization; no IO/tokio _(planned, T1.1)_ | absent                                     |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + librqbit adapter _(planned, T1.2)_                                      | evaluated in ADR-0002                      |
-| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                        | contract in ADR-0005                       |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_       | evaluated in ADR-0004                      |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, settings, secret abstraction _(planned, T1.3)_                  | absent                                     |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                            | absent                                     |
-| `crates/swarm-ipc`    | lib  | IPC DTOs, command/event contracts, binding generation _(planned, T0.7)_                         | absent                                     |
-| `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                        | absent                                     |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 wiring: plugins, capabilities, command forwarding _(planned, T0.3/T0.7)_           | absent                                     |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes) _(planned, T2.3)_                                         | absent                                     |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                               | tooling + `truncateText`; shapes from T0.6 |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners; binding generation added in T0.7       | present                                    |
-| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                              | absent                                     |
-| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                      | absent                                     |
+| Path                  | Kind | Responsibility                                                                                  | Phase 0 state                                                                   |
+| --------------------- | ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors, path sanitization; no IO/tokio _(planned, T1.1)_ | absent                                                                          |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + librqbit adapter _(planned, T1.2)_                                      | evaluated in ADR-0002                                                           |
+| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                        | contract in ADR-0005                                                            |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_       | evaluated in ADR-0004                                                           |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, settings, secret abstraction _(planned, T1.3)_                  | absent                                                                          |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                            | absent                                                                          |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                          | present: `AppError`, `EventEnvelope`, sample contract                           |
+| `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                        | absent                                                                          |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                   | present: hello spike + sample command + `export_bindings` (T0.3/T0.7)           |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                           | present: hello screen, typed IPC module, generated bindings, Vitest (T0.3/T0.7) |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                               | tooling + `truncateText`; shapes from T0.6                                      |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                         | present                                                                         |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                              | absent                                                                          |
+| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                      | present: `platform-android` (T0.3); player plugins later                        |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
-Nothing depends upward.
+Nothing depends upward. `crates/swarm-ipc` depends only on `serde` and `specta`
+(no Tauri, no platform code); `apps/app/src-tauri` depends on `swarm-ipc` and
+`tauri-plugin-platform-android`. Command metadata is read from
+`#[tauri::command]` functions in `apps/app/src-tauri` and rendered into
+`apps/app/ui/src/lib/ipc/bindings.ts` by `apps/app/src-tauri/src/bin/export_bindings.rs`.
 
 ## 3. Tooling and quality gates
 
@@ -51,17 +55,67 @@ Nothing depends upward.
 - `cargo-deny` checks licenses against `deny.toml`, wildcard bans, and
   crates.io-only sources; `cargo-audit` checks RustSec advisories.
 - UI: Prettier, ESLint (flat config; `eslint-plugin-svelte`), TypeScript strict
-  mode, Vitest.
+  mode, Vitest (including the IPC module's mock-IPC tests).
+- IPC bindings: `just bindings` regenerates
+  `apps/app/ui/src/lib/ipc/bindings.ts` with `tauri-specta` 2.0.0-rc.30;
+  `just bindings-check` fails when the committed file is stale and is part of
+  `just check`, which CI runs on Linux, macOS and Windows. The generated file
+  is committed, excluded from Prettier/ESLint (raw generator output), checked
+  by `svelte-check`, exercised by Vitest, and scanned by `xtask hygiene`.
 
-## 4. Data flow and IPC contract _(planned, ADR-0007)_
+## 4. Data flow and IPC contract (ADR-0007)
 
+- **Layers:** `crates/swarm-ipc` defines the wire types and pure contract
+  logic (`AppError`, `EventEnvelope<T>`, `IPC_PROTOCOL_VERSION`, sample DTOs).
+  `apps/app/src-tauri/src/ipc.rs` owns the single `builder()` command list and
+  forwards commands; `apps/app/src-tauri/src/bin/export_bindings.rs` writes or
+  checks the generated TypeScript. In the UI,
+  `apps/app/ui/src/lib/ipc/` is the only module allowed to call Tauri:
+  `bindings.ts` (generated), `index.ts` (normalized command wrappers and
+  sample stream helper), `errors.ts` (envelope normalization and message
+  catalog), and `projection.ts` (snapshot + delta reducer). Components import
+  only from `#lib/ipc/index.ts`.
 - **Commands** (UI → Rust): typed request/response, validated in Rust, return
-  `Result<T, AppError>` with stable `code` and `message_key`.
-- **Events** (Rust → UI): coalesced snapshots/deltas over a Tauri `Channel`;
-  stats at ≤ 4 Hz, state transitions immediately, never per-piece or per-packet.
-- **State ownership:** Rust owns truth; the UI keeps a read-only projection built
-  from snapshots + deltas and recovers from missed events by requesting a fresh
-  snapshot.
+  `Result<T, AppError>` with the exact wire envelope
+  `{ "code": string, "message_key": string, "details": { [key: string]: string } }`
+  (`message_key` is snake_case as specified in TASK.md T0.7; payload DTO fields
+  are camelCase). `code` is a stable `snake_case` identifier; `message_key` is
+  an i18n key localized by the UI's English catalog (Rust never sends prose);
+  `details` is always present and holds only short machine tokens (field/rule
+  names, limits, operation/context tokens), never raw error text or secrets.
+  Unknown codes/keys fall back to `error.ipc.internal`; non-envelope
+  rejections from the framework or transport are normalized by the UI to
+  `ipc_unavailable` (`error.ipc.unavailable`).
+- **Events** (Rust → UI): streaming commands take a per-call
+  `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
+  domain streams. The envelope is
+  `{ "protocolVersion": number, "seq": number, "emittedAtMs": number, "payload": T }`.
+  `protocolVersion` equals `IPC_PROTOCOL_VERSION` (currently `1`, also exported
+  to TypeScript); `seq` starts at `1` on each channel and increases by one per
+  message; `emittedAtMs` is informational Unix epoch milliseconds; `payload` is
+  a domain enum tagged with `"type"` in `snake_case`. Future engine streams
+  coalesce stats snapshots and deltas at ≤ 2–4 Hz, emit state transitions
+  immediately, and never emit per-piece or per-packet events (TASK.md §3.3).
+- **Snapshot + delta rules:** the first message is a snapshot (`seq = 1`) that
+  replaces the projection. A delta applies only while the projection is
+  current and its `seq` is exactly `lastSeq + 1`. A snapshot with a higher
+  `seq` replaces the projection and clears staleness. Wrong protocol version,
+  malformed envelope/payload, unknown payload variant, delta before a
+  snapshot, duplicates/out-of-order envelopes and sequence gaps are rejected:
+  the last accepted projection stays intact, the projection is marked stale,
+  and the UI requests a fresh snapshot (a new channel starts at `seq = 1` from
+  the empty projection). The sample command `ipc_sample_roundtrip` and
+  `runSampleRoundtrip` demonstrate this end to end, including one automatic
+  resubscribe when a stream ends stale.
+- **State ownership:** Rust owns truth; the UI keeps a read-only projection
+  built from snapshots + deltas and recovers from missed events by requesting a
+  fresh snapshot. The sample self-test card on the hello page runs the
+  generated command and displays the projected state.
+- **Versioning:** `IPC_PROTOCOL_VERSION` is bumped only for breaking changes to
+  envelopes, commands, arguments, constants, types, event variants or error
+  code meanings. Additive changes (new commands, optional fields, event
+  variants, error codes) keep the version; consumers ignore unknown fields and
+  treat unknown variants as stale.
 
 ## 5. Torrent lifecycle and playback sessions _(planned)_
 

@@ -22,6 +22,7 @@ use librqbit::{
     TorrentStatsState,
 };
 use serde::{Deserialize, Serialize};
+use swarm_ipc::AppError;
 use tauri::State;
 use tauri_plugin_platform_android::{
     DeviceInfo, ForegroundRequest, LaunchConfig, NetworkStatus, NetworkTransport, PermissionState,
@@ -43,41 +44,57 @@ const TRACKER_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 type TorrentHandle = Arc<ManagedTorrent>;
 
-/// Error returned by hello commands; serialized as `{ code, message }`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HelloError {
-    code: &'static str,
-    message: String,
+/// Builds a hello spike error envelope; its message key is `error.hello.<code>`.
+///
+/// The hello module is the throwaway T0.3 spike; keeping the mapping in one
+/// helper makes every code's message key predictable for the UI catalog.
+fn hello_error(code: &'static str) -> AppError {
+    AppError::new(code, format!("error.hello.{code}"))
 }
 
-impl HelloError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
+/// Builds a validation error carrying the field and rule tokens.
+fn hello_invalid(code: &'static str, field: &'static str, rule: &'static str) -> AppError {
+    hello_error(code)
+        .with_detail("field", field)
+        .with_detail("rule", rule)
+}
+
+/// Whether a string is a short machine token safe to expose in `details`.
+fn is_detail_token(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
+        })
+}
+
+/// Maps a platform plugin failure to a stable error code and token-only details.
+///
+/// Raw Kotlin or bridge messages stay out of the IPC envelope; the `context`
+/// token identifies the call that failed.
+fn platform_error(context: &'static str, error: &PlatformError) -> AppError {
+    match error {
+        PlatformError::UnsupportedPlatform { .. } => {
+            hello_error("unsupported").with_detail("context", context)
         }
-    }
-
-    fn platform(context: &str, error: &PlatformError) -> Self {
-        let code = match error {
-            PlatformError::UnsupportedPlatform { .. } => "unsupported",
-            _ => "platform",
-        };
-        Self::new(code, format!("{context}: {error}"))
+        PlatformError::Rejected { command, code, .. } => {
+            let mut envelope = hello_error("platform")
+                .with_detail("context", context)
+                .with_detail("command", *command);
+            if is_detail_token(code) {
+                envelope = envelope.with_detail("platform_code", code.clone());
+            }
+            envelope
+        }
+        PlatformError::Invoke { command, .. } => hello_error("platform")
+            .with_detail("context", context)
+            .with_detail("command", *command),
+        PlatformError::AppDirectory(_) => hello_error("platform").with_detail("context", context),
     }
 }
-
-impl std::fmt::Display for HelloError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.code, self.message)
-    }
-}
-
-impl std::error::Error for HelloError {}
 
 /// Coarse lifecycle phase shown by the hello UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum HelloPhase {
     Idle,
@@ -118,16 +135,24 @@ impl Default for PersistedState {
 // The flags mirror independent lifecycle facts and are serialized flat into
 // the status mirror read with adb during the spike.
 #[allow(clippy::struct_excessive_bools)]
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HelloStatus {
     pub phase: HelloPhase,
     pub torrent_url: Option<String>,
     pub torrent_name: Option<String>,
     pub info_hash: Option<String>,
+    /// Progress in bytes; far below 2^53 for real torrents.
+    #[specta(type = specta_typescript::Number)]
     pub progress_bytes: u64,
+    /// Torrent size in bytes; far below 2^53 for real torrents.
+    #[specta(type = specta_typescript::Number)]
     pub total_bytes: u64,
+    /// Uploaded bytes; far below 2^53 for real torrents.
+    #[specta(type = specta_typescript::Number)]
     pub uploaded_bytes: u64,
+    /// Current download rate in bytes per second; far below 2^53.
+    #[specta(type = specta_typescript::Number)]
     pub download_bps: u64,
     pub finished: bool,
     pub torrent_state: String,
@@ -145,8 +170,10 @@ pub struct HelloStatus {
     pub download_dir: Option<String>,
     pub session_dir: Option<String>,
     pub restored_from_persistence: bool,
-    pub last_error: Option<String>,
+    pub last_error: Option<AppError>,
     pub recent_events: Vec<String>,
+    /// Process uptime in milliseconds; exact in JavaScript for 285 million years.
+    #[specta(type = specta_typescript::Number)]
     pub uptime_ms: u64,
 }
 
@@ -176,7 +203,7 @@ struct HelloInner {
     paths: Option<HelloPaths>,
     persisted: PersistedState,
     engine: Option<HelloEngine>,
-    lifecycle_error: Option<String>,
+    lifecycle_error: Option<AppError>,
     restored_from_persistence: bool,
     network: Option<NetworkStatus>,
     service: ServiceState,
@@ -260,8 +287,8 @@ impl HelloState {
     pub async fn bootstrap(&self) {
         let mut inner = self.inner.lock().await;
         if let Err(error) = inner.bootstrap().await {
-            inner.record_event(format!("bootstrap failed: {}", error.message));
-            inner.lifecycle_error = Some(format!("{}: {}", error.code, error.message));
+            inner.record_event(format!("bootstrap failed: {error}"));
+            inner.lifecycle_error = Some(error);
         }
         inner.bootstrapped = true;
     }
@@ -318,17 +345,21 @@ fn normalize_permissions(states: &mut PermissionStates, device: Option<&DeviceIn
     }
 }
 
-fn select_paths(storage: &StorageInfo) -> Result<HelloPaths, String> {
+fn select_paths(storage: &StorageInfo) -> Result<HelloPaths, AppError> {
     let base = if storage.platform == "android" {
         let external = storage
             .app_specific_external_dir
             .as_deref()
             .filter(|dir| !dir.is_empty())
             .ok_or_else(|| {
-                format!(
-                    "app-specific external storage is unavailable (state={})",
-                    storage.external_storage_state
-                )
+                let state = if is_detail_token(&storage.external_storage_state) {
+                    storage.external_storage_state.clone()
+                } else {
+                    "unknown".to_owned()
+                };
+                hello_error("storage_unavailable")
+                    .with_detail("rule", "external_storage_unavailable")
+                    .with_detail("state", state)
             })?;
         PathBuf::from(external)
     } else {
@@ -338,8 +369,9 @@ fn select_paths(storage: &StorageInfo) -> Result<HelloPaths, String> {
     let downloads = root.join("downloads");
     let session = root.join("session");
     for dir in [&root, &downloads, &session] {
-        std::fs::create_dir_all(dir)
-            .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|_| {
+            hello_error("storage_unavailable").with_detail("rule", "create_directory")
+        })?;
     }
     Ok(HelloPaths {
         root,
@@ -348,42 +380,38 @@ fn select_paths(storage: &StorageInfo) -> Result<HelloPaths, String> {
     })
 }
 
-fn validate_torrent_url(raw: &str) -> Result<String, HelloError> {
+fn validate_torrent_url(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(HelloError::new("invalid_url", "the torrent URL is empty"));
+        return Err(hello_invalid("invalid_url", "url", "empty"));
     }
     if trimmed.len() > MAX_URL_LEN {
-        return Err(HelloError::new(
-            "invalid_url",
-            "the torrent URL exceeds 2048 characters",
-        ));
+        return Err(hello_invalid("invalid_url", "url", "too_long")
+            .with_detail("limit", MAX_URL_LEN.to_string()));
     }
     if trimmed
         .chars()
         .any(|character| character.is_control() || character.is_whitespace())
     {
-        return Err(HelloError::new(
-            "invalid_url",
-            "the torrent URL contains whitespace or control characters",
-        ));
+        return Err(hello_invalid("invalid_url", "url", "whitespace_or_control"));
     }
-    let parsed = url::Url::parse(trimmed)
-        .map_err(|_| HelloError::new("invalid_url", "the torrent URL cannot be parsed"))?;
+    let parsed =
+        url::Url::parse(trimmed).map_err(|_| hello_invalid("invalid_url", "url", "unparseable"))?;
     match parsed.scheme() {
         "http" | "https" => {}
         other => {
-            return Err(HelloError::new(
-                "unsupported_scheme",
-                format!("scheme `{other}` is not supported; use http or https"),
-            ));
+            let scheme = if is_detail_token(other) {
+                other.to_owned()
+            } else {
+                "unknown".to_owned()
+            };
+            return Err(
+                hello_invalid("unsupported_scheme", "url", "scheme").with_detail("scheme", scheme)
+            );
         }
     }
     if parsed.host_str().is_none() {
-        return Err(HelloError::new(
-            "invalid_url",
-            "the torrent URL has no host",
-        ));
+        return Err(hello_invalid("invalid_url", "url", "missing_host"));
     }
     Ok(trimmed.to_owned())
 }
@@ -488,12 +516,12 @@ impl HelloInner {
         }
     }
 
-    async fn bootstrap(&mut self) -> Result<(), HelloError> {
+    async fn bootstrap(&mut self) -> Result<(), AppError> {
         let storage = self
             .platform
             .storage_info()
             .await
-            .map_err(|error| HelloError::platform("storage info", &error))?;
+            .map_err(|error| platform_error("storage_info", &error))?;
         let device = match self.platform.device_info().await {
             Ok(device) => Some(device),
             Err(error) => {
@@ -515,9 +543,8 @@ impl HelloInner {
             .platform
             .launch_config()
             .await
-            .map_err(|error| HelloError::platform("launch config", &error))?;
-        let paths = select_paths(&storage)
-            .map_err(|message| HelloError::new("storage_unavailable", message))?;
+            .map_err(|error| platform_error("launch_config", &error))?;
+        let paths = select_paths(&storage)?;
         let mut persisted = load_persisted_state(
             &paths.root.join(STATE_FILE_NAME),
             &mut self.events,
@@ -566,8 +593,8 @@ impl HelloInner {
             };
             self.record_event(format!("bootstrap: resuming torrent ({reason})"));
             if let Err(error) = self.start_inner(resume_url, resume_rate, false).await {
-                self.record_event(format!("auto start failed: {}", error.message));
-                self.lifecycle_error = Some(format!("{}: {}", error.code, error.message));
+                self.record_event(format!("auto start failed: {error}"));
+                self.lifecycle_error = Some(error);
             }
         } else if self.persisted.torrent_url.is_some() {
             self.record_event("bootstrap: stopped torrent ready to start");
@@ -996,7 +1023,7 @@ impl HelloInner {
         url: Option<String>,
         rate_limit_bps: Option<u32>,
         clear_pause: bool,
-    ) -> Result<(), HelloError> {
+    ) -> Result<(), AppError> {
         let normalized_rate = rate_limit_bps
             .filter(|value| *value > 0)
             .or(self.persisted.rate_limit_bps);
@@ -1016,10 +1043,7 @@ impl HelloInner {
             return Ok(());
         }
         let Some(paths) = self.paths.clone() else {
-            return Err(HelloError::new(
-                "not_ready",
-                "storage has not been resolved yet",
-            ));
+            return Err(hello_error("not_ready"));
         };
         let requested_url = match url {
             Some(raw) => Some(validate_torrent_url(&raw)?),
@@ -1035,27 +1059,35 @@ impl HelloInner {
                 .transpose()?,
         };
         if requested_url.as_deref() != self.persisted.torrent_url.as_deref() {
-            let removed = clear_directory(&paths.session)
-                .map_err(|error| HelloError::new("session_cleanup_failed", error.to_string()))?;
+            let removed = match clear_directory(&paths.session) {
+                Ok(removed) => removed,
+                Err(error) => {
+                    self.record_event(format!("session cleanup failed: {error}"));
+                    return Err(hello_error("session_cleanup_failed"));
+                }
+            };
             if removed > 0 {
                 self.record_event(format!(
                     "cleared {removed} persisted session entries for a new torrent URL"
                 ));
             }
         }
-        let downloads_dir = path_to_string(&paths.downloads).ok_or_else(|| {
-            HelloError::new("invalid_path", "download directory is not valid UTF-8")
-        })?;
-        let session = self
-            .create_session(&paths, normalized_rate)
-            .await
-            .map_err(|error| HelloError::new("session_failed", error))?;
+        let downloads_dir =
+            path_to_string(&paths.downloads).ok_or_else(|| hello_error("invalid_path"))?;
+        let session_result = self.create_session(&paths, normalized_rate).await;
+        let session = match session_result {
+            Ok(session) => session,
+            Err(detail) => {
+                self.record_event(format!("session creation failed: {detail}"));
+                return Err(hello_error("session_failed"));
+            }
+        };
         let result = self
             .attach_torrent(session, downloads_dir, requested_url, clear_pause)
             .await;
         if let Err(error) = result {
-            self.lifecycle_error = Some(format!("{}: {}", error.code, error.message));
-            self.record_event(format!("start failed: {}", error.message));
+            self.record_event(format!("start failed: {error}"));
+            self.lifecycle_error = Some(error.clone());
             return Err(error);
         }
         self.lifecycle_error = None;
@@ -1096,7 +1128,7 @@ impl HelloInner {
         };
         Session::new_with_opts(paths.downloads.clone(), options)
             .await
-            .map_err(|error| format!("session creation failed: {error:#}"))
+            .map_err(|error| format!("{error:#}"))
     }
 
     async fn attach_torrent(
@@ -1105,16 +1137,13 @@ impl HelloInner {
         downloads_dir: String,
         requested_url: Option<String>,
         clear_pause: bool,
-    ) -> Result<(), HelloError> {
+    ) -> Result<(), AppError> {
         let mut restored: Vec<TorrentHandle> =
             session.with_torrents(|iter| iter.map(|(_, handle)| handle.clone()).collect());
         let (handle, restored_from_persistence, source_url) = if let Some(handle) = restored.pop() {
             if !restored.is_empty() {
                 session.stop().await;
-                return Err(HelloError::new(
-                    "multiple_torrents",
-                    "the persisted session holds more than one torrent; the hello spike supports one",
-                ));
+                return Err(hello_error("multiple_torrents"));
             }
             self.record_event("restored torrent from session persistence");
             let source_url = requested_url.or_else(|| self.persisted.torrent_url.clone());
@@ -1122,10 +1151,7 @@ impl HelloInner {
         } else {
             let Some(url) = requested_url else {
                 session.stop().await;
-                return Err(HelloError::new(
-                    "no_url",
-                    "no torrent URL was supplied and nothing was persisted",
-                ));
+                return Err(hello_error("no_url"));
             };
             let add_options = AddTorrentOptions {
                 output_folder: Some(downloads_dir),
@@ -1140,10 +1166,8 @@ impl HelloInner {
                 Ok(response) => response,
                 Err(error) => {
                     session.stop().await;
-                    return Err(HelloError::new(
-                        "add_failed",
-                        format!("adding the torrent failed: {error:#}"),
-                    ));
+                    self.record_event(format!("adding the torrent failed: {error:#}"));
+                    return Err(hello_error("add_failed").with_detail("rule", "add_torrent"));
                 }
             };
             let handle = match response {
@@ -1151,10 +1175,8 @@ impl HelloInner {
                 | AddTorrentResponse::AlreadyManaged(_, handle) => handle,
                 AddTorrentResponse::ListOnly(_) => {
                     session.stop().await;
-                    return Err(HelloError::new(
-                        "add_failed",
-                        "librqbit returned a list-only response for an add request",
-                    ));
+                    self.record_event("adding the torrent returned a list-only response");
+                    return Err(hello_error("add_failed").with_detail("rule", "list_only"));
                 }
             };
             self.record_event(format!("added torrent from {url}"));
@@ -1181,9 +1203,9 @@ impl HelloInner {
         Ok(())
     }
 
-    async fn pause_inner(&mut self) -> Result<(), HelloError> {
+    async fn pause_inner(&mut self) -> Result<(), AppError> {
         if self.engine.is_none() {
-            return Err(HelloError::new("not_running", "no torrent is running"));
+            return Err(hello_error("not_running"));
         }
         self.persisted.user_paused = true;
         self.record_event("pause requested");
@@ -1193,7 +1215,7 @@ impl HelloInner {
         Ok(())
     }
 
-    async fn resume_inner(&mut self) -> Result<(), HelloError> {
+    async fn resume_inner(&mut self) -> Result<(), AppError> {
         if self.engine.is_none() {
             return self.start_inner(None, None, true).await;
         }
@@ -1209,7 +1231,7 @@ impl HelloInner {
         Ok(())
     }
 
-    async fn stop_inner(&mut self) -> Result<(), HelloError> {
+    async fn stop_inner(&mut self) -> Result<(), AppError> {
         self.persisted.active = false;
         self.persisted.user_paused = false;
         self.record_event("stop requested");
@@ -1237,12 +1259,9 @@ impl HelloInner {
         Ok(())
     }
 
-    async fn set_wifi_only_inner(&mut self, enabled: bool) -> Result<(), HelloError> {
+    async fn set_wifi_only_inner(&mut self, enabled: bool) -> Result<(), AppError> {
         if !self.platform.is_android() {
-            return Err(HelloError::new(
-                "unsupported",
-                "Wi-Fi-only is an Android feature; desktop builds have no metered-network policy",
-            ));
+            return Err(hello_error("unsupported"));
         }
         self.persisted.wifi_only = enabled;
         self.record_event(format!("wifi-only set to {enabled}"));
@@ -1271,16 +1290,12 @@ impl HelloInner {
 
 type SharedState<'a> = State<'a, Arc<HelloState>>;
 
-fn platform_error(context: &str, error: &PlatformError) -> HelloError {
-    HelloError::platform(context, error)
-}
-
 async fn lock<'a>(state: &'a SharedState<'_>) -> tokio::sync::MutexGuard<'a, HelloInner> {
     state.inner.lock().await
 }
 
 #[tauri::command]
-pub async fn hello_get_status(state: SharedState<'_>) -> Result<HelloStatus, HelloError> {
+pub async fn hello_get_status(state: SharedState<'_>) -> Result<HelloStatus, AppError> {
     Ok(lock(&state).await.status())
 }
 
@@ -1289,28 +1304,28 @@ pub async fn hello_start(
     state: SharedState<'_>,
     url: Option<String>,
     rate_limit_bps: Option<u32>,
-) -> Result<HelloStatus, HelloError> {
+) -> Result<HelloStatus, AppError> {
     let mut inner = lock(&state).await;
     inner.start_inner(url, rate_limit_bps, true).await?;
     Ok(inner.status())
 }
 
 #[tauri::command]
-pub async fn hello_pause(state: SharedState<'_>) -> Result<HelloStatus, HelloError> {
+pub async fn hello_pause(state: SharedState<'_>) -> Result<HelloStatus, AppError> {
     let mut inner = lock(&state).await;
     inner.pause_inner().await?;
     Ok(inner.status())
 }
 
 #[tauri::command]
-pub async fn hello_resume(state: SharedState<'_>) -> Result<HelloStatus, HelloError> {
+pub async fn hello_resume(state: SharedState<'_>) -> Result<HelloStatus, AppError> {
     let mut inner = lock(&state).await;
     inner.resume_inner().await?;
     Ok(inner.status())
 }
 
 #[tauri::command]
-pub async fn hello_stop(state: SharedState<'_>) -> Result<HelloStatus, HelloError> {
+pub async fn hello_stop(state: SharedState<'_>) -> Result<HelloStatus, AppError> {
     let mut inner = lock(&state).await;
     inner.stop_inner().await?;
     Ok(inner.status())
@@ -1320,65 +1335,57 @@ pub async fn hello_stop(state: SharedState<'_>) -> Result<HelloStatus, HelloErro
 pub async fn hello_set_wifi_only(
     state: SharedState<'_>,
     enabled: bool,
-) -> Result<HelloStatus, HelloError> {
+) -> Result<HelloStatus, AppError> {
     let mut inner = lock(&state).await;
     inner.set_wifi_only_inner(enabled).await?;
     Ok(inner.status())
 }
 
 #[tauri::command]
-pub async fn hello_refresh(state: SharedState<'_>) -> Result<HelloStatus, HelloError> {
+pub async fn hello_refresh(state: SharedState<'_>) -> Result<HelloStatus, AppError> {
     let mut inner = lock(&state).await;
     inner.refresh().await;
     Ok(inner.status())
 }
 
 #[tauri::command]
-pub async fn hello_get_launch_config(state: SharedState<'_>) -> Result<LaunchConfig, HelloError> {
+pub async fn hello_get_launch_config(state: SharedState<'_>) -> Result<LaunchConfig, AppError> {
     Ok(lock(&state).await.launch.clone())
 }
 
 #[tauri::command]
-pub async fn hello_storage_info(state: SharedState<'_>) -> Result<StorageInfo, HelloError> {
+pub async fn hello_storage_info(state: SharedState<'_>) -> Result<StorageInfo, AppError> {
     let inner = lock(&state).await;
     inner
         .storage
         .clone()
-        .ok_or_else(|| HelloError::new("not_ready", "storage has not been resolved yet"))
+        .ok_or_else(|| hello_error("not_ready"))
 }
 
 #[tauri::command]
-pub async fn hello_network_status(state: SharedState<'_>) -> Result<NetworkStatus, HelloError> {
+pub async fn hello_network_status(state: SharedState<'_>) -> Result<NetworkStatus, AppError> {
     let mut inner = lock(&state).await;
     if !inner.platform.is_android() {
-        return Err(HelloError::new(
-            "unsupported",
-            "network status is only available on Android",
-        ));
+        return Err(hello_error("unsupported"));
     }
     inner.refresh_network().await;
     inner
         .network
         .clone()
-        .ok_or_else(|| HelloError::new("network_unavailable", "network status is unavailable"))
+        .ok_or_else(|| hello_error("network_unavailable"))
 }
 
 #[tauri::command]
-pub async fn hello_permission_states(
-    state: SharedState<'_>,
-) -> Result<PermissionStates, HelloError> {
+pub async fn hello_permission_states(state: SharedState<'_>) -> Result<PermissionStates, AppError> {
     let mut inner = lock(&state).await;
     if !inner.platform.is_android() {
-        return Err(HelloError::new(
-            "unsupported",
-            "runtime permissions are only available on Android",
-        ));
+        return Err(hello_error("unsupported"));
     }
     let mut states = inner
         .platform
         .permission_states()
         .await
-        .map_err(|error| platform_error("permission states", &error))?;
+        .map_err(|error| platform_error("permission_states", &error))?;
     normalize_permissions(&mut states, inner.device.as_ref());
     inner.permissions = Some(states.clone());
     Ok(states)
@@ -1387,19 +1394,16 @@ pub async fn hello_permission_states(
 #[tauri::command]
 pub async fn hello_request_notifications(
     state: SharedState<'_>,
-) -> Result<PermissionStates, HelloError> {
+) -> Result<PermissionStates, AppError> {
     let mut inner = lock(&state).await;
     if !inner.platform.is_android() {
-        return Err(HelloError::new(
-            "unsupported",
-            "runtime permissions are only available on Android",
-        ));
+        return Err(hello_error("unsupported"));
     }
     let mut states = inner
         .platform
         .request_permissions(&["postNotification"])
         .await
-        .map_err(|error| platform_error("notification permission", &error))?;
+        .map_err(|error| platform_error("notification_permission", &error))?;
     normalize_permissions(&mut states, inner.device.as_ref());
     inner.permissions = Some(states.clone());
     inner.record_event(format!(
@@ -1412,28 +1416,20 @@ pub async fn hello_request_notifications(
 #[tauri::command]
 pub async fn hello_request_local_network(
     state: SharedState<'_>,
-) -> Result<PermissionStates, HelloError> {
+) -> Result<PermissionStates, AppError> {
     let mut inner = lock(&state).await;
     if !inner.platform.is_android() {
-        return Err(HelloError::new(
-            "unsupported",
-            "runtime permissions are only available on Android",
-        ));
+        return Err(hello_error("unsupported"));
     }
     let api_level = inner.device.as_ref().map_or(0, |device| device.api_level);
     if api_level > 0 && api_level < 37 {
-        return Err(HelloError::new(
-            "not_applicable",
-            format!(
-                "ACCESS_LOCAL_NETWORK is only enforced on Android 17 (API 37) and newer; API {api_level} grants local-network access through INTERNET"
-            ),
-        ));
+        return Err(hello_error("not_applicable").with_detail("api_level", api_level.to_string()));
     }
     let mut states = inner
         .platform
         .request_permissions(&["localNetwork"])
         .await
-        .map_err(|error| platform_error("local network permission", &error))?;
+        .map_err(|error| platform_error("local_network_permission", &error))?;
     normalize_permissions(&mut states, inner.device.as_ref());
     inner.permissions = Some(states.clone());
     inner.record_event(format!(
@@ -1465,25 +1461,50 @@ mod tests {
         assert_eq!(
             validate_torrent_url(" http://10.0.2.2:8080/hello.torrent ")
                 .as_deref()
-                .map_err(|error| error.code),
+                .map_err(|error| error.code.as_str()),
             Ok("http://10.0.2.2:8080/hello.torrent" as &str)
         );
         assert!(validate_torrent_url("https://example.invalid/hello.torrent").is_ok());
         assert_eq!(
-            validate_torrent_url("magnet:?xt=urn:btih:abc").map_err(|error| error.code),
+            validate_torrent_url("magnet:?xt=urn:btih:abc")
+                .as_deref()
+                .map_err(|error| error.code.as_str()),
             Err("unsupported_scheme")
         );
         assert_eq!(
-            validate_torrent_url("file:///etc/passwd").map_err(|error| error.code),
+            validate_torrent_url("file:///etc/passwd")
+                .as_deref()
+                .map_err(|error| error.code.as_str()),
             Err("unsupported_scheme")
         );
         assert_eq!(
-            validate_torrent_url("http://host/with space").map_err(|error| error.code),
+            validate_torrent_url("http://host/with space")
+                .as_deref()
+                .map_err(|error| error.code.as_str()),
             Err("invalid_url")
         );
         assert_eq!(
-            validate_torrent_url("").map_err(|error| error.code),
+            validate_torrent_url("")
+                .as_deref()
+                .map_err(|error| error.code.as_str()),
             Err("invalid_url")
+        );
+    }
+
+    #[test]
+    fn validation_errors_carry_message_keys_and_token_details() {
+        let error = validate_torrent_url("").expect_err("empty URL is rejected");
+        assert_eq!(error.code, "invalid_url");
+        assert_eq!(error.message_key, "error.hello.invalid_url");
+        assert_eq!(error.details.get("field").map(String::as_str), Some("url"));
+        assert_eq!(error.details.get("rule").map(String::as_str), Some("empty"));
+
+        let error = validate_torrent_url("magnet:?xt=urn:btih:abc").expect_err("bad scheme");
+        assert_eq!(error.code, "unsupported_scheme");
+        assert_eq!(error.message_key, "error.hello.unsupported_scheme");
+        assert_eq!(
+            error.details.get("scheme").map(String::as_str),
+            Some("magnet")
         );
     }
 

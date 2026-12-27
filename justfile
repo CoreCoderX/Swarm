@@ -36,6 +36,14 @@ hygiene:
 secrets:
     cargo run -p xtask -j 2 -- secrets
 
+# Regenerate the TypeScript IPC bindings from the Rust command/type contract.
+bindings:
+    cargo run -p swarm-app --bin export_bindings -j 2 -- --write
+
+# Fail when the committed TypeScript IPC bindings are stale.
+bindings-check:
+    cargo run -p swarm-app --bin export_bindings -j 2 -- --check
+
 # Check dependency licenses, bans, advisories, and sources.
 deny:
     cargo deny check
@@ -92,4 +100,4 @@ test pkg="": (test-rust pkg) ui-test
 # Run every quality gate. Pass a package name locally (`just check xtask`) to
 # keep Cargo builds narrow; with no argument the whole workspace is checked, as
 # CI does on each OS.
-check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) hygiene secrets deny audit ui-format-check ui-lint ui-typecheck ui-test ui-build
+check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets deny audit ui-format-check ui-lint ui-typecheck ui-test ui-build

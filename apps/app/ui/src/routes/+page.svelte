@@ -10,13 +10,15 @@
     requestLocalNetwork,
     requestNotifications,
     resumeTorrent,
+    runSampleRoundtrip,
     setWifiOnly,
     startTorrent,
     stopTorrent,
     type HelloStatus,
     type LaunchConfig,
     type PermissionState,
-  } from "#lib/ipc.ts";
+    type SampleRun,
+  } from "#lib/ipc/index.ts";
 
   let status = $state<HelloStatus | null>(null);
   let launch = $state<LaunchConfig | null>(null);
@@ -25,6 +27,9 @@
   let busy = $state(false);
   let errorMessage = $state<string | null>(null);
   let pollError = $state<string | null>(null);
+  let sampleBusy = $state(false);
+  let sampleRun = $state<SampleRun | null>(null);
+  let sampleError = $state<string | null>(null);
 
   const isAndroid = $derived(status?.storage?.platform === "android");
   const percent = $derived.by(() => {
@@ -104,6 +109,19 @@
     if (target instanceof HTMLInputElement) {
       const enabled = target.checked;
       void runStatusAction(() => setWifiOnly(enabled));
+    }
+  }
+
+  async function handleSampleRun(): Promise<void> {
+    sampleBusy = true;
+    sampleError = null;
+    try {
+      sampleRun = await runSampleRoundtrip({ label: "swarm", increment: 7 });
+    } catch (error) {
+      sampleRun = null;
+      sampleError = formatError(error);
+    } finally {
+      sampleBusy = false;
     }
   }
 
@@ -255,7 +273,7 @@
         <dd>{formatUptime(status.uptimeMs)}</dd>
       </dl>
       {#if status.lastError}
-        <p class="inline-error">{status.lastError}</p>
+        <p class="inline-error">{formatError(status.lastError)}</p>
       {/if}
     </section>
 
@@ -431,6 +449,39 @@
         </dl>
       </section>
     {/if}
+
+    <section class="card">
+      <h2>IPC contract self-test</h2>
+      <p class="muted">
+        Runs the generated sample command and projects its snapshot and delta envelopes.
+      </p>
+      <div class="actions">
+        <button type="button" onclick={() => void handleSampleRun()} disabled={sampleBusy}>
+          Run sample command
+        </button>
+      </div>
+      {#if sampleError}
+        <p class="inline-error" role="alert">{sampleError}</p>
+      {/if}
+      {#if sampleRun}
+        <dl class="facts">
+          <dt>Projection</dt>
+          <dd>
+            {sampleRun.projection.status}{sampleRun.rejection === null
+              ? ""
+              : ` (${sampleRun.rejection})`}
+          </dd>
+          <dt>Label</dt>
+          <dd>{sampleRun.projection.label ?? "—"}</dd>
+          <dt>Counter</dt>
+          <dd>{sampleRun.projection.counter ?? "—"}</dd>
+          <dt>Last sequence</dt>
+          <dd>{sampleRun.projection.lastSeq}</dd>
+          <dt>Attempts / envelopes</dt>
+          <dd>{sampleRun.attempts} / {sampleRun.events}</dd>
+        </dl>
+      {/if}
+    </section>
 
     <section class="card">
       <h2>Recent events</h2>

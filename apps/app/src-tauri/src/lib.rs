@@ -3,11 +3,13 @@
 //! This crate only wires plugins, capabilities, and command forwarding to the
 //! core crates. Business logic never lives here (`AGENT.md` §2.2). The `hello`
 //! module is the throwaway T0.3 spike documented in ADR-0003 and is replaced by
-//! `crates/swarm-engine` in Phases 1–2.
+//! `crates/swarm-engine` in Phases 1–2. Command and event types come from
+//! `swarm-ipc` and are exported to TypeScript through `ipc` (ADR-0007).
 
 #![forbid(unsafe_code)]
 
 mod hello;
+pub mod ipc;
 
 use std::sync::Arc;
 
@@ -22,6 +24,7 @@ use tauri_plugin_platform_android::Platform;
 /// initialize.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
+    let ipc = ipc::builder::<tauri::Wry>();
     let app = tauri::Builder::default()
         .plugin(Platform::init())
         .setup(|app| {
@@ -37,21 +40,7 @@ pub fn run() -> tauri::Result<()> {
                 .register_tasks(vec![bootstrap, poller]);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            hello::hello_get_status,
-            hello::hello_start,
-            hello::hello_pause,
-            hello::hello_resume,
-            hello::hello_stop,
-            hello::hello_set_wifi_only,
-            hello::hello_refresh,
-            hello::hello_get_launch_config,
-            hello::hello_storage_info,
-            hello::hello_network_status,
-            hello::hello_permission_states,
-            hello::hello_request_notifications,
-            hello::hello_request_local_network,
-        ])
+        .invoke_handler(ipc.invoke_handler())
         .build(tauri::generate_context!())?;
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event

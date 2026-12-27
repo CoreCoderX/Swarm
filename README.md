@@ -9,8 +9,9 @@ downloading. Rust core, Svelte 5 UI, Tauri 2 shell.
 
 ## Status
 
-Phase 0 (foundations and de-risking spikes) is in progress. There is no usable app
-yet; see `TASK.md` for the work breakdown and `PROGRESS.md` for the current state.
+Phase 0 (foundations and de-risking spikes) tasks are complete and awaiting the
+phase gate. There is no usable app yet; see `TASK.md` for the work breakdown and
+`PROGRESS.md` for the current state.
 
 ## Repository layout
 
@@ -19,7 +20,7 @@ yet; see `TASK.md` for the work breakdown and `PROGRESS.md` for the current stat
 | `crates/`      | Rust workspace members (domain, engine, search, stream, store, core, ipc, cli) |
 | `apps/app/`    | Tauri 2 shell (`src-tauri`) and SvelteKit SPA (`ui`)                           |
 | `packages/ui/` | `@swarm/ui` Material 3 Expressive design system                                |
-| `xtask/`       | Repository automation: hygiene and secret scanners, binding generation         |
+| `xtask/`       | Repository automation: hygiene and secret scanners                             |
 | `docs/`        | Architecture, ADRs, runbooks, and the threat model                             |
 | `fuzz/`        | `cargo-fuzz` targets                                                           |
 
@@ -44,6 +45,12 @@ just check xtask  # narrow check of a single Rust package (shared-machine friend
 `just check` defaults to the entire workspace, which is what CI runs. On a shared
 machine, pass a package name so Cargo only builds what you changed, and always pass
 `-j 2` to any direct `cargo` command (see `AGENT.md` §16).
+
+The IPC contract is defined in Rust (`crates/swarm-ipc` and the command list in
+`apps/app/src-tauri/src/ipc.rs`). After changing a command signature or wire type,
+run `just bindings` and commit `apps/app/ui/src/lib/ipc/bindings.ts`; `just check`
+(and CI) fails when the committed bindings are stale. See ADR-0007 for the wire
+contract.
 
 ## Documentation
 

@@ -1,9 +1,9 @@
-//! Serializable data exchanged between the Rust shell and the native platform plugin.
+﻿//! Serializable data exchanged between the Rust shell and the native platform plugin.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Storage facts reported by the platform for the T0.3 storage-strategy spike.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StorageInfo {
     /// Operating system family: `android` or `desktop`.
@@ -21,17 +21,21 @@ pub struct StorageInfo {
     /// Every directory returned by `Context.getExternalFilesDirs(null)`.
     pub external_files_dirs: Vec<String>,
     /// Free bytes on the internal data volume, when the platform reports it.
+    #[specta(type = Option<specta_typescript::Number>)]
     pub internal_available_bytes: Option<u64>,
     /// Total bytes on the internal data volume, when the platform reports it.
+    #[specta(type = Option<specta_typescript::Number>)]
     pub internal_total_bytes: Option<u64>,
     /// Free bytes on the app-specific external volume, when available.
+    #[specta(type = Option<specta_typescript::Number>)]
     pub external_available_bytes: Option<u64>,
     /// Total bytes on the app-specific external volume, when available.
+    #[specta(type = Option<specta_typescript::Number>)]
     pub external_total_bytes: Option<u64>,
 }
 
 /// Device identity facts, used for ADR measurements on Android.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DeviceInfo {
     /// `Build.VERSION.SDK_INT`.
@@ -47,7 +51,7 @@ pub struct DeviceInfo {
 }
 
 /// Launch parameters read from the activity intent (Android) or CLI flags (desktop).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LaunchConfig {
     /// Intent action on Android, `desktop-cli` on desktop, empty when absent.
@@ -59,13 +63,14 @@ pub struct LaunchConfig {
     /// `swarm_auto_start` extra or `--hello-auto-start` flag.
     pub auto_start: bool,
     /// `swarm_rate_limit_bps` extra or `--hello-rate-limit-bps` flag; zero means unlimited.
+    #[specta(type = specta_typescript::Number)]
     pub rate_limit_bps: u64,
     /// `swarm_wifi_only` extra or `--hello-wifi-only` flag.
     pub wifi_only: bool,
 }
 
 /// Parameters for starting or refreshing the foreground-service notification.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ForegroundRequest {
     /// Notification title.
@@ -77,7 +82,7 @@ pub struct ForegroundRequest {
 }
 
 /// Snapshot of the foreground service and its notification-action counters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ServiceState {
     /// Whether the service is currently in the foreground.
@@ -85,10 +90,12 @@ pub struct ServiceState {
     /// Whether the notification currently offers Resume instead of Pause.
     pub paused: bool,
     /// Wall-clock milliseconds when the current foreground run started.
+    #[specta(type = specta_typescript::Number)]
     pub started_at_ms: u64,
     /// Last lifecycle action: `start`, `pause`, `resume`, `stop`, `timeout`, or `none`.
     pub last_action: String,
     /// Monotonic counter incremented for every notification action and start.
+    #[specta(type = specta_typescript::Number)]
     pub action_seq: u64,
     /// Number of times the service entered the foreground.
     pub start_count: u32,
@@ -107,11 +114,12 @@ pub struct ServiceState {
     /// Body text currently shown in the notification.
     pub text: String,
     /// Wall-clock milliseconds of the last state change.
+    #[specta(type = specta_typescript::Number)]
     pub updated_at_ms: u64,
 }
 
 /// Primary network transport reported by Android.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum NetworkTransport {
     /// No active network.
@@ -163,7 +171,7 @@ impl<'de> Deserialize<'de> for NetworkTransport {
 // The bools mirror the four flags read from `NetworkCapabilities` one-to-one so
 // the JSON payload stays flat; grouping them would only add a nested struct.
 #[allow(clippy::struct_excessive_bools)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NetworkStatus {
     /// Whether the active network reports the INTERNET capability.
@@ -181,7 +189,7 @@ pub struct NetworkStatus {
 }
 
 /// State of one runtime permission alias declared by the plugin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionState {
     /// The permission is granted.
@@ -221,7 +229,7 @@ impl<'de> Deserialize<'de> for PermissionState {
 }
 
 /// Runtime permission states for the aliases declared by the platform plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PermissionStates {
     /// `POST_NOTIFICATIONS` (Android 13+).
