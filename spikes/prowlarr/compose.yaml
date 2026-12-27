@@ -1,0 +1,17 @@
+# Docker-equivalent for the T0.5 Prowlarr capture.
+# NOT executed during T0.5: the spike host has no Docker/Podman, no WSL distro
+# and no admin rights. The committed fixtures were captured against the official
+# Prowlarr 3.2.1.5871 Windows core build; see README.md.
+services:
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174
+    container_name: swarm-prowlarr-spike
+    ports:
+      - "127.0.0.1:9696:9696"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./data/prowlarr/config:/config
+    restart: "no"

@@ -1,0 +1,8 @@
+[
+  {
+    "isWarning": false,
+    "propertyName": "",
+    "errorMessage": "Unable to connect to indexer, check the log above the ValidationFailure for more details. HTTP request failed: [404:NotFound] [GET] at [http://127.0.0.1:47900/nope/api?t=caps\u0026apikey=SCRUBBED_API_KEY]",
+    "severity": "error"
+  }
+]

@@ -1,0 +1,140 @@
+[
+  {
+    "guid": "http://127.0.0.1:47900/details/swarm-legal-test-1",
+    "age": 1,
+    "ageHours": 32.65142233472222,
+    "ageMinutes": 1959.0853400933333,
+    "size": 734003200,
+    "files": 1,
+    "grabs": 120,
+    "indexerId": 1,
+    "indexer": "Swarm Local Torznab",
+    "title": "Swarm Legal Test Clip 2026 1080p WEB-DL x264",
+    "sortTitle": "swarm legal test clip 2026 1080p web dl x264",
+    "imdbId": 123456,
+    "tmdbId": 7654321,
+    "tvdbId": 0,
+    "tvMazeId": 0,
+    "publishDate": "2026-12-26T12:00:00Z",
+    "commentUrl": "http://127.0.0.1:47900/details/swarm-legal-test-1",
+    "downloadUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Clip+2026+1080p+WEB-DL+x264",
+    "infoUrl": "http://127.0.0.1:47900/details/swarm-legal-test-1",
+    "indexerFlags": [],
+    "categories": [
+      {
+        "id": 2040,
+        "name": "Movies/HD",
+        "subCategories": []
+      },
+      {
+        "id": 102040,
+        "subCategories": []
+      }
+    ],
+    "magnetUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Clip+2026+1080p+WEB-DL+x264",
+    "infoHash": "e518da0db3c42d45b23fcac724077c37b2b1278b",
+    "seeders": 42,
+    "leechers": 5,
+    "protocol": "torrent",
+    "fileName": "Swarm Legal Test Clip 2026 1080p WEB-DL x264.torrent"
+  },
+  {
+    "guid": "http://127.0.0.1:47900/details/swarm-legal-test-2",
+    "age": 2,
+    "ageHours": 60.15142239825,
+    "ageMinutes": 3609.085343898333,
+    "size": 1610612736,
+    "files": 2,
+    "grabs": 15,
+    "indexerId": 1,
+    "indexer": "Swarm Local Torznab",
+    "title": "Swarm Legal Test Movie 2026 2160p UHD BluRay",
+    "sortTitle": "swarm legal test movie 2026 2160p uhd bluray",
+    "imdbId": 0,
+    "tmdbId": 0,
+    "tvdbId": 0,
+    "tvMazeId": 0,
+    "publishDate": "2026-12-25T08:30:00Z",
+    "commentUrl": "http://127.0.0.1:47900/details/swarm-legal-test-2",
+    "downloadUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Movie+2026+2160p+UHD+BluRay",
+    "infoUrl": "http://127.0.0.1:47900/details/swarm-legal-test-2",
+    "indexerFlags": [],
+    "categories": [
+      {
+        "id": 2045,
+        "name": "Movies/UHD",
+        "subCategories": []
+      },
+      {
+        "id": 102045,
+        "subCategories": []
+      },
+      {
+        "id": 2000,
+        "name": "Movies",
+        "subCategories": [
+          {
+            "id": 2010,
+            "name": "Movies/Foreign",
+            "subCategories": []
+          },
+          {
+            "id": 2020,
+            "name": "Movies/Other",
+            "subCategories": []
+          },
+          {
+            "id": 2030,
+            "name": "Movies/SD",
+            "subCategories": []
+          },
+          {
+            "id": 2040,
+            "name": "Movies/HD",
+            "subCategories": []
+          },
+          {
+            "id": 2045,
+            "name": "Movies/UHD",
+            "subCategories": []
+          },
+          {
+            "id": 2050,
+            "name": "Movies/BluRay",
+            "subCategories": []
+          },
+          {
+            "id": 2060,
+            "name": "Movies/3D",
+            "subCategories": []
+          },
+          {
+            "id": 2070,
+            "name": "Movies/DVD",
+            "subCategories": []
+          },
+          {
+            "id": 2080,
+            "name": "Movies/WEB-DL",
+            "subCategories": []
+          },
+          {
+            "id": 2090,
+            "name": "Movies/x265",
+            "subCategories": []
+          }
+        ]
+      },
+      {
+        "id": 102000,
+        "subCategories": []
+      }
+    ],
+    "magnetUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Movie+2026+2160p+UHD+BluRay",
+    "infoHash": "c88fd84128c26538d9861d3b3e49fe399c7b459d",
+    "seeders": 7,
+    "leechers": 1,
+    "protocol": "torrent",
+    "fileName": "Swarm Legal Test Movie 2026 2160p UHD BluRay.torrent"
+  }
+]

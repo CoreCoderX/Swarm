@@ -1,0 +1,11 @@
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": {
+    "categories": [
+      "The value 'abc' is not valid."
+    ]
+  },
+  "traceId": "00-f51be57c4feb28b947dd9686de1c9e24-e330e0d4e10ced98-00"
+}

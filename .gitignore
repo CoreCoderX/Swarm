@@ -63,3 +63,5 @@ Thumbs.db
 /spikes/**/bin/
 /spikes/**/obj/
 /spikes/**/.gradle/
+__pycache__/
+*.pyc
