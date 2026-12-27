@@ -15,19 +15,29 @@ cargo run -q -p xtask -j 2 -- hygiene
 cargo run -q -p xtask -j 2 -- secrets
 
 # Clippy only for packages that own staged Rust files (shared-machine budget).
+# Packages in the root workspace use `-p`; standalone workspaces (e.g. the
+# spikes/engine harness) must be linted through their own manifest.
 packages=""
+manifests=""
 staged_rs="$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs' || true)"
 for file in $staged_rs; do
     dir="$(dirname "$file")"
     while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
         manifest="$dir/Cargo.toml"
         if [ -f "$manifest" ] && grep -q '^\[package\]' "$manifest"; then
-            name="$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"
-            if [ -n "$name" ]; then
-                case " $packages " in
-                    *" $name "*) ;;
-                    *) packages="$packages $name" ;;
+            if grep -q '^\[workspace\]' "$manifest"; then
+                case " $manifests " in
+                    *" $manifest "*) ;;
+                    *) manifests="$manifests $manifest" ;;
                 esac
+            else
+                name="$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"
+                if [ -n "$name" ]; then
+                    case " $packages " in
+                        *" $name "*) ;;
+                        *) packages="$packages $name" ;;
+                    esac
+                fi
             fi
             break
         fi
@@ -38,6 +48,11 @@ done
 for package in $packages; do
     echo "pre-commit: clippy $package"
     cargo clippy -p "$package" --all-targets --all-features -j 2 -- -D warnings
+done
+
+for manifest in $manifests; do
+    echo "pre-commit: clippy $manifest"
+    cargo clippy --manifest-path "$manifest" --all-targets --all-features -j 2 -- -D warnings
 done
 
 # Prettier on staged files; --ignore-unknown skips binary and unknown types.
