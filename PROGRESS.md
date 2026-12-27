@@ -210,3 +210,62 @@ delete older entries. Format follows `AGENT.md` §0.5.
   §12, §16.
 - Commit: f352b27 (work; this entry is committed separately).
 - Next: T0.4 Playback capability spike (ADR-0004).
+
+## 2026-12-28 01:55 - T0.4 Playback capability spike - Needs human verification
+- Last job done: Built the 32-clip matrix generator (`tools/make_matrix.py`;
+  ffmpeg N-121583, 2 s, 160x90, 12 MP4 + 12 MKV codec rows, 2 WebM rows, 2
+  multi-audio rows, 4 embedded-subtitle rows, external `en.vtt` on 3 rows;
+  1,497,220 bytes), the auto-run browser harness, a standalone loopback Range
+  server with token prefix/Host check/206/416 and result collection, a
+  WebView2 WinForms host, a Gradle Java spike app with `WebViewActivity` and
+  `Media3Activity`, and a Rust libmpv C-API probe. Recorded ADR-0004: v1 ships
+  WebView Tier 1 on desktop plus libmpv as Windows Tier 2 (multi-audio,
+  embedded subtitles, codec gaps; embedding check deferred to T5.4), Media3
+  1.11.2 as Android's only in-app player, Tier 1 + "open externally" with no
+  Tier 2 on macOS/Linux in v1, and "open externally" as the fallback per cell.
+- Files: `spikes/playback/{README.md,tools/**,harness/**,server/**,
+  webview2/**,android/**,libmpv/**}`, `docs/adr/0004-playback-capabilities.md`,
+  `.gitignore`, `TASK.md`.
+- Verified: `just check` exit 0 (fmt-check, clippy `-D warnings`, workspace
+  tests, hygiene, secrets, cargo deny, cargo audit, prettier, eslint,
+  svelte-check, UI tests, SPA build); standalone `server` and `libmpv` crates
+  each pass `cargo fmt --check`, `cargo clippy --all-targets --all-features
+  -j 2 -- -D warnings`; server `cargo test -j 2` 4/4. Server manual checks: 206
+  `Content-Range: bytes 0-99/35216`, 416, 404 bad token, harness/subs 200.
+  WebView2 159.0.4402.78: 32/32 played, pixel 144/144, >=5 vfc frames, decoded
+  audio+video bytes > 0 (AC-3 audio 21,504 B on all 8 rows), external VTT
+  cues=2 on 3 rows, embedded `textTracks` empty, `audioTracks` unsupported.
+  Android 16 emulator WebView 134.0.6998.135: 32/32 video, 24/32 audio; 8 AC-3
+  rows audio bytes 0; external cues=2; embedded textTracks empty; no
+  audioTracks. Media3 1.11.2: 32/32 READY and played >=500 ms; 8 AC-3 rows
+  audio track unsupported; MKV multi-audio switch to Opus (ja) advanced
+  595->1240 ms; MP4 multi-audio switch blocked by unsupported AC-3; embedded
+  MP4 `mov_text`, MKV SubRip and ASS selectable via override; WebM embedded
+  WebVTT exposed no text group; external VTT selectable. libmpv
+  v0.42.0-269-gafd386480 (client API 2.7, null VO/AO): 32/32 loaded and played,
+  all audio/subtitle tracks enumerated with codecs/languages/titles. Playwright
+  WebKit 1.66.1 (supplementary only, not WKWebView/WebKitGTK): 11/32 played
+  (MP4 H.264/HEVC/VP9, MP4 multi-audio, MP4 embedded), 7 AV1 rows failed with
+  MediaError 3, 14 rows timed out waiting for metadata. A first commit attempt
+  was rejected by the pre-commit hook (`collapsible_if` in `libmpv`); fixed,
+  reformatted and re-run clean, then committed. Cleanup: stopped server,
+  emulator and Gradle, deleted `spikes/playback/out` (1.7 MB), `server/target`
+  (14.3 MB), `libmpv/target` (3.1 MB), Android `build`/`.gradle` (12.9 MB),
+  `webview2/bin|obj` (2.5 MB), `gen/android` (0.3 MB), root `target` (19.1 MB),
+  temp `swarm-t04*` (285.4 MB) and Playwright browsers (186.0 MB): 525.2 MB
+  measured; root `target` was recreated by the gates.
+- Not verified: real WKWebView (macOS) and WebKitGTK (Linux): run the harness
+  in a real host and record results (Playwright WebKit is not a substitute);
+  physical Android device and API 37 system image (emulator used, no AC-3
+  decoder and software codecs); on-screen libmpv embedding (probe used
+  `vo=null`/`ao=null`) and libmpv audio/subtitle switching via properties
+  (only enumeration and external `sub-add` verified); WebView2 playback on
+  machines without the HEVC/VP9/AV1/Web Media Store extensions; long-GOP
+  seeking, 4K/HDR, and ASS styling. Human steps are in
+  `spikes/playback/README.md`; update ADR-0004 Tables A/B after runs.
+- Sources: ADR-0004; TASK.md T0.4 and section 3.5; WebM container guidelines
+  and FAQ, webm-discuss 2013-07-17 thread; Media3 1.11.2 Maven POM/AAR and
+  `javap` signatures; crates.io `tauri-plugin-libmpv` 0.3.2; shinchiro
+  mpv-winbuild-cmake 20261210 dev archive.
+- Commit: 0cd9125 (work; this entry is committed separately).
+- Next: T0.5 Prowlarr contract spike (ADR-0005).
