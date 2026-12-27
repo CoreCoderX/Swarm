@@ -1,0 +1,142 @@
+{
+  "label": "chrome-cdp-cpu6-software",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "devicePixelRatio": 2.625,
+  "viewport": {
+    "width": 412,
+    "height": 915
+  },
+  "reducedMotion": false,
+  "startedAt": "2026-12-27T21:06:25.603Z",
+  "settledAfterMs": 400,
+  "warmupMs": 800,
+  "measureMs": 4000,
+  "scenarios": [
+    {
+      "id": "loader-svg",
+      "description": "Indeterminate loader, SVG <path d>",
+      "frame": {
+        "frames": 241,
+        "durationMs": 4016.4,
+        "fps": 60,
+        "p50Ms": 16.7,
+        "p95Ms": 16.7,
+        "p99Ms": 16.8,
+        "maxMs": 16.8,
+        "over25Ms": 0,
+        "over50Ms": 0
+      },
+      "render": {
+        "samples": 241,
+        "avgMs": 1.212,
+        "p95Ms": 2.1,
+        "maxMs": 2.8
+      }
+    },
+    {
+      "id": "loader-canvas",
+      "description": "Indeterminate loader, Canvas 2D",
+      "frame": {
+        "frames": 241,
+        "durationMs": 4016.5,
+        "fps": 60,
+        "p50Ms": 16.7,
+        "p95Ms": 16.7,
+        "p99Ms": 16.8,
+        "maxMs": 16.8,
+        "over25Ms": 0,
+        "over50Ms": 0
+      },
+      "render": {
+        "samples": 241,
+        "avgMs": 0.747,
+        "p95Ms": 1.3,
+        "maxMs": 1.9
+      }
+    },
+    {
+      "id": "loader-clip-path",
+      "description": "Indeterminate loader, CSS clip-path: path()",
+      "frame": {
+        "frames": 241,
+        "durationMs": 4016.5,
+        "fps": 60,
+        "p50Ms": 16.7,
+        "p95Ms": 16.7,
+        "p99Ms": 16.8,
+        "maxMs": 16.8,
+        "over25Ms": 0,
+        "over50Ms": 0
+      },
+      "render": {
+        "samples": 241,
+        "avgMs": 1.017,
+        "p95Ms": 1.8,
+        "maxMs": 2.7
+      }
+    },
+    {
+      "id": "wavy-svg",
+      "description": "Wavy progress, SVG <path d> with clipPath",
+      "frame": {
+        "frames": 241,
+        "durationMs": 4016.4,
+        "fps": 60,
+        "p50Ms": 16.7,
+        "p95Ms": 16.7,
+        "p99Ms": 16.8,
+        "maxMs": 16.8,
+        "over25Ms": 0,
+        "over50Ms": 0
+      },
+      "render": {
+        "samples": 241,
+        "avgMs": 1.409,
+        "p95Ms": 2.4,
+        "maxMs": 3.4
+      }
+    },
+    {
+      "id": "wavy-canvas",
+      "description": "Wavy progress, Canvas 2D with rect clip",
+      "frame": {
+        "frames": 241,
+        "durationMs": 4016.5,
+        "fps": 60,
+        "p50Ms": 16.7,
+        "p95Ms": 16.8,
+        "p99Ms": 16.8,
+        "maxMs": 16.8,
+        "over25Ms": 0,
+        "over50Ms": 0
+      },
+      "render": {
+        "samples": 241,
+        "avgMs": 0.893,
+        "p95Ms": 1.4,
+        "maxMs": 1.8
+      }
+    },
+    {
+      "id": "combined-svg",
+      "description": "Loader + wavy progress, both SVG",
+      "frame": {
+        "frames": 240,
+        "durationMs": 4016.4,
+        "fps": 59.76,
+        "p50Ms": 16.7,
+        "p95Ms": 16.8,
+        "p99Ms": 16.8,
+        "maxMs": 33.4,
+        "over25Ms": 1,
+        "over50Ms": 0
+      },
+      "render": {
+        "samples": 480,
+        "avgMs": 1.163,
+        "p95Ms": 2.1,
+        "maxMs": 8.7
+      }
+    }
+  ]
+}

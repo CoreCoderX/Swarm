@@ -16,6 +16,9 @@ pnpm-lock.yaml
 **/src-tauri/gen/
 docs/licenses/
 
+# Captured benchmark payloads are generated evidence, left in server formatting.
+spikes/m3e/results/
+
 # Captured evidence and binary files
 *.png
 *.jpg
