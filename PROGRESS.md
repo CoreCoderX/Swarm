@@ -269,3 +269,69 @@ delete older entries. Format follows `AGENT.md` §0.5.
   mpv-winbuild-cmake 20261210 dev archive.
 - Commit: 0cd9125 (work; this entry is committed separately).
 - Next: T0.5 Prowlarr contract spike (ADR-0005).
+
+## 2026-12-28 02:13 - T0.5 Prowlarr contract spike - Needs human verification
+- Last job done: No Docker/Podman, WSL distro or admin rights on this host, so
+  the T0.5 Docker run was replaced by the official Prowlarr 3.2.1.5871 Windows
+  core build (GitHub zip 119,633,232 B, SHA-256 4C95884A...C71D9, .NET 10.0.16)
+  on loopback 127.0.0.1:9696 with a fresh data dir, plus the local Torznab stub
+  `spikes/prowlarr/torznab_stub.py` on 127.0.0.1:47900 (4 synthetic releases,
+  healthy/failing/slow personalities, valid 299 B torrent, infohash
+  e518da0db3c42d45b23fcac724077c37b2b1278b). Wrote `spikes/prowlarr/capture.py`,
+  which added 3 Torznab indexers (ids 1-3) to a fresh Prowlarr and recorded 32
+  requests into `fixtures/prowlarr/` (27 files: 24 JSON response bodies,
+  `download.torrent`, 1 XML 429 body, `capture.json`; 6 metadata-only empty-body
+  cases), scrubbing both API keys, proxy `link` values and host paths. Captured
+  healthy status/indexers/search (4 results, categories, paging, empty), health,
+  indexerstatus, proxy .torrent download (200 application/x-bittorrent, 299 B,
+  infohash matches search, header-auth variant 200, no-key 401), 401 empty
+  bodies, unknown-route 404, RFC 7807 validation 400, indexer-test 400, slow
+  indexer timeout (13.97 s, 200 partial results), failing indexer swallowed
+  (200 partial results), all-failing 200 [], all-blocked 400 and health error
+  "All indexers are unavailable due to failures", proxy 404/500 JSON, proxy
+  429 XML + Retry-After, and indexer test failure embedding the upstream URL
+  with the key scrubbed. Recorded ADR-0005: hand-written minimal Prowlarr v1
+  client over reqwest(rustls)+serde (no OpenAPI exists; schema is 6.5 MB of
+  658 indexer definitions), `X-Api-Key` header for API and proxy download
+  (apikey query stripped), `indexerIds=-2` for all torrent indexers (-1 is
+  Usenet), typed model, error taxonomy (Unreachable, Unauthorized, Timeout,
+  AllIndexersUnavailable, PartialIndexerFailure, IndexerBackoff,
+  DownloadRejected, InvalidRequest, NotFound, UnexpectedStatus/InvalidResponse),
+  timeouts/retries/cancellation rules, SSRF notes, and T4.2 wiremock/contract
+  test plan. Added unverified Docker equivalent `spikes/prowlarr/compose.yaml`
+  pinned to lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174 (tag checked via
+  Docker Hub API; image never pulled). Added `__pycache__/` and `*.pyc` to
+  `.gitignore` and amended the work commit to drop stray `.pyc` files.
+- Files: `docs/adr/0005-prowlarr-contract.md`, `fixtures/prowlarr/**`,
+  `spikes/prowlarr/{README.md,capture.py,torznab_stub.py,compose.yaml}`,
+  `.gitignore`, `TASK.md`.
+- Verified: `capture.py` was run from fresh Prowlarr data dirs three times;
+  the first two exposed script bugs (scrubbed `downloadUrl` reused for the real
+  proxy fetch; failed indexer-test capture blocking provider 1 before the
+  download captures), both fixed, and the third run exited 0. Two earlier
+  exploratory probe runs also matched the recorded statuses, bodies and
+  infohash. Manifest parses (25 JSON files valid), proxy torrent
+  SHA-256 99742027800027648209d15f269a3460f43dd9cec35ec2f1e09cf2bf495f0ca5,
+  bencode infohash equals search `infoHash`; stub upstream bytes identical;
+  download with `X-Api-Key` header and no `apikey` query returned the same 299
+  bytes; no raw keys (`swarm-t05-local-test-key`, `local-torznab-key`) or
+  username in `fixtures/prowlarr`; pre-commit hook passed fmt, hygiene,
+  secrets, prettier on work commit. Prowlarr and stub stopped, temp
+  `%TEMP%/swarm-t05` deleted (418,427,521 B = 399.0 MB reclaimed).
+- Not verified: Docker/compose run (no Docker on host) and live Docker test;
+  repeated `categories` query keys (same ASP.NET Core List<int> binder as
+  verified repeated `indexerIds`, not captured); upstream-500 proxy download
+  body (seen during probing as 500 RSS XML "Download failed", not in fixtures);
+  Prowlarr versions other than 3.2.1.5871; HTTPS/reverse-proxy/urlBase setups;
+  T4.2 contract tests are planned, not yet written (Phase 4). Human step:
+  optionally run `docker compose -f spikes/prowlarr/compose.yaml up -d` on a
+  Docker host and re-run capture.py to confirm parity.
+- Sources: ADR-0005; fixtures/prowlarr/capture.json; Prowlarr develop source
+  (SearchController.cs, SearchResource.cs, ReleaseSearchService.cs,
+  NewznabController.cs, DownloadMappingService.cs, TorznabRssParser.cs,
+  NewznabCapabilitiesProvider.cs, IndexerCapabilitiesCategories.cs,
+  HealthController.cs, IndexerStatusController.cs, IndexerStatusCheck.cs,
+  IndexerCheck.cs); Prowlarr release page; Docker Hub tags API for
+  linuxserver/prowlarr.
+- Commit: 1f7e69d (work; this entry is committed separately).
+- Next: T0.6 M3E feasibility spike (ADR-0006).
