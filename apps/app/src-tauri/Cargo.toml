@@ -16,6 +16,12 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 tauri = { version = "2.13.1", features = [] }
+tauri-plugin-platform-android = { path = "../../../plugins/platform-android", version = "0.1.0" }
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls", "http-api-client"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+url = "2"
 
 [lints]
 workspace = true

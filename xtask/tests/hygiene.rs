@@ -122,6 +122,10 @@ fn skips_dependencies_build_output_docs_and_fixtures() {
         "crates/demo/tests/fixtures/sample.json",
         &format!("{{\"q\":\"{marker}\"}}\n"),
     );
+    tree.write(
+        "plugins/demo/android/.tauri/tauri-api/Plugin.kt",
+        &format!("// {marker}\n"),
+    );
     tree.write("crates/demo/src/lib.rs", "pub fn ok() {}\n");
     let report = tree.scan();
     assert_eq!(report.files_scanned, 1);

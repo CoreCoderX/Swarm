@@ -6,6 +6,7 @@
 //!   persist <workdir> <report.json>
 //!   public <workdir> <report.json>
 //!   seed   <workdir> <report.json> [starve_connections] [timeout_ms] [max_pending]
+//!   serve  <workdir> <report.json> [size_mib] [hold_seconds] [advertise_host]
 //!   persist-child-check    <torrent> <data> <persist> <fastresume> <hold_ms>
 //!   persist-child-seeder   <torrent> <data> <hold_ms>
 //!   persist-child-leecher  <torrent> <data> <persist> <limit_bps> <hold_ms>
@@ -15,6 +16,7 @@ mod local;
 mod persist;
 mod public;
 mod scale;
+mod serve;
 mod util;
 
 use std::path::{Path, PathBuf};
@@ -90,7 +92,7 @@ async fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = args.first().map(String::as_str) else {
         bail!(
-            "usage: engine-spike <local|scale|persist|public|seed> <workdir> <report.json> or a persist-child-* subcommand"
+            "usage: engine-spike <local|scale|persist|public|seed|serve> <workdir> <report.json> or a persist-child-* subcommand"
         );
     };
     match command {
@@ -131,6 +133,21 @@ async fn run() -> Result<()> {
                 starve,
                 Duration::from_millis(timeout_ms),
                 max_pending,
+            )
+            .await?;
+            write_report(&report, &value)?;
+        }
+        "serve" => {
+            let workdir = std::path::absolute(arg(&args, 1, "workdir")?)?;
+            let report = PathBuf::from(arg(&args, 2, "report")?);
+            let size_mib = optional_u64_arg(&args, 3, "size_mib")?.unwrap_or(64);
+            let hold_seconds = optional_u64_arg(&args, 4, "hold_seconds")?.unwrap_or(600);
+            let advertise_host = args.get(5).map(String::as_str).unwrap_or("10.0.2.2");
+            let value = serve::run_serve(
+                &workdir,
+                size_mib,
+                Duration::from_secs(hold_seconds),
+                advertise_host,
             )
             .await?;
             write_report(&report, &value)?;

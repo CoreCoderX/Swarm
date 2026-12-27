@@ -5,7 +5,15 @@
 all-features = true
 
 [advisories]
-ignore = []
+# RUSTSEC-2026-0293: ringbuf 0.4.8 double free / use-after-free if an element's
+# Drop panics inside Consumer::skip/clear. librqbit 9.1.0 depends on
+# librqbit-utp 0.7.0 unconditionally, and librqbit-utp 0.7.0 requires
+# ringbuf ^0.4.7 (fixed release 0.5.2 is semver-incompatible). Reachability in
+# librqbit-utp 0.7.0: its only buffer is SharedRb<Heap<u8>>
+# (src/stream_tx.rs:129) and the only vulnerable call is skip() on that buffer
+# (src/stream_tx.rs:83); u8 has an infallible Drop, so the panicking-Drop
+# trigger cannot occur. Re-evaluate when librqbit-utp updates ringbuf (T9.1).
+ignore = ["RUSTSEC-2026-0293"]
 
 [licenses]
 # Permissive and weak-copyleft licenses compatible with GPL-3.0-or-later (H1).

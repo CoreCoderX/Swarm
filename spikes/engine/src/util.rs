@@ -495,6 +495,10 @@ impl TestServer {
         format!("http://{}", self.addr)
     }
 
+    pub fn port(&self) -> u16 {
+        self.addr.port()
+    }
+
     pub fn tracker_url(&self, key: &str) -> String {
         format!("http://{}/announce/{}", self.addr, key)
     }

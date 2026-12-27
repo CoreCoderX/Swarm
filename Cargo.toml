@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["xtask", "apps/app/src-tauri"]
+members = ["xtask", "apps/app/src-tauri", "plugins/platform-android"]
 
 [workspace.package]
 version = "0.1.0"

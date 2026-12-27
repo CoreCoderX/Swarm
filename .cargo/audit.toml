@@ -1,0 +1,4 @@
+# cargo-audit configuration. The ignore for RUSTSEC-2026-0293 is justified by
+# the reachability analysis recorded next to the same entry in deny.toml.
+[advisories]
+ignore = ["RUSTSEC-2026-0293"]

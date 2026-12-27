@@ -76,6 +76,16 @@ dev:
 build:
     pnpm --dir apps/app exec tauri build
 
+# Regenerate the gitignored Android project under apps/app/src-tauri/gen/android.
+# Run this once after a clean clone (requires ANDROID_HOME, NDK_HOME and JAVA_HOME).
+android-init:
+    pnpm --dir apps/app exec tauri android init --ci
+
+# Build an Android APK for one ABI (default: x86_64 emulator, debug).
+# Pass debug="false" for a release build; see docs/adr/0003 for signing notes.
+android target="x86_64" debug="true":
+    pnpm --dir apps/app exec tauri android build{{ if debug == "true" { " --debug" } else { "" } }} --target {{ target }} --apk
+
 # Run Rust tests for one package (default: whole workspace) plus UI tests.
 test pkg="": (test-rust pkg) ui-test
 

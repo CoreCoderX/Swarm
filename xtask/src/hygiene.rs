@@ -26,6 +26,9 @@ const SKIPPED_DIRS: &[&str] = &[
     ".pnpm-store",
     "fixtures",
     "gen",
+    // Tauri CLI copies its Android API project into plugin projects during
+    // `tauri android build`; it is generated third-party code, not ours.
+    ".tauri",
 ];
 
 /// Extensions that are scanned at all.
