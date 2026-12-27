@@ -1,0 +1,28 @@
+# Project control documents are maintained by hand in a fixed format.
+AGENT.md
+TASK.md
+PROGRESS.md
+
+# Generated and third-party content
+pnpm-lock.yaml
+**/target/
+**/node_modules/
+**/dist/
+**/build/
+**/.svelte-kit/
+**/coverage/
+**/gen/
+**/fixtures/
+**/src-tauri/gen/
+docs/licenses/
+
+# Captured evidence and binary files
+*.png
+*.jpg
+*.ico
+*.woff2
+*.ttf
+*.otf
+*.webm
+*.mp4
+*.mkv

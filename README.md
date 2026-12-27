@@ -1,0 +1,60 @@
+# Swarm (working codename)
+
+Open-source, ad-free, cross-platform BitTorrent client with optional search through
+your own [Prowlarr](https://github.com/Prowlarr/Prowlarr) and streaming while
+downloading. Rust core, Svelte 5 UI, Tauri 2 shell.
+
+> The app ships with **no** indexers, trackers, or content links. You choose what to
+> download and are responsible for doing so lawfully.
+
+## Status
+
+Phase 0 (foundations and de-risking spikes) is in progress. There is no usable app
+yet; see `TASK.md` for the work breakdown and `PROGRESS.md` for the current state.
+
+## Repository layout
+
+| Path           | Purpose                                                                        |
+| -------------- | ------------------------------------------------------------------------------ |
+| `crates/`      | Rust workspace members (domain, engine, search, stream, store, core, ipc, cli) |
+| `apps/app/`    | Tauri 2 shell (`src-tauri`) and SvelteKit SPA (`ui`)                           |
+| `packages/ui/` | `@swarm/ui` Material 3 Expressive design system                                |
+| `xtask/`       | Repository automation: hygiene and secret scanners, binding generation         |
+| `docs/`        | Architecture, ADRs, runbooks, and the threat model                             |
+| `fuzz/`        | `cargo-fuzz` targets                                                           |
+
+## Prerequisites
+
+- Rust 1.99.0 via `rustup` (installed automatically from `rust-toolchain.toml`);
+  MSRV is 1.95, checked in CI.
+- Node.js 22+ and pnpm 12 (`corepack enable` or the standalone installer).
+- [`just`](https://just.systems) 1.60+.
+- `cargo-deny` 0.22+ and `cargo-audit` 0.23+ for dependency checks.
+- Optional for mobile/desktop work: Android SDK + NDK, platform WebView, Tauri
+  prerequisites from the official Tauri 2 guide.
+
+## Quick start
+
+```sh
+just setup        # install JS dependencies and enable git hooks
+just check        # everything CI runs (whole workspace; intended for CI or before a PR)
+just check xtask  # narrow check of a single Rust package (shared-machine friendly)
+```
+
+`just check` defaults to the entire workspace, which is what CI runs. On a shared
+machine, pass a package name so Cargo only builds what you changed, and always pass
+`-j 2` to any direct `cargo` command (see `AGENT.md` §16).
+
+## Documentation
+
+- `AGENT.md` — engineering standards and quality bar.
+- `TASK.md` — product requirements and phased work breakdown.
+- `PROGRESS.md` — append-only log of completed work.
+- `docs/architecture.md` — crate map, data flow, and state ownership.
+- `docs/adr/` — architecture decision records.
+- `docs/security/threat-model.md` — assets, adversaries, and mandatory controls.
+- `CONTRIBUTING.md`, `SECURITY.md`.
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.

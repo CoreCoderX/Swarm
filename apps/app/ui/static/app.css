@@ -1,0 +1,12 @@
+/* Base document styles. Kept in a file so the strict CSP needs no inline styles. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #141218;
+  color: #e6e0e9;
+}
+
+.sveltekit-body {
+  display: contents;
+}

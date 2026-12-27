@@ -1,0 +1,4 @@
+# Default owners for everything in the repository.
+# H2 (final app name/bundle ID) is open; this file records maintainer
+# responsibilities until the project establishes a public team roster.
+* @swarm-maintainers

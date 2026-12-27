@@ -91,10 +91,10 @@ A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTor
 ### 2.2 Open — need a human answer (do not guess)
 | ID | Question | Agent recommendation |
 |---|---|---|
-| H1 | Project license | GPL-3.0-or-later. Matches Prowlarr (GPL-3.0), is compatible with Apache-2.0/MIT deps and LGPL mpv, and keeps forks open. This is not legal advice; a human confirms. |
-| H2 | Final app name, bundle ID, icon | Keep the codename until decided. |
-| H3 | iOS: go / no-go | No-go for v1. Background torrenting is not viable on iOS and App Store acceptance of torrent clients is uncertain. Revisit after Android ships. |
-| H4 | Bundle Prowlarr as a desktop sidecar? | Not in v1. Connect to a user-run Prowlarr first (T4.1–T4.4). Sidecar is T4.6, optional, and has GPL and size implications. |
+| H1 | Project license | **Decided 2026-12-27: GPL-3.0-or-later.** Matches Prowlarr (GPL-3.0), is compatible with Apache-2.0/MIT deps and LGPL mpv, and keeps forks open. This is not legal advice; a human confirms. |
+| H2 | Final app name, bundle ID, icon | Keep the codename until decided. Provisional bundle ID `dev.swarm.client` lives in `branding.toml`. |
+| H3 | iOS: go / no-go | **Decided 2026-12-27: no-go for v1.** Background torrenting is not viable on iOS and App Store acceptance of torrent clients is uncertain. Revisit after Android ships. Phase 8 is not approved. |
+| H4 | Bundle Prowlarr as a desktop sidecar? | **Decided 2026-12-27: not in v1.** Connect to a user-run Prowlarr first (T4.1–T4.4). Sidecar is T4.6, optional, and has GPL and size implications; T4.6 is not approved. |
 | H5 | Distribution channels | GitHub Releases + F-Droid + Flathub + winget/Homebrew; Play Store later. |
 | H6 | Code signing | Unsigned dev builds are fine. For releases, investigate free OSS signing programs (e.g. SignPath Foundation) and note Apple Developer Program cost for macOS notarization. |
 | H7 | Default connection settings | DHT/PEX/LSD/uTP on. No auto-added public tracker lists. Encryption "prefer" if the engine supports it. |
@@ -422,7 +422,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 
 | Task | Status |
 |---|---|
-| T0.1 | Not started |
+| T0.1 | Needs human verification |
 | T0.2 | Not started |
 | T0.3 | Not started |
 | T0.4 | Not started |
@@ -480,4 +480,4 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 7 | Pending |
 | Phase 9 | Pending |
 
-**Open human decisions:** H1 license · H2 name/bundle ID · H3 iOS · H4 Prowlarr sidecar · H5 distribution · H6 signing · H7 default connection settings
+**Open human decisions:** H2 name/bundle ID · H5 distribution · H6 signing · H7 default connection settings. Resolved 2026-12-27: H1 (GPL-3.0-or-later) · H3 (iOS no-go for v1) · H4 (Prowlarr user-run, no sidecar in v1).

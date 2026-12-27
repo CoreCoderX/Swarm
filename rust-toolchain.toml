@@ -1,0 +1,6 @@
+[toolchain]
+# Pinned so every contributor and CI runner uses the same compiler.
+# MSRV (workspace.package.rust-version in Cargo.toml) is tested in CI separately.
+channel = "1.99.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
