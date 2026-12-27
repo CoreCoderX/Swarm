@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Swarm T0.4 playback matrix harness</title>
+    <style>
+      body {
+        font:
+          13px/1.4 system-ui,
+          sans-serif;
+        margin: 12px;
+        background: #fafafa;
+        color: #111;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 4px;
+      }
+      video {
+        width: 160px;
+        height: 90px;
+        background: #000;
+        display: block;
+        margin: 8px 0;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 11px;
+      }
+      th,
+      td {
+        border: 1px solid #ccc;
+        padding: 2px 4px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: #eee;
+      }
+      .ok {
+        color: #0a6b1a;
+        font-weight: 600;
+      }
+      .fail {
+        color: #a00;
+        font-weight: 600;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-size: 11px;
+        background: #f0f0f0;
+        padding: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Swarm T0.4 playback matrix</h1>
+    <div id="status">starting…</div>
+    <pre id="env"></pre>
+    <video id="player" muted playsinline preload="auto"></video>
+    <table>
+      <thead>
+        <tr>
+          <th>id</th>
+          <th>kind</th>
+          <th>metadata</th>
+          <th>play</th>
+          <th>currentTime</th>
+          <th>frames / pixel</th>
+          <th>audio tracks</th>
+          <th>text tracks</th>
+          <th>error</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <script src="harness.js"></script>
+  </body>
+</html>

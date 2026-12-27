@@ -60,3 +60,6 @@ Thumbs.db
 # Spike scratch output (kept out of the repo; results live in ADRs)
 /spikes/**/out/
 /spikes/**/target/
+/spikes/**/bin/
+/spikes/**/obj/
+/spikes/**/.gradle/
