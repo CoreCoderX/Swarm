@@ -335,3 +335,67 @@ delete older entries. Format follows `AGENT.md` §0.5.
   linuxserver/prowlarr.
 - Commit: 1f7e69d (work; this entry is committed separately).
 - Next: T0.6 M3E feasibility spike (ADR-0006).
+
+## 2026-12-28 02:50 - T0.6 M3E feasibility spike - Needs human verification
+- Last job done: Ported the needed androidx.graphics.shapes 1.1.0 subset
+  (RoundedPolygon, Rounding, measure, feature mapping, DoubleMapper, Morph,
+  MaterialShapes recipes, SVG path serializer) to strict TypeScript in
+  packages/ui/src/lib/shapes/ and exported it from @swarm/ui. Generated the
+  golden fixture fixtures/m3e/reference.json (223,014 bytes) from the real
+  Kotlin library via JDK 21 + the published AAR (classes.jar sha256
+  3277C8A0...D0D2E) and committed the generator; a clean recompile reproduced
+  the fixture byte-for-byte (sha256 6705406A...45CB3E). Built the Svelte 5
+  prototype harness in spikes/m3e/harness (loader: SVG path, Canvas 2D, CSS
+  clip-path: path(); wavy progress: SVG path + clipPath, Canvas 2D; reduced
+  motion static alternatives; auto benchmark POSTing payloads to
+  spikes/m3e/bench_server.py), plus spikes/m3e/cdp_bench.py for throttled
+  headless Chrome and spikes/m3e/README.md. Measured 7 payloads in
+  spikes/m3e/results/ (5 valid, 2 excluded exploratory emulator runs kept for
+  transparency). ADR-0006 selects the TypeScript port and Canvas 2D primary
+  rendering with SVG static reduced-motion paths and rejects WASM and CSS
+  clip-path.
+- Files: fixtures/m3e/reference.json; spikes/m3e/**;
+  packages/ui/src/lib/shapes/**; packages/ui/src/lib/index.ts;
+  packages/ui/tsconfig.json; pnpm-workspace.yaml; pnpm-lock.yaml;
+  docs/adr/0006-m3e-shapes.md; .gitignore; .prettierignore; TASK.md.
+- Verified: pnpm --filter @swarm/ui test -> 2 files, 36 tests passed
+  (9 shapes + 8 morphs vs Kotlin reference; tolerance 1e-5; 1e-6 fails at
+  1.11e-6 worst deviation); pnpm lint, pnpm format:check, pnpm typecheck,
+  pnpm test -> all exit 0; pnpm --filter @swarm/m3e-harness build -> 82.9 kB
+  JS (30.4 kB gz) + 2.5 kB CSS; Chrome 159 412x915 @2.625 software-raster
+  60 Hz runs: 60.0 fps at CPU 1x and 6x for all scenarios (combined-svg
+  59.76 fps at 6x, 1 interval >25 ms), 14.6-23.2 fps at CPU 20x with Canvas
+  5.5-6.1 ms render avg vs SVG 9.7-10.3 ms and clip-path 8.6 ms; unthrottled
+  headless Chrome 143.4-143.6 fps, render avg 0.09-0.31 ms. Android emulator
+  (AVD Medium_Phone_API_36.1, Android 16, 4 vCPU, 4 GB, SwiftShader software
+  GPU, WebView 134.0.6998.135, 411x914 CSS @2.625, 60 Hz, settle 5 s / warmup
+  1.5 s / measure 4 s): loader-svg 56.75 fps, loader-canvas 55.02,
+  loader-clip-path 55.0, wavy-svg 50.75, wavy-canvas 55.0 (no interval
+  >50 ms), combined-svg 45.56; JS render avg 0.27-0.65 ms. Android mid-run
+  screenshot showed the Canvas loader drawing a morphed shape. Reduced motion:
+  Chrome --force-prefers-reduced-motion --dump-dom showed
+  data-reduced-motion="static" and all components data-renderer="static";
+  normal page showed animated svg/canvas/clip-path; screenshots of both modes
+  inspected. Bench server stopped, emulator stopped, temp %TEMP%/swarm-t06 and
+  repo build outputs (harness/dist, playback android build/.gradle) deleted:
+  115,879,787 bytes (110.5 MiB) reclaimed.
+- Not verified: sustained 60 fps (or 30 fps fallback trigger) on a physical
+  low-end Android device (emulator uses SwiftShader software rendering and
+  reached only 51-57 fps single-component, 45.6 fps combined); WebView2,
+  WKWebView and WebKitGTK rendering; prefers-reduced-motion on Android WebView;
+  determinate loading indicator prototype (engine has circle -> softBurst
+  morph; Compose pre-rotates circle 18 degrees, left to T2.2); wavy progress
+  geometry is a sine-band approximation, not pixel-parity with Compose. Human
+  steps are in spikes/m3e/README.md and ADR-0006: build the harness, run
+  bench_server.py, adb reverse tcp:47951 tcp:47951, open
+  /?bench=1&label=low-end-<device>&measure=10000&warmup=2000&settle=5000 on
+  the phone, accept fps >= 58 with p95 <= 17.5 ms and zero >50 ms intervals or
+  apply the documented 30 fps fallback, toggle Android reduce motion and
+  confirm static SoftBurst/flat bar.
+- Sources: ADR-0006; spikes/m3e/README.md; fixtures/m3e/reference.json;
+  androidx.graphics:graphics-shapes-android:1.1.0 AAR + sources jar
+  (Google Maven), kotlin-stdlib 2.0.21, collection-jvm 1.5.0; MaterialShapes.kt
+  and LoadingIndicator.kt on androidx-main (fetched 2026-12-28); TASK.md T0.6
+  and section 4 research notes; results payloads listed in ADR-0006.
+- Commit: 480f8e7 (work; this entry is committed separately).
+- Next: T0.7 IPC contract and codegen (ADR-0007).
