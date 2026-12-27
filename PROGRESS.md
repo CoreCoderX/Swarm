@@ -399,3 +399,77 @@ delete older entries. Format follows `AGENT.md` §0.5.
   and section 4 research notes; results payloads listed in ADR-0006.
 - Commit: 480f8e7 (work; this entry is committed separately).
 - Next: T0.7 IPC contract and codegen (ADR-0007).
+
+## 2026-12-28 03:35 - T0.7 IPC contract and codegen - Needs human verification
+- Last job done: Evaluated `tauri-specta` 2.0.0-rc.30 and selected it over a
+  `specta`/`ts-rs` custom build step (ADR-0007). Added the pure contract crate
+  `crates/swarm-ipc` (`AppError` `{ code, message_key, details }` with sorted
+  string tokens and `CODE_*`/message-key constants, `EventEnvelope<T>`
+  `{ protocolVersion, seq, emittedAtMs, payload }`, `IPC_PROTOCOL_VERSION = 1`,
+  sample request/response/snapshot/delta DTOs, deterministic `sample_roundtrip`
+  validation). Migrated all 13 hello commands to one Tauri Specta
+  `builder()` with `collect_commands!`, removed `HelloError` (typed `AppError`
+  envelopes with `error.hello.*` keys and token-only details; `last_error` and
+  `lifecycle_error` are `Option<AppError>`), and added the
+  `ipc_sample_roundtrip` command streaming snapshot seq 1 + delta seq 2 over a
+  per-call `Channel<EventEnvelope<SampleStreamEvent>>`. Added the
+  `export_bindings` binary (`--write`/`--check`, temp-file byte compare) with
+  `just bindings` / `just bindings-check`, both `bindings-check` inside
+  `just check`. Replaced the hand-written `apps/app/ui/src/lib/ipc.ts` with
+  `apps/app/ui/src/lib/ipc/`: generated `bindings.ts` (25,299 bytes, 14
+  commands, committed), `errors.ts` (envelope normalization, `ipc_unavailable`
+  fallback, English message catalog), `projection.ts` (snapshot replaces;
+  delta only when current and `seq == lastSeq + 1`; rejections mark stale;
+  fresh channel starts from the empty projection), `index.ts` (normalized
+  wrappers and `runSampleRoundtrip` with one fresh-channel retry), plus Vitest
+  tests. Added the "IPC contract self-test" card to the hello page and Vitest
+  (`apps/app/ui/vitest.config.ts`, `src/test-setup.ts`). Excluded generated
+  bindings from Prettier/ESLint and passed `--no-warn-ignored` in the
+  pre-commit ESLint step so staging the generated file does not fail the hook.
+- Files: `crates/swarm-ipc/**`; `apps/app/src-tauri/{Cargo.toml,src/ipc.rs,
+  src/hello.rs,src/lib.rs,src/bin/export_bindings.rs,tests/ipc_roundtrip.rs}`;
+  `apps/app/ui/src/lib/ipc/**`; `apps/app/ui/src/routes/+page.svelte`;
+  `apps/app/ui/{package.json,tsconfig.json,vitest.config.ts,src/test-setup.ts}`;
+  `plugins/platform-android/{Cargo.toml,src/model.rs}`; `Cargo.toml`;
+  `Cargo.lock`; `pnpm-lock.yaml`; `justfile`; `eslint.config.js`;
+  `.prettierignore`; `.githooks/pre-commit`;
+  `docs/adr/0007-ipc-contract-and-codegen.md`; `docs/architecture.md`;
+  `CHANGELOG.md`; `README.md`.
+- Verified: `just check` (whole workspace, Rust 1.99.0) exit 0: `cargo fmt
+  --check`; workspace clippy; tests (swarm-ipc 9, swarm-app 5 lib + 2
+  integration `tests/ipc_roundtrip.rs`, platform-android 6, xtask hygiene 9 +
+  secrets 7; 0 failed/ignored); `bindings-check`; `xtask hygiene` OK (123 files);
+  `xtask secrets` OK (207 files); `cargo deny` advisories/bans/licenses/sources
+  ok with only the two pre-existing allowed warnings (`field-offset` yanked,
+  `chrono` unmaintained RUSTSEC-2026-0543); `cargo audit` exit 0 with the same
+  two allowed warnings; Prettier check; ESLint 0 warnings; `svelte-check
+  --fail-on-warnings` 0 errors/0 warnings; Vitest `@swarm/app` 2 files/16 tests
+  and `@swarm/ui` 2 files/36 tests; `vite build` static SPA. `cargo +1.95.0
+  check --workspace --all-targets --all-features --locked -j 2` exit 0
+  (Finished in 5m 20s), confirming the pinned prerelease crates on the
+  declared MSRV. Stale-binding gate verified manually: appending `// stale` to
+  `bindings.ts` made `just bindings-check` exit 1 with `... is stale; run
+  \`just bindings\` and commit the result`; restoring it exited 0. The
+  mock-runtime test asserts typed response, snapshot/delta envelopes and order,
+  and exact error JSON; UI Vitest drives the generated command via `mockIPC`
+  and the real `Channel`. Pre-commit hook (fmt, hygiene, secrets, changed-package
+  clippy, Prettier, ESLint) passed on the work commit.
+- Not verified: the round-trip inside a live Tauri WebView (Windows WebView2,
+  macOS WKWebView, Linux WebKitGTK, Android WebView); automated coverage uses
+  Tauri's mock runtime, `mockIPC` and the real `Channel`, plus `vite build`.
+  GitHub Actions matrix not run (no remote configured; the same `just check`
+  runs locally). The 2-4 Hz stats coalescing cadence belongs to the Phase 1
+  engine stream. Human steps: with the repo remote configured, run `just
+  bindings-check` (or `just check`) and confirm CI passes on all three desktop
+  OSes; run `just dev` (or an Android build via `just android`) and press "Run
+  sample command" on the hello page; expect projection `current`, label
+  `swarm`, counter `7`, last sequence `2`, attempts `1`, envelopes `2`.
+- Sources: `docs/adr/0007-ipc-contract-and-codegen.md`; crates.io API metadata
+  for `tauri-specta` (newest `2.0.0-rc.30`, max stable `1.0.2`, MIT); local
+  cargo registry sources for `tauri-specta` 2.0.0-rc.30, `tauri-specta-macros`
+  2.0.0-rc.30, `tauri-specta-pin` 0.1.1, `specta` 2.0.0-rc.29,
+  `specta-typescript` 0.0.16, `specta-serde` 0.0.16; Tauri 2.13.1 mock-runtime
+  and channel sources; `@tauri-apps/api` 2.13.0 `Channel` and `mocks` APIs;
+  `TASK.md` T0.7, D9 and section 3.3; `AGENT.md` sections 4, 7, 9, 11, 12.
+- Commit: 6888c6b (work; this entry is committed separately).
+- Next: Phase 0 gate report; await human approval before Phase 1 (T1.1).
