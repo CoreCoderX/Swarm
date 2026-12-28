@@ -562,3 +562,39 @@ delete older entries. Format follows `AGENT.md` §0.5.
   acceptance); this entry is committed separately.
 - Next: Phase 1 (T1.1-T1.5) on `phase/1-headless-core` branched from
   `phase/0-foundations`; librqbit is "go" per ADR-0002.
+
+## 2026-12-28 11:16 — T1.1 Domain model — Done
+- Last job done: added `crates/swarm-domain` (pure, no IO/tokio) with canonical
+  `AppError` + stable codes/message keys (re-exported by `swarm-ipc`, specta
+  behind the domain `specta` feature so generated bindings are unchanged),
+  `InfoHash` (40-hex or 32-base32 parse, lowercase hex display/serde),
+  `TorrentId` (non-zero u64), `FileIndex`, `Bytes`, `Rate`, `Percent`
+  (basis points 0..=10000), `Ratio` (hundredths, integer comparisons),
+  `TorrentState`, redacted `Secret<T>`, strict v1 `MagnetLink` parser
+  (xt/dn/tr only, caps, no credentials/v2/unknown schemes), and pure
+  `sanitize_path` / injected-probe `ensure_within_root` /
+  `resolve_download_target` (absolute, drive/UNC/backslash, colons, `.`/`..`,
+  NUL/control, `<>"|?*`, trailing dot/space, reserved Windows device names
+  incl. extensions, 255-byte components, 32-component depth, 4096-byte total,
+  symlink traversal, lexical containment).
+- Files: `Cargo.toml`; `crates/swarm-domain/` (`src/{lib,error,ids,value,
+  torrent,secret,magnet,path}.rs`, `proptest-regressions/magnet.txt`);
+  `crates/swarm-ipc/` (error module removed, re-export from domain);
+  `docs/architecture.md`; `TASK.md`; `PROGRESS.md`.
+- Verified: `cargo test -p swarm-domain -p swarm-ipc -j 2` -> swarm-domain 37
+  passed (proptest suites: magnet canonical round-trip, arbitrary text/NUL
+  rejection, safe path components stay contained, `..` always rejected,
+  arbitrary strings never panic) and swarm-ipc 6 passed;
+  `cargo clippy -p swarm-domain -p swarm-ipc --all-targets --all-features
+  -j 2 -- -D warnings` -> exit 0; `cargo run -p swarm-app --bin
+  export_bindings -j 2 -- --check` -> exit 0 (bindings unchanged);
+  pre-commit hook passed on 39364e3.
+- Not verified: non-Windows runtime behavior of `resolve_download_target`
+  (pure tests are platform-independent; Linux/macOS CI runs them); no live
+  symlink creation test because creating symlinks on Windows needs extra
+  privileges (symlink handling is covered with the injected probe).
+- Sources: `TASK.md` T1.1; `AGENT.md` §3.2/§5.2; `crates/swarm-ipc/src/
+  {lib,error,sample}.rs`; `url` 2.5.9 `form_urlencoded`; librqbit 9.1.0
+  `librqbit-core/src/{hash_id,magnet}.rs` for wire encodings.
+- Commit: 39364e3 (this docs update is committed separately).
+- Next: T1.2 Engine adapter (`swarm-engine`).

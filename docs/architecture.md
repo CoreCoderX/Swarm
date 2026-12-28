@@ -20,22 +20,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                  | Phase 0 state                                                                   |
-| --------------------- | ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors, path sanitization; no IO/tokio _(planned, T1.1)_ | absent                                                                          |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + librqbit adapter _(planned, T1.2)_                                      | evaluated in ADR-0002                                                           |
-| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                        | contract in ADR-0005                                                            |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_       | evaluated in ADR-0004                                                           |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, settings, secret abstraction _(planned, T1.3)_                  | absent                                                                          |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                            | absent                                                                          |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                          | present: `AppError`, `EventEnvelope`, sample contract                           |
-| `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                        | absent                                                                          |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                   | present: hello spike + sample command + `export_bindings` (T0.3/T0.7)           |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                           | present: hello screen, typed IPC module, generated bindings, Vitest (T0.3/T0.7) |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                               | tooling + `truncateText`; shapes from T0.6                                      |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                         | present                                                                         |
-| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                              | absent                                                                          |
-| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                      | present: `platform-android` (T0.3); player plugins later                        |
+| Path                  | Kind | Responsibility                                                                                                       | Phase 0 state                                                                   |
+| --------------------- | ---- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio | present: T1.1                                                                   |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + librqbit adapter _(planned, T1.2)_                                                           | evaluated in ADR-0002                                                           |
+| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                             | contract in ADR-0005                                                            |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                            | evaluated in ADR-0004                                                           |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, settings, secret abstraction _(planned, T1.3)_                                       | absent                                                                          |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                                                 | absent                                                                          |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                               | present: `AppError`, `EventEnvelope`, sample contract                           |
+| `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                                             | absent                                                                          |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                        | present: hello spike + sample command + `export_bindings` (T0.3/T0.7)           |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                | present: hello screen, typed IPC module, generated bindings, Vitest (T0.3/T0.7) |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                                                    | tooling + `truncateText`; shapes from T0.6                                      |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                              | present                                                                         |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                   | absent                                                                          |
+| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                           | present: `platform-android` (T0.3); player plugins later                        |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -66,7 +66,8 @@ Nothing depends upward. `crates/swarm-ipc` depends only on `serde` and `specta`
 ## 4. Data flow and IPC contract (ADR-0007)
 
 - **Layers:** `crates/swarm-ipc` defines the wire types and pure contract
-  logic (`AppError`, `EventEnvelope<T>`, `IPC_PROTOCOL_VERSION`, sample DTOs).
+  logic (`EventEnvelope<T>`, `IPC_PROTOCOL_VERSION`, sample DTOs) and
+  re-exports the canonical `AppError` envelope defined in `crates/swarm-domain`.
   `apps/app/src-tauri/src/ipc.rs` owns the single `builder()` command list and
   forwards commands; `apps/app/src-tauri/src/bin/export_bindings.rs` writes or
   checks the generated TypeScript. In the UI,
