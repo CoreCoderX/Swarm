@@ -21,9 +21,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - UI IPC boundary in `apps/app/ui/src/lib/ipc/`: generated-command wrappers,
   error-envelope normalization and message catalog, snapshot + delta projection
   with stale/recovery rules, and the `ipc_sample_roundtrip` stream self-test.
-  Hello commands now return typed error envelopes instead of prose.
+- Headless engine adapter in `crates/swarm-engine`: a `TorrentEngine` trait
+  over embedded librqbit 9.1.0 covering session configuration, adding torrents
+  from files, magnets, and URLs, metadata events, file selection,
+  pause/resume/remove, force recheck, stats, peers, trackers, global rate
+  limits, on-demand streams, fastresume persistence, and graceful shutdown,
+  with typed errors and a loopback `testing` harness. Only this crate imports
+  librqbit.
+
+### Changed
+
+- Removed the throwaway T0.3 hello spike (13 diagnostic commands, the hello
+  page, wrappers, and error keys). The desktop shell now carries only the
+  platform plugin, the sample IPC command, and the IPC contract self-test
+  card; generated bindings were regenerated and the shell's runtime
+  dependencies narrowed accordingly.
 
 ### Security
 
 - Forbidden-marker and skipped-test scanner (`xtask hygiene`) wired into CI.
 - Secret scanner (`xtask secrets`) wired into CI and the pre-commit hook.
+- Engine rejects unsafe torrent paths (traversal, reserved device names,
+  symlinks, invalid encodings) and invalid embedded trackers before any file
+  is written, and redacts backend errors into stable tokens.

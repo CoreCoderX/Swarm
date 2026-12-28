@@ -1,8 +1,9 @@
 # Swarm architecture
 
-> Status: Phase 0 (foundations and spikes). Sections marked _(planned)_ describe the
-> target agreed in `TASK.md` §3 and are implemented in later phases. Anything not
-> marked planned exists in the repository today.
+> Status: Phase 1 (headless core) in progress; T1.1 domain model and T1.2 engine
+> adapter are implemented. Sections marked _(planned)_ describe the target agreed
+> in `TASK.md` §3 and are implemented in later phases. Anything not marked planned
+> exists in the repository today.
 
 ## 1. Principles
 
@@ -23,15 +24,15 @@
 | Path                  | Kind | Responsibility                                                                                                       | Phase 0 state                                                                   |
 | --------------------- | ---- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio | present: T1.1                                                                   |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + librqbit adapter _(planned, T1.2)_                                                           | evaluated in ADR-0002                                                           |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                      | present: T1.2                                                                   |
 | `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                             | contract in ADR-0005                                                            |
 | `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                            | evaluated in ADR-0004                                                           |
 | `crates/swarm-store`  | lib  | SQLite persistence, migrations, settings, secret abstraction _(planned, T1.3)_                                       | absent                                                                          |
 | `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                                                 | absent                                                                          |
 | `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                               | present: `AppError`, `EventEnvelope`, sample contract                           |
 | `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                                             | absent                                                                          |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                        | present: hello spike + sample command + `export_bindings` (T0.3/T0.7)           |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                | present: hello screen, typed IPC module, generated bindings, Vitest (T0.3/T0.7) |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                        | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2 |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                | present: typed IPC module, generated bindings, sample self-test card, Vitest    |
 | `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                                                    | tooling + `truncateText`; shapes from T0.6                                      |
 | `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                              | present                                                                         |
 | `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                   | absent                                                                          |
@@ -41,7 +42,10 @@ Dependency direction (enforced by review and `cargo-deny`; automated module-grap
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
 Nothing depends upward. `crates/swarm-ipc` depends only on `serde` and `specta`
 (no Tauri, no platform code); `apps/app/src-tauri` depends on `swarm-ipc` and
-`tauri-plugin-platform-android`. Command metadata is read from
+`tauri-plugin-platform-android`. `crates/swarm-engine` is the only crate that
+imports `librqbit`; its public API is expressed in `swarm-domain` types and its
+own types, and backend failures become typed `EngineError` tokens. Command
+metadata is read from
 `#[tauri::command]` functions in `apps/app/src-tauri` and rendered into
 `apps/app/ui/src/lib/ipc/bindings.ts` by `apps/app/src-tauri/src/bin/export_bindings.rs`.
 
@@ -110,19 +114,28 @@ Nothing depends upward. `crates/swarm-ipc` depends only on `serde` and `specta`
   resubscribe when a stream ends stale.
 - **State ownership:** Rust owns truth; the UI keeps a read-only projection
   built from snapshots + deltas and recovers from missed events by requesting a
-  fresh snapshot. The sample self-test card on the hello page runs the
-  generated command and displays the projected state.
+  fresh snapshot. The sample self-test card on the shell page runs the
+  generated command and displays the projected state; the throwaway hello
+  screen was removed in T1.2.
 - **Versioning:** `IPC_PROTOCOL_VERSION` is bumped only for breaking changes to
   envelopes, commands, arguments, constants, types, event variants or error
   code meanings. Additive changes (new commands, optional fields, event
   variants, error codes) keep the version; consumers ignore unknown fields and
   treat unknown variants as stale.
 
-## 5. Torrent lifecycle and playback sessions _(planned)_
+## 5. Torrent lifecycle and playback sessions _(partly planned)_
 
-State machines for the torrent lifecycle and playback sessions are specified in
-Phase 1 and Phase 5 together with the code that owns them. Phase 0 only records
-the engine and playback findings in ADR-0002 and ADR-0004.
+`crates/swarm-engine` (T1.2) owns the engine adapter behind `TorrentEngine`:
+session configuration, add from `.torrent`/magnet/URL, metadata-resolved events,
+file selection, pause/resume/remove, the force-recheck forget-and-re-add
+workaround, stats, peers, trackers, global rate limits, on-demand streams, and
+graceful shutdown with fastresume persistence. Added torrents are keyed by
+domain `InfoHash`; librqbit failures are mapped to typed `EngineError` values
+and its types never appear in public signatures. Queueing, seeding goals,
+scheduling, labels and path rules, completion actions, and orchestration belong
+to `swarm-core` (planned, T1.4). Playback session state machines belong to
+`swarm-stream`/`swarm-core` (planned, Phase 5); engine and playback findings are
+recorded in ADR-0002 and ADR-0004.
 
 ## 6. Platform notes
 

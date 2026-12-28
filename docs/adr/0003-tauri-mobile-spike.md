@@ -334,6 +334,21 @@ librqbit v9.1.0 <- swarm-app v0.1.0` only (one `ringbuf` entry in
   - **T9.2:** WebView DOM was not exposed to `uiautomator` (node reported as
     `NAF`), so accessibility verification needs TalkBack on a real build.
 
+## T1.2 follow-up: hello spike removed
+
+- T1.2 deleted `apps/app/src-tauri/src/hello.rs` together with the 13 hello
+  commands, the hello UI page and wrappers, and the `error.hello.*` keys.
+  The shell retains `Platform::init()`, the typed `ipc_sample_roundtrip`
+  command, the IPC self-test card, and `export_bindings`; the generated
+  TypeScript bindings were regenerated and the shell no longer depends on
+  `librqbit`, `serde`, `tokio`, or `url` (`serde_json` remains a test-only
+  dependency for `tests/ipc_roundtrip.rs`). Only `crates/swarm-engine` imports
+  `librqbit` now.
+- The Android foreground-service measurements and platform-plugin behaviour
+  recorded above remain the platform evidence for T7.1; the real engine is
+  wired behind IPC in Phase 3, and `hello-state.json` was never a production
+  schema.
+
 ## Evidence and sources
 
 ### End-to-end runs on the final code (emulator API 36, x86_64)

@@ -598,3 +598,99 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `librqbit-core/src/{hash_id,magnet}.rs` for wire encodings.
 - Commit: 39364e3 (this docs update is committed separately).
 - Next: T1.2 Engine adapter (`swarm-engine`).
+
+## 2026-12-28 14:26 - T1.2 Engine adapter - Done
+
+- Last job done: added `crates/swarm-engine` implementing `TorrentEngine` over
+  embedded librqbit 9.1.0 (`rust-tls`, `http-api-client`; never `http-api`):
+  validated `EngineConfig` (`download_root`, optional JSON persistence dir,
+  listener address/mode with `TcpOnly`/`TcpAndUtp`, DHT/trackers/LSD/UPnP
+  switches, raised pending-handshake cap, global rate limits), `AddOptions`
+  and `FileSelection`; add from `.torrent` bytes, magnet links (list-only
+  metadata preview with timeout, tracker augmentation, info-hash match, then
+  normal add with seen peers), and HTTP(S) URLs (bounded streaming download,
+  size cap, redirect limit, connect/total timeouts); `MetadataResolved`
+  events; initial and updated file selection; idempotent pause/resume;
+  remove with or without files; force recheck via delete-keep-files + re-add
+  with `overwrite: true`; stats, peer snapshots, trackers, global rate limit
+  updates, `open_stream` returning a public `TorrentStream`
+  (`AsyncRead + AsyncSeek`), and idempotent graceful shutdown. All public
+  types are domain or engine types, librqbit failures become typed
+  `EngineError` values mapped to canonical `AppError` tokens, unsafe paths
+  (traversal, separators, reserved device names, symlinks, invalid encodings,
+  duplicate names) are rejected before files are written, embedded trackers
+  are validated like caller trackers, and only this crate imports librqbit.
+  Added the `testing` feature harness (loopback HTTP tracker/file server,
+  in-process seeder, torrent creation and raw crafted-torrent builders,
+  deterministic pattern files, SHA-256 verification, fastresume bitfield
+  inspection, bounded polling helpers). Removed the T0.3 hello spike
+  (`hello.rs`, 13 hello commands, hello UI page/wrappers/error keys,
+  hello-specific bindings); kept `Platform::init()`, `ipc_sample_roundtrip`,
+  the sample self-test card, and regenerated `bindings.ts`; shell runtime
+  dependencies narrowed to Tauri/Specta/swarm-ipc/platform plugin with
+  `serde_json` dev-only.
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-domain/src/lib.rs`,
+  `crates/swarm-engine/` (`Cargo.toml`, `src/{lib,config,error,types,stream,
+  engine,testing}.rs`, `tests/common/mod.rs`, `tests/{download,lifecycle,
+  persistence,safety}.rs`), `apps/app/src-tauri/{Cargo.toml,src/{lib,ipc}.rs}`
+  (`hello.rs` deleted), `apps/app/ui/src/lib/ipc/{bindings,errors,index,
+  index.test}.ts`, `apps/app/ui/src/routes/+page.svelte`,
+  `docs/architecture.md`, `docs/adr/0002-engine-evaluation.md`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `CHANGELOG.md`, `TASK.md`,
+  `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0, Node 22, pnpm):
+  - `cargo test -p swarm-engine --all-features -j 2 --no-fail-fast` -> 20
+    unit tests, 6 `download`, 4 `lifecycle`, 2 `persistence`, 3 `safety`
+    passed (35 total). Coverage: loopback in-process seeder + leecher
+    completes a 3-file torrent over a local tracker with metadata event,
+    SHA-256 per file, announce count, trackers and duplicate rejection;
+    magnet add resolves metadata and completes with SHA-256; URL add fetches
+    `.torrent` over HTTP and completes with SHA-256; initial selection and
+    `set_file_selection` materialize only selected files (derived from
+    metadata, not assumed order) then all files; `open_stream` reads, seeks,
+    rejects out-of-range file; throttled progress, stats/ratio, live TCP peer
+    visibility, paused peers empty, pause/resume/pause-during-seed idempotency,
+    rate-limit validation and update; add-paused; remove keep-files/re-add/
+    remove-delete; missing-torrent and invalid-request typed errors;
+    cancelled-after-shutdown operations; crafted malicious torrents rejected
+    (traversal, reserved device names, symlink attr, invalid UTF-8, duplicate
+    names) via file and URL with downloads root left empty; force recheck
+    repairs a 192 KiB zeroed prefix of a 640 KiB download and verifies
+    SHA-256; graceful shutdown of a throttled 48 MiB download (after `.bitv`
+    flush, >= 16 pieces persisted) restores from persistence without re-add,
+    reports progress >= persisted bits and completes with SHA-256.
+  - `cargo test -p swarm-engine -j 2` (default features) -> 19 unit tests,
+    integration targets gated by `testing` ran 0 tests; exit 0.
+  - `cargo clippy -p swarm-engine --all-targets --all-features -j 2 --
+    -D warnings` and the default-features variant -> exit 0.
+  - `cargo test -p swarm-app --all-features -j 2` -> 2 `ipc_roundtrip`
+    passed; `cargo clippy -p swarm-app --all-targets --all-features -j 2 --
+    -D warnings` -> exit 0; `export_bindings --write` then `--check` -> exit 0.
+  - `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (apps UI
+    16 passed, packages/ui 36 passed), `pnpm --dir apps/app/ui build` -> all
+    exit 0.
+  - `cargo run -p xtask -j 2 -- hygiene` -> OK (143 files); `secrets` -> OK
+    (228 files); pre-commit hook passed on 6b60fff (fmt, scans, clippy for
+    swarm-app/swarm-domain/swarm-engine, Prettier, ESLint).
+- Not verified:
+  - Linux/macOS execution of the loopback engine tests (CI runs the same
+    suite there; local runs were Windows only).
+  - No kernel read-counter measurement of the fastresume restart; the test
+    proves `.bitv` persistence and restored progress >= persisted pieces and
+    relies on librqbit's `validate_fastresume`
+    (`torrent_state/initializing.rs:86-199`, samples <= 64 claimed pieces and
+    skips `FileOps::initial_check` when valid). `Session::stop()` does not
+    force-flush the bitfield (`FLUSH_BITV_EVERY_BYTES` = 16 MiB in
+    `torrent_state/live/mod.rs:173`), so a graceful stop can require
+    re-downloading up to 15 MiB of unflushed pieces, never a full re-hash.
+  - No Android cross-compile or device run of `swarm-engine` in this task;
+    librqbit feature pinning follows ADR-0002 and T7.1 covers device checks.
+  - The T0.3 4 MiB stall was not reproduced: repeated and 48 MiB in-process
+    seeder runs completed; recorded as a follow-up re-check in CI.
+- Sources: `TASK.md` T1.2; `AGENT.md` §3.2/§4/§5.2/§12; ADR-0002;
+  librqbit 9.1.0 registry source `src/{session.rs,session_persistence/json.rs,
+  torrent_state/mod.rs,torrent_state/initializing.rs,torrent_state/live/mod.rs,
+  api.rs,limits.rs,bitv_factory.rs}`; `librqbit-core-9.1.0/src/
+  torrent_metainfo.rs`; `crates/swarm-engine/tests/*`.
+- Commit: 6b60fff (this docs update is committed separately).
+- Next: T1.3 Store (`swarm-store`).

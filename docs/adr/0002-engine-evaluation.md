@@ -530,6 +530,47 @@ installation`. `cargo tree -i openssl-sys --target aarch64-linux-android` traced
   revisit upstream PRs #633 (MSE), #732/#744/#762 (picker/priorities), #748/#750/#739
   (v2/web seeds/create), and the next `librqbit-utp` release at each upgrade.
 
+## T1.2 implementation follow-up
+
+- The adapter lives in `crates/swarm-engine` (the only crate importing
+  `librqbit`): `LibrqbitEngine` implements `TorrentEngine` with the pinned
+  `rust-tls` + `http-api-client` feature set (never `http-api`), `fastresume:
+true`, JSON session persistence when a persistence directory is configured,
+  DHT/UPnP/LSD/tracker switches, the raised pending-handshake cap, and the
+  `TcpOnly`/`TcpAndUtp` listener modes above. Public signatures use
+  `swarm-domain` and engine types only; backend failures become typed
+  `EngineError` values with stable operation/rule tokens.
+- Force recheck implements rule 6 (delete keeping files, then re-add with
+  `overwrite: true`). `tests/persistence.rs` corrupts the first 192 KiB of a
+  downloaded 640 KiB file, calls `force_recheck`, and verifies the repaired
+  file against the seed pattern and SHA-256. Json persistence deletes the
+  `.bitv` file on delete, so the re-add performs a full initial check.
+- Graceful shutdown resumes from persisted fastresume state:
+  `tests/persistence.rs` downloads a throttled 48 MiB single-file torrent,
+  waits until the `.bitv` file contains at least 16 persisted pieces (librqbit
+  flushes every 16 MiB, `FLUSH_BITV_EVERY_BYTES`), calls `shutdown()`, restarts
+  a new engine over the same persistence directory without re-adding, and
+  verifies the torrent, trackers, output folder, progress at least equal to the
+  persisted pieces, and final SHA-256 after completion.
+  - librqbit's `validate_fastresume` (`torrent_state/initializing.rs:86-199`)
+    samples at most 64 claimed pieces and skips `FileOps::initial_check` when
+    the bitfield validates, so a restart does not re-hash the whole file.
+  - `Session::stop()` does not force-flush the live bitfield; pieces completed
+    since the last 16 MiB flush are re-downloaded (not re-hashed) after a
+    graceful restart. If Phase 3 needs a tighter shutdown checkpoint it must
+    add an upstream flush hook or accept up to 15 MiB of re-download.
+- Embedded `announce`/`announce-list` URLs from torrent metadata pass through
+  the same scheme/port/length/character/credential validation as
+  user-supplied trackers; invalid embedded URLs are ignored.
+- Initial file selection uses `only_files`; `set_file_selection` uses
+  `update_only_files`. Partial selections report completion for the selected
+  set. `open_stream` exposes librqbit's `FileStream` through the public
+  `TorrentStream` wrapper (`AsyncRead + AsyncSeek`).
+- The `testing` feature ships the loopback harness (`TestServer`,
+  `TestSeeder`, torrent builders, deterministic pattern files, bounded polling
+  helpers) used by `crates/swarm-engine/tests/{download,lifecycle,persistence,
+safety}.rs` and reused by the T1.5 CLI scenario.
+
 ## Evidence and sources
 
 - `TASK.md` §3.4 (ladder), §5 (feature requirements), §6 T0.2; `AGENT.md` §8, §12, §16.
