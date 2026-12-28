@@ -7,13 +7,13 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{SHORT_WAIT, WAIT, persistent_config, start_engine, u32_from};
-use swarm_domain::{Bytes as DomainBytes, Rate, TorrentState};
+use swarm_domain::{Bytes as DomainBytes, FileIndex, Rate, TorrentState};
 use swarm_engine::testing::{
     KIB, MIB, TestSeeder, TestServer, TestingError, create_torrent_bytes, file_matches_pattern,
     persisted_bitv_bits, sha256_file, verify_hash, wait_for_completion, wait_for_pattern_file,
     wait_for_progress, wait_for_summary, write_pattern_file, zero_file_prefix,
 };
-use swarm_engine::{AddOptions, RateLimits, TorrentEngine, TorrentSource};
+use swarm_engine::{AddOptions, FileSelection, RateLimits, TorrentEngine, TorrentSource};
 use tempfile::TempDir;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -230,6 +230,88 @@ async fn graceful_shutdown_resumes_download_from_fastresume() -> Result<(), Test
     let actual_hash = sha256_file(&output).await?;
     verify_hash(file_name, &expected_hash, &actual_hash)?;
     assert!(persisted_bitv_bits(&persistence)? >= saved_bits);
+
+    resumed.shutdown().await.expect("second shutdown");
+    seeder.stop().await;
+    server.stop().await;
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restored_torrent_preserves_file_selection() -> Result<(), TestingError> {
+    let workspace = TempDir::new().expect("temp workspace");
+    let seed_dir = workspace.path().join("seed").join("partial");
+    let files = [
+        ("one.bin", 128 * KIB, 801_u64),
+        ("two.bin", 192 * KIB, 802_u64),
+    ];
+    for (name, len, seed) in files {
+        write_pattern_file(&seed_dir.join(name), len, seed)?;
+    }
+
+    let mut server = TestServer::start().await?;
+    let tracker = server.tracker_url("partial");
+    let torrent = create_torrent_bytes(
+        &seed_dir,
+        Some("partial"),
+        vec![tracker],
+        u32_from(32 * KIB),
+    )
+    .await?;
+    let mut seeder = TestSeeder::start(torrent.bytes.clone(), &torrent.output_folder).await?;
+    server.set_peers(
+        &TestServer::tracker_route("partial"),
+        vec![seeder.listen_addr()],
+    )?;
+
+    let downloads = workspace.path().join("downloads");
+    let persistence = workspace.path().join("persistence");
+    let engine = start_engine(persistent_config(&downloads, &persistence)).await;
+    let options = AddOptions {
+        file_selection: FileSelection::Selected(vec![FileIndex::new(0)]),
+        ..AddOptions::default()
+    };
+    let added = engine
+        .add(TorrentSource::TorrentFile(torrent.bytes.to_vec()), options)
+        .await
+        .expect("selective add succeeds");
+    assert_eq!(added.files.iter().filter(|file| file.selected).count(), 1);
+    wait_for_summary(
+        &engine,
+        torrent.info_hash,
+        WAIT,
+        "selected file completes before restart",
+        |summary| summary.stats.finished,
+    )
+    .await?;
+    engine.shutdown().await.expect("shutdown");
+    drop(engine);
+
+    let resumed = start_engine(persistent_config(&downloads, &persistence)).await;
+    let summary = wait_for_summary(
+        &resumed,
+        torrent.info_hash,
+        WAIT,
+        "restored torrent leaves checking",
+        |summary| !matches!(summary.stats.state, TorrentState::Checking),
+    )
+    .await?;
+    assert_eq!(summary.files.len(), files.len());
+    let selected: Vec<_> = summary.files.iter().filter(|file| file.selected).collect();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(
+        selected.first().map(|file| file.index),
+        Some(FileIndex::new(0))
+    );
+    assert!(
+        summary
+            .files
+            .iter()
+            .filter(|file| file.index != FileIndex::new(0))
+            .all(|file| !file.selected),
+        "restored unselected files must keep selected = false"
+    );
 
     resumed.shutdown().await.expect("second shutdown");
     seeder.stop().await;

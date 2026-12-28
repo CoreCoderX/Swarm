@@ -905,6 +905,8 @@ fn restore_records(
             })?;
         let info_hash = InfoHash::from_bytes(handle.shared().info_hash.0);
         let parsed = parse_files(&info)?;
+        let only_files = handle.only_files();
+        let files = files_for_selection(&parsed.files, only_files.as_deref());
         let name = display_name(&info, &parsed.files, handle.name().as_deref());
         let output_folder = handle.output_folder().to_path_buf();
         records.insert(
@@ -914,7 +916,7 @@ fn restore_records(
                 info_hash,
                 name,
                 output_folder,
-                files: parsed.files,
+                files,
                 torrent_bytes,
             }),
         );
