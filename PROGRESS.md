@@ -1322,3 +1322,88 @@ delete older entries. Format follows `AGENT.md` §0.5.
   harvest Linux `*-linux.png` baselines if they differ, then produce the
   Phase 2 gate report and merge to `main` per the user's conditional
   approval.
+
+## 2026-12-29 03:59 — Phase 2 gate report: real-desktop review fixes verified, all six CI jobs green — Done
+
+- Last job done: Completed the independent real-desktop verification of
+  Phase 2, fixed every visual/behavior defect found against the M3 Expressive
+  reference (`https://github.com/floor/material`, visual comparison only),
+  root-caused the macOS `swarm-cli wait_completion` timeout to the librqbit
+  9.1.0 resume-during-initialization race (ADR-0012) and fixed it in the
+  engine, then drove the branch through CI: run `52396955982` (head
+  `e1c7873`) passed Android, MSRV, and the three desktop `check` jobs and
+  failed only `gallery` because the Linux Chromium visual baselines were
+  stale; refreshed the five changed `*-chromium-linux.png` baselines from the
+  run's `gallery-playwright-results` artifact (`6870d25`). Run
+  `52397634313` (head `6870d25`) is **green on all six jobs**: `gallery (axe
+  + visual)` (21 gallery + 7 shell Playwright tests, 28/28), `android
+  (x86_64 debug APK)`, `msrv (1.95.0)`, and `check (windows-latest)`,
+  `check (ubuntu-latest)`, `check (macos-latest)`.
+- Files: `docs/reviews/phase-2/**` (README, 18 shell/gallery PNG captures,
+  keyboard audit, motion/reduced-motion logs, states, crops),
+  `packages/ui/src/lib/{components,progress,styles,tokens}`,
+  `apps/app/ui/src/{lib,lib/features,lib/gallery,lib/i18n,routes}`,
+  `apps/app/ui/e2e/{shell.spec.ts,gallery.spec.ts-snapshots}`
+  (5 Linux baselines in `6870d25`, win32 baselines in `e1c7873`),
+  `crates/swarm-engine/{src/engine.rs,tests/lifecycle.rs}`,
+  `docs/adr/0012-librqbit-resume-during-initialization.md`,
+  `docs/adr/0010-*.md`, `docs/architecture.md`, `CHANGELOG.md`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json}`, `PROGRESS.md`,
+  `TASK.md`.
+- Verified:
+  - Rust (local, Windows 11, `e1c7873`): `just check` Rust portion exit 0 —
+    `cargo fmt --check`; workspace Clippy `-D warnings`; workspace tests
+    including the new `swarm-engine` lifecycle regression test (fails before
+    the fix with `state=Paused progress=0/8388608`, passes after);
+    bindings check; `hygiene: OK (270 files scanned)`; `secrets: OK (367
+    files scanned)`; `cargo deny` ok; `cargo audit` 2 allowed warnings.
+  - UI (local, `e1c7873`): Prettier clean; token check OK; ESLint 0
+    warnings; svelte-check 0 errors / 0 warnings; `@swarm/ui` 13 files /
+    167 tests; `@swarm/app` 10 files / 65 tests; `production-bundle: OK (24
+    files checked, no mock IPC markers)`; Playwright 28/28 on Windows
+    Chromium.
+  - Real Tauri desktop (Windows 11, WebView2 via CDP + Playwright, debug
+    build, real Rust core): `isTauri=true`, `hasMock=false`,
+    `ipc_sample_roundtrip` executed by the real Rust command
+    (`real-tauri`, 7 events, projection `Current`), error envelope toast +
+    `Stale` + recovery; 3x3 captures light/dark/AMOLED x
+    compact/medium/expanded of shell and gallery reviewed with
+    `PROBLEMS: (none)` recorded in `docs/reviews/phase-2/logs/`; keyboard-only
+    audit 124 gallery stops with no focus-visible gaps and focus restore on
+    every overlay; motion and reduced-motion checks recorded (normal spring
+    motion vs static reduced rendering; menu focus works under
+    `prefers-reduced-motion`).
+  - Remote CI: run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52397634313` (head
+    `6870d25`) → all six jobs success (gallery, android, msrv, check
+    windows/ubuntu/macos). Earlier run `52396955982` (head `e1c7873`) →
+    android, msrv, check windows/ubuntu/macos success, gallery failure
+    solely from the five stale Linux baseline images.
+  - This docs-only gate entry is committed after `6870d25`; the code state
+    verified locally and by CI is `6870d25`.
+- Not verified / Needs human verification:
+  - **Manual screen-reader pass** (NVDA/VoiceOver/TalkBack) and **human
+    visual approval** of the Phase 2 screens: the agent's capture review is
+    evidence, not user approval.
+  - Real desktop smoke on macOS and Linux (CI runs the full workspace checks
+    and Linux gallery baselines; Windows real-desktop CDP was run locally).
+  - **ADR-0012** (librqbit resume-during-initialization workaround) is
+    flagged for explicit human approval per `AGENT.md` §0.4 at this gate;
+    the owner's conditional approval was to fix all defects, re-verify, and
+    merge once green, which has been satisfied, so the workaround is
+    recorded as implemented and awaiting explicit sign-off.
+  - Phase 0/1 carryovers unchanged (T0.1 bad-PR/branch protection, T0.6
+    physical low-end 60 fps, T1.2 manual recheck/no-full-rehash/second
+    download, T3.4 live Linux Secret Service, interactive public-swarm CLI,
+    T7.3 Android device, T7.4 signing).
+- Sources: `docs/reviews/phase-2/README.md` and `logs/`; GitHub Actions runs
+  `52396955982` and `52397634313` (jobs and artifacts API);
+  `crates/swarm-engine/tests/lifecycle.rs`;
+  `docs/adr/0012-librqbit-resume-during-initialization.md`; `TASK.md`
+  T2.1-T2.3/§9; `AGENT.md` §0.2, §0.4, §0.5, §12; M3E reference
+  `https://github.com/floor/material`.
+- Commit: `6870d25` (last code/baseline commit; this gate entry is committed
+  separately).
+- Next: merge `phase/2-ui-shell-and-design-system` to `main` through a pull
+  request per the owner's conditional approval, then create the Phase 3
+  branch from `main` and start T3.1.
