@@ -12,7 +12,7 @@ use swarm_domain::{Bytes as DomainBytes, FileIndex, InfoHash, Rate, TorrentState
 use swarm_engine::testing::{
     KIB, TestSeeder, TestServer, TestingError, create_torrent_bytes, sha256_file, verify_hash,
     wait_for_completion, wait_for_pattern_file, wait_for_progress, wait_for_state,
-    write_pattern_file,
+    wait_for_summary, write_pattern_file,
 };
 use swarm_engine::{
     AddOptions, EngineError, FileSelection, LibrqbitEngine, MAX_RATE_BPS, PeerConnectionKind,
@@ -258,6 +258,70 @@ async fn add_paused_starts_paused_then_resume_completes() -> Result<(), TestingE
         wait_for_completion(&engine, added.info_hash, WAIT, "resume after paused add").await?;
     let output = completed.output_folder.join(file_name);
     wait_for_pattern_file(&output, len, seed, WAIT, "paused-add file content").await?;
+
+    engine.shutdown().await.expect("shutdown");
+    seeder.stop().await;
+    server.stop().await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_while_paused_add_is_still_checking_starts_torrent() -> Result<(), TestingError> {
+    let workspace = TempDir::new().expect("temp workspace");
+    let file_name = "immediate.bin";
+    let len = 8 * 1024 * KIB;
+    let seed = 511_u64;
+    let (mut server, mut seeder, torrent) =
+        start_seeded_single_file(&workspace, "immediate", file_name, len, seed).await?;
+
+    let engine = start_engine(loopback_config(&workspace.path().join("downloads"))).await;
+    let added = engine
+        .add(
+            TorrentSource::TorrentFile(torrent.bytes.to_vec()),
+            AddOptions {
+                paused: true,
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .expect("paused add succeeds");
+    // Adding with `paused: true` returns while the backend is still hashing the
+    // torrent for its initial check. Resuming in that window used to hand the
+    // backend a peer stream that its still-running initializer dropped, leaving
+    // the torrent paused forever with no tracker announces and no peers.
+    assert_eq!(
+        added.stats.state,
+        TorrentState::Checking,
+        "paused add must return while the initial check is still running"
+    );
+    engine
+        .resume(added.info_hash)
+        .await
+        .expect("resume while initial check is running");
+    let live = wait_for_summary(
+        &engine,
+        added.info_hash,
+        SHORT_WAIT,
+        "live after immediate resume",
+        |summary| {
+            matches!(
+                summary.stats.state,
+                TorrentState::Downloading | TorrentState::Seeding
+            )
+        },
+    )
+    .await?;
+    assert_ne!(live.stats.state, TorrentState::Paused);
+    let completed = wait_for_completion(
+        &engine,
+        added.info_hash,
+        WAIT,
+        "immediate resume completion",
+    )
+    .await?;
+    assert_eq!(completed.stats.state, TorrentState::Seeding);
+    let output = completed.output_folder.join(file_name);
+    wait_for_pattern_file(&output, len, seed, WAIT, "immediate resume file content").await?;
 
     engine.shutdown().await.expect("shutdown");
     seeder.stop().await;

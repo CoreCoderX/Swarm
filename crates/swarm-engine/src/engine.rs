@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -150,6 +150,10 @@ struct TorrentRecord {
     /// derived from the handle's `only_files` list when a summary is built.
     files: Vec<TorrentFile>,
     torrent_bytes: Bytes,
+    /// Incremented on every pause, resume, removal, or recheck request.
+    /// A deferred resume scheduled during initialization only acts while its
+    /// token is still current, so a later pause or removal cancels it.
+    resume_token: AtomicU64,
 }
 
 /// Parsed file list plus BEP 47 padding markers aligned by index.
@@ -450,6 +454,7 @@ impl LibrqbitEngine {
             output_folder: actual_output_folder,
             files,
             torrent_bytes,
+            resume_token: AtomicU64::new(0),
         });
         let summary = summary_for_record(&record);
         {
@@ -524,6 +529,7 @@ impl TorrentEngine for LibrqbitEngine {
         let operation = EngineOperation::Pause;
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
+        record.resume_token.fetch_add(1, Ordering::AcqRel);
         if matches!(record.handle.stats().state, TorrentStatsState::Paused) {
             return Ok(());
         }
@@ -542,24 +548,61 @@ impl TorrentEngine for LibrqbitEngine {
         let operation = EngineOperation::Resume;
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
-        if matches!(record.handle.stats().state, TorrentStatsState::Live) {
-            return Ok(());
-        }
-        let session = Arc::clone(&self.session);
+        let token = record
+            .resume_token
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
         let handle = Arc::clone(&record.handle);
-        self.bounded(operation, ADD_TIMEOUT, async move {
-            session
-                .unpause(&handle)
+        match handle.stats().state {
+            TorrentStatsState::Live => Ok(()),
+            TorrentStatsState::Initializing { .. } => {
+                // librqbit's `Session::unpause` calls `ManagedTorrent::start`,
+                // which drops the fresh peer stream (and with it tracker
+                // comms) while the initial check is still running, leaving the
+                // torrent paused forever. Defer the unpause until initialization
+                // settles; the resume token lets a later pause or removal
+                // cancel it.
+                let session = Arc::clone(&self.session);
+                let shutdown = self.shutdown_token.clone();
+                tokio::spawn(async move {
+                    let initialized = tokio::select! {
+                        biased;
+                        () = shutdown.cancelled() => return,
+                        result = handle.wait_until_initialized() => result,
+                    };
+                    if initialized.is_err()
+                        || record.resume_token.load(Ordering::Acquire) != token
+                        || matches!(handle.stats().state, TorrentStatsState::Live)
+                    {
+                        return;
+                    }
+                    if session.unpause(&handle).await.is_err() {
+                        tracing::warn!(
+                            operation = "resume",
+                            "deferred unpause after initialization failed"
+                        );
+                    }
+                });
+                Ok(())
+            }
+            _ => {
+                let session = Arc::clone(&self.session);
+                self.bounded(operation, ADD_TIMEOUT, async move {
+                    session
+                        .unpause(&handle)
+                        .await
+                        .map_err(|_| EngineError::Backend { operation })
+                })
                 .await
-                .map_err(|_| EngineError::Backend { operation })
-        })
-        .await
+            }
+        }
     }
 
     async fn remove(&self, info_hash: InfoHash, delete_files: bool) -> Result<(), EngineError> {
         let operation = EngineOperation::Remove;
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
+        record.resume_token.fetch_add(1, Ordering::AcqRel);
         let session = Arc::clone(&self.session);
         let handle = Arc::clone(&record.handle);
         self.bounded(operation, ADD_TIMEOUT, async move {
@@ -610,6 +653,7 @@ impl TorrentEngine for LibrqbitEngine {
         let operation = EngineOperation::ForceRecheck;
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
+        record.resume_token.fetch_add(1, Ordering::AcqRel);
 
         let warm_handle = Arc::clone(&record.handle);
         self.bounded(operation, FORCE_RECHECK_INIT_TIMEOUT, async move {
@@ -692,6 +736,7 @@ impl TorrentEngine for LibrqbitEngine {
             name: record.name.clone(),
             files: record.files.clone(),
             torrent_bytes,
+            resume_token: AtomicU64::new(0),
         });
         let summary = summary_for_record(&new_record);
         {
@@ -918,6 +963,7 @@ fn restore_records(
                 output_folder,
                 files,
                 torrent_bytes,
+                resume_token: AtomicU64::new(0),
             }),
         );
     }
