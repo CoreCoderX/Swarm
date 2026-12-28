@@ -8,7 +8,14 @@
     DESIGN_THEMES,
   } from "@swarm/ui";
 
+  import "#lib/gallery/gallery.css";
+
+  import ActionsSection from "#lib/gallery/ActionsSection.svelte";
+  import DataSection from "#lib/gallery/DataSection.svelte";
   import FoundationsSection from "#lib/gallery/FoundationsSection.svelte";
+  import InputsSection from "#lib/gallery/InputsSection.svelte";
+  import LayoutSection from "#lib/gallery/LayoutSection.svelte";
+  import OverlaysSection from "#lib/gallery/OverlaysSection.svelte";
   import { parseAppearance } from "#lib/gallery/appearance.ts";
   import { t } from "#lib/i18n/index.svelte.ts";
 
@@ -58,6 +65,11 @@
   </header>
 
   <FoundationsSection />
+  <ActionsSection />
+  <InputsSection />
+  <OverlaysSection />
+  <LayoutSection />
+  <DataSection />
 </main>
 
 <style>

@@ -1,10 +1,11 @@
 # Swarm architecture
 
-> Status: Phase 1 (headless core) implementation complete; T1.1 domain model,
-> T1.2 engine adapter, T1.3 store, T1.4 core services, and T1.5 CLI harness
-> are implemented. Sections marked _(planned)_ describe the target agreed in
-> `TASK.md` §3 and are implemented in later phases. Anything not marked
-> planned exists in the repository today.
+> Status: Phase 2 (UI shell and design system) in progress; Phase 1 (headless
+> core) is complete (T1.1 domain model, T1.2 engine adapter, T1.3 store, T1.4
+> core services, T1.5 CLI harness), and T2.1 design-system foundations and T2.2
+> core components are implemented. Sections marked _(planned)_ describe the
+> target agreed in `TASK.md` §3 and are implemented in later phases. Anything
+> not marked planned exists in the repository today.
 
 ## 1. Principles
 
@@ -250,3 +251,41 @@ recorded in ADR-0002 and ADR-0004.
   loopback scenario, `--help`/usage exit codes, and persistence of `limits`
   across separate invocations, with unit tests in `src/main.rs` covering
   argument parsing, path validation, and display sanitization.
+
+## 10. UI design system and component gallery (T2.1/T2.2, ADR-0008, ADR-0010)
+
+- `packages/ui` (`@swarm/ui`) owns the M3 Expressive design system. Tokens are
+  regenerated from one seed by `packages/ui/scripts/generate-tokens.mjs` and
+  committed (`tokens.css`, `roles.generated.ts`, `motion.generated.ts`);
+  `tokens:check` fails on drift. Colors, shapes, type scale, elevation, state
+  layers, spring motion (`linear()` easing + settle durations) and the
+  self-hosted Roboto Flex variable font are consumed only through custom
+  properties; ESLint `swarm/no-hardcoded-design-values` rejects literal colors
+  and radii outside generated token files and tests.
+- 37 Svelte 5 rune components cover buttons, button groups, split buttons,
+  FAB/FAB menu, icon buttons, chips, switch, checkbox, radio group, slider,
+  text fields, search bar/view, menus, dialogs, bottom/side sheets, snackbar,
+  tooltip, tabs/TabPanel, adaptive navigation bar/rail/drawer, toolbars, app
+  bars, lists, cards, virtualized data table, flat/wavy linear and circular
+  progress, morphing loading indicator (plain/contained, 30 fps fallback) and
+  carousel. Shared attachments in `packages/ui/src/lib/internal/attachments.ts`
+  implement modal focus trapping/restoration and roving toolbar focus; overlay
+  and input components accept all user-facing strings as props.
+- Progress and loading indicators are SVG-only: `progress/geometry.ts` builds
+  flat/wavy linear and circular band paths, `progress/schedule.ts` schedules
+  phases, and `MorphingLoader` morphs M3E shapes with a `FramePacer` that drops
+  from 60 to 30 fps under sustained slow frames. Reduced motion renders static
+  shapes/captions instead of animation.
+- `DataTable<Row>` renders a windowed set of fixed-height rows inside a
+  scrollable viewport with `role="grid"`, `aria-rowcount`/`aria-rowindex`,
+  roving `tabindex`, RTL-aware grid keyboard navigation, header sorting and
+  row activation.
+- The `/gallery` route composes sections in `apps/app/ui/src/lib/gallery/`
+  (foundations, actions, inputs, overlays, layout, data) with shared token-only
+  styles and legal sample data (1,000 Linux ISO entries, Blender open movies).
+  Playwright verifies the gallery with axe in light/dark/AMOLED and
+  comfortable/compact and LTR/RTL combinations, eight visual baselines, and
+  interaction flows for selection, controls, tabs, dialogs/sheets/menus,
+  search, snackbars/tooltips, carousel/navigation/list and the data table.
+  `scripts/check-production-bundle.mjs` fails the production build if dev-only
+  mock IPC markers leak into `build/`.

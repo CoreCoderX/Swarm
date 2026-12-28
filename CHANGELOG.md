@@ -15,6 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   morph library, elevation/state-layer tokens, spring-based spatial/effects
   motion tokens sampled to CSS `linear()`, self-hosted Material Symbols Rounded
   subset, and a `tokens:check` staleness gate.
+- M3 Expressive component library in `@swarm/ui` (37 Svelte components):
+  buttons, button groups, split buttons, FAB/FAB menu, icon buttons, chips,
+  switch, checkbox, radio group, slider, text fields, search bar/view, menus,
+  dialogs, bottom and side sheets, snackbar, tooltip, tabs/TabPanel, adaptive
+  navigation bar/rail/drawer, toolbars, app bars, lists, cards, a virtualized
+  ARIA data table, flat/wavy linear and circular progress, morphing loading
+  indicator (plain/contained, 30 fps fallback) and a carousel. Shared
+  focus-trap/roving-focus attachments, SVG progress geometry, reduced-motion
+  behavior and 85 component tests.
+- Complete gallery sections (actions, inputs, overlays, layout, data) with
+  legal sample data, i18n catalog entries, axe checks across four
+  theme/density/direction combinations, eight committed visual baselines and
+  Playwright artefact upload in the gallery CI job.
 - Lint enforcement for token-only colors/radii
   (`swarm/no-hardcoded-design-values`) and the `@tauri-apps/*` import boundary.
 - Component gallery route (`/gallery`) with Playwright + axe accessibility and

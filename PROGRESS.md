@@ -1133,3 +1133,42 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this entry committed with the T2.1 foundation slice.
 - Next: T2.1 gallery foundations complete; start T2.2 core components and add
   every component specimen to the gallery.
+## 2026-12-28 22:58 - T2.2 Core components - Done
+- Last job done: Implemented the full M3 Expressive component set in
+  `@swarm/ui` (37 Svelte components) with shared modal/roving-toolbar
+  attachments, SVG-only flat/wavy linear and circular progress, morphing
+  loading indicator with 60->30 fps `FramePacer`, generic virtualized ARIA
+  `DataTable`, carousel, adaptive navigation, and controlled inputs. Built the
+  six gallery sections (`Foundations`, `Actions`, `Inputs`, `Overlays`,
+  `Layout`, `Data`) with legal sample data (1,000 Linux ISO rows, Blender open
+  movies) and i18n copy. Fixed issues found by verification: disabled
+  supporting/list text contrast (`TextField`, `ListItem` now dim only control
+  boxes/icons), decorative radio circle intercepting pointer clicks, wavy
+  circular progress band fill, interactive `Card` nested-control guard and
+  accessible name, unique search landmark labels, single-select filter
+  expectations, and a wide grid for desktop navigation specimens. Added
+  ADR-0010, architecture/CHANGELOG notes, and Playwright artefact upload to
+  the `gallery` CI job. Also corrected T2.1 status to Done on the board.
+- Files: `packages/ui/src/lib/components/**`,
+  `packages/ui/src/lib/internal/**`, `packages/ui/src/lib/progress/**`,
+  `packages/ui/src/lib/index.ts`, `apps/app/ui/src/lib/gallery/**`,
+  `apps/app/ui/src/routes/gallery/+page.svelte`,
+  `apps/app/ui/src/lib/i18n/messages.ts`, `apps/app/ui/e2e/gallery.spec.ts`
+  and its win32 snapshots, `.github/workflows/ci.yml`,
+  `docs/adr/0010-m3e-component-architecture-and-gallery.md`,
+  `docs/architecture.md`, `CHANGELOG.md`, `TASK.md`.
+- Verified: `pnpm --filter @swarm/ui test` 13 files / 162 tests passed (85
+  component tests); `pnpm --filter @swarm/app test` 2 files / 16 tests passed;
+  `pnpm typecheck` 0 errors/0 warnings in `@swarm/ui` and `@swarm/app`;
+  `pnpm lint` exit 0; `pnpm format:check` passed; `tokens:check` OK;
+  `pnpm --dir apps/app/ui exec playwright test` 21/21 passed locally on
+  Windows Chromium (4 axe combinations, 8 visual baselines, 9 interaction
+  flows); 8 win32 baselines regenerated after visual fixes.
+- Not verified: remote CI for this branch has not run (branch not yet pushed);
+  Linux visual baselines (`*-linux.png`) must be harvested from the `gallery`
+  CI job artefact and committed; manual screen-reader/keyboard-only passes and
+  the T0.6 physical low-end 60 fps check remain human verification items.
+- Sources: `TASK.md` T2.2; `AGENT.md` A0.2, A10, A11; ADR-0006, ADR-0008;
+  axe-core color-contrast rule source; Svelte 5 runes/attachments docs.
+- Commit: this entry committed with the T2.2 slice.
+- Next: T2.3 app shell and IPC client.

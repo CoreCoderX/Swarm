@@ -1,0 +1,135 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+
+  import { modal } from "../internal/attachments.js";
+  import IconButton from "./IconButton.svelte";
+
+  interface Props {
+    open: boolean;
+    title: string;
+    children: Snippet;
+    /** Action buttons rendered in the footer (usually Buttons). */
+    actions?: Snippet;
+    onclose: () => void;
+    closeLabel: string;
+    /** Escape, backdrop click and close button close the dialog when true. */
+    dismissible?: boolean;
+    role?: "dialog" | "alertdialog";
+    class?: string;
+  }
+
+  const {
+    open,
+    title,
+    children,
+    actions,
+    onclose,
+    closeLabel,
+    dismissible = true,
+    role = "dialog",
+    class: className = "",
+  }: Props = $props();
+
+  const uid = $props.id();
+  const titleId = `${uid}-title`;
+  const modalAttachment = modal(() => ({ dismissible, onclose }));
+
+  function close(): void {
+    if (dismissible) {
+      onclose();
+    }
+  }
+</script>
+
+{#if open}
+  <div class="scrim">
+    <button
+      type="button"
+      class="scrim__backdrop"
+      tabindex="-1"
+      aria-label={closeLabel}
+      disabled={!dismissible}
+      onclick={close}
+    ></button>
+    <div
+      class="dialog {className}"
+      {role}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabindex="-1"
+      {@attach modalAttachment}
+    >
+      <header class="dialog__header">
+        <h2 id={titleId} class="md-typescale-headline-small dialog__title">{title}</h2>
+        {#if dismissible}
+          <IconButton icon="close" label={closeLabel} onclick={onclose} />
+        {/if}
+      </header>
+      <div class="dialog__body md-typescale-body-medium">{@render children()}</div>
+      {#if actions !== undefined}
+        <footer class="dialog__actions">{@render actions()}</footer>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--md-sys-space-4);
+  }
+
+  .scrim__backdrop {
+    position: absolute;
+    inset: 0;
+    border: none;
+    padding: 0;
+    background: color-mix(in srgb, var(--md-sys-color-scrim) 40%, transparent);
+    cursor: default;
+  }
+
+  .dialog {
+    position: relative;
+    z-index: 1;
+    width: min(100%, var(--md-comp-dialog-max-width));
+    max-height: calc(100% - var(--md-sys-space-6));
+    overflow-y: auto;
+    padding: var(--md-sys-space-6);
+    border-radius: var(--md-sys-shape-corner-extra-large);
+    background: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface);
+    box-shadow: var(--md-sys-elevation-level3);
+    display: grid;
+    gap: var(--md-sys-space-4);
+    outline: none;
+  }
+
+  .dialog__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--md-sys-space-3);
+  }
+
+  .dialog__title {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog__body {
+    color: var(--md-sys-color-on-surface-variant);
+    overflow-wrap: anywhere;
+  }
+
+  .dialog__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--md-sys-space-2);
+  }
+</style>
