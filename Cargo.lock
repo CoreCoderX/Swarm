@@ -4434,8 +4434,6 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "swarm-app"
 version = "0.1.0"
 dependencies = [
- "librqbit",
- "serde",
  "serde_json",
  "specta",
  "specta-typescript",
@@ -4444,8 +4442,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-platform-android",
  "tauri-specta",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -4458,6 +4454,24 @@ dependencies = [
  "serde_json",
  "specta",
  "thiserror 2.0.24",
+ "url",
+]
+
+[[package]]
+name = "swarm-engine"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "librqbit",
+ "reqwest",
+ "sha2",
+ "swarm-domain",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "url",
 ]
 
@@ -5068,6 +5082,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "pin-project-lite",
  "tokio",
 ]

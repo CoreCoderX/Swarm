@@ -17,8 +17,6 @@ use tauri::Runtime;
 use tauri::ipc::Channel;
 use tauri_specta::{Builder, collect_commands};
 
-use crate::hello;
-
 /// Committed TypeScript bindings, resolved from the crate root so the path is
 /// independent of the working directory the generator runs in.
 #[must_use]
@@ -33,22 +31,7 @@ pub fn bindings_path() -> PathBuf {
 #[must_use]
 pub fn builder<R: Runtime>() -> Builder<R> {
     Builder::<R>::new()
-        .commands(collect_commands![
-            hello::hello_get_status,
-            hello::hello_start,
-            hello::hello_pause,
-            hello::hello_resume,
-            hello::hello_stop,
-            hello::hello_set_wifi_only,
-            hello::hello_refresh,
-            hello::hello_get_launch_config,
-            hello::hello_storage_info,
-            hello::hello_network_status,
-            hello::hello_permission_states,
-            hello::hello_request_notifications,
-            hello::hello_request_local_network,
-            ipc_sample_roundtrip,
-        ])
+        .commands(collect_commands![ipc_sample_roundtrip])
         // `AppError` is the error arm of every `Result`, and the default
         // `Throw` error mode does not render error types on its own. Exporting
         // it explicitly gives the UI a typed error envelope.

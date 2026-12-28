@@ -9,15 +9,9 @@ import { Channel } from "@tauri-apps/api/core";
 import {
   commands,
   type EventEnvelope,
-  type HelloStatus_Serialize,
-  type LaunchConfig_Serialize,
-  type NetworkStatus_Serialize,
-  type PermissionStates_Serialize,
   type SampleRequest,
   type SampleResponse,
   type SampleStreamEvent,
-  type ServiceState_Serialize,
-  type StorageInfo_Serialize,
 } from "./bindings";
 import { toAppError } from "./errors";
 import {
@@ -30,11 +24,7 @@ import {
 export { IPC_PROTOCOL_VERSION } from "./bindings";
 export type {
   AppError,
-  DeviceInfo,
   EventEnvelope,
-  HelloPhase,
-  NetworkTransport,
-  PermissionState,
   SampleRequest,
   SampleResponse,
   SampleStreamEvent,
@@ -43,68 +33,12 @@ export { formatError, toAppError } from "./errors";
 export { EMPTY_SAMPLE_PROJECTION, applySampleEnvelope } from "./projection";
 export type { SampleProjection, StreamRejection } from "./projection";
 
-/** Status snapshot returned by the hello commands. */
-export type HelloStatus = HelloStatus_Serialize;
-/** Launch parameters returned by `hello_get_launch_config`. */
-export type LaunchConfig = LaunchConfig_Serialize;
-/** Runtime permission snapshots returned by the hello commands. */
-export type PermissionStates = PermissionStates_Serialize;
-/** Network facts reported on Android. */
-export type NetworkStatus = NetworkStatus_Serialize;
-/** Foreground service state reported on Android. */
-export type ServiceState = ServiceState_Serialize;
-/** Storage facts reported by the platform plugin. */
-export type StorageInfo = StorageInfo_Serialize;
-
 async function normalized<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
     throw toAppError(error);
   }
-}
-
-export function getStatus(): Promise<HelloStatus> {
-  return normalized(() => commands.helloGetStatus());
-}
-
-export function getLaunchConfig(): Promise<LaunchConfig> {
-  return normalized(() => commands.helloGetLaunchConfig());
-}
-
-export function startTorrent(
-  url: string | null,
-  rateLimitBps: number | null,
-): Promise<HelloStatus> {
-  return normalized(() => commands.helloStart(url, rateLimitBps));
-}
-
-export function pauseTorrent(): Promise<HelloStatus> {
-  return normalized(() => commands.helloPause());
-}
-
-export function resumeTorrent(): Promise<HelloStatus> {
-  return normalized(() => commands.helloResume());
-}
-
-export function stopTorrent(): Promise<HelloStatus> {
-  return normalized(() => commands.helloStop());
-}
-
-export function refreshStatus(): Promise<HelloStatus> {
-  return normalized(() => commands.helloRefresh());
-}
-
-export function setWifiOnly(enabled: boolean): Promise<HelloStatus> {
-  return normalized(() => commands.helloSetWifiOnly(enabled));
-}
-
-export function requestNotifications(): Promise<PermissionStates> {
-  return normalized(() => commands.helloRequestNotifications());
-}
-
-export function requestLocalNetwork(): Promise<PermissionStates> {
-  return normalized(() => commands.helloRequestLocalNetwork());
 }
 
 /** Outcome of one {@link runSampleRoundtrip} call. */

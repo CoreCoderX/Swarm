@@ -34,4 +34,4 @@ pub use path::{
 };
 pub use secret::Secret;
 pub use torrent::TorrentState;
-pub use value::{Bytes, Percent, PercentError, Rate, Ratio, RatioError};
+pub use value::{Bytes, Percent, PercentError, RATIO_MAX_HUNDREDTHS, Rate, Ratio, RatioError};

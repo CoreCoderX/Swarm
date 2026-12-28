@@ -21,21 +21,6 @@ const MESSAGES: Readonly<Record<string, string>> = {
   [INTERNAL_MESSAGE_KEY]: INTERNAL_MESSAGE,
   [IPC_UNAVAILABLE_MESSAGE_KEY]: "The app shell is not reachable. Restart Swarm and try again.",
   "error.ipc.invalid_request": "The request was not valid.",
-  "error.hello.add_failed": "The torrent could not be added.",
-  "error.hello.invalid_path": "The download folder path is not valid.",
-  "error.hello.invalid_url": "Enter a valid http or https torrent URL.",
-  "error.hello.multiple_torrents": "The saved session contains more than one torrent.",
-  "error.hello.network_unavailable": "Network status is not available yet.",
-  "error.hello.no_url": "Enter a torrent URL to start.",
-  "error.hello.not_applicable": "This permission is not needed on this Android version.",
-  "error.hello.not_ready": "App storage is still being prepared. Try again in a moment.",
-  "error.hello.not_running": "No torrent is running.",
-  "error.hello.platform": "The platform service returned an error.",
-  "error.hello.session_cleanup_failed": "Could not clean up the previous session.",
-  "error.hello.session_failed": "Could not start the download session.",
-  "error.hello.storage_unavailable": "App storage is not available.",
-  "error.hello.unsupported": "This feature is not available on this platform.",
-  "error.hello.unsupported_scheme": "Only http and https torrent URLs are supported.",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

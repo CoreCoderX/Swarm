@@ -3,13 +3,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { EventEnvelope, SampleRequest, SampleResponse, SampleStreamEvent } from "./bindings";
-import {
-  IPC_PROTOCOL_VERSION,
-  formatError,
-  getStatus,
-  runSampleRoundtrip,
-  toAppError,
-} from "./index";
+import { IPC_PROTOCOL_VERSION, formatError, runSampleRoundtrip, toAppError } from "./index";
 
 interface MockInternals {
   runCallback: (id: number, data: unknown) => void;
@@ -179,7 +173,7 @@ describe("error envelope normalization", () => {
       throw new Error("window.__TAURI_INTERNALS__ is undefined");
     });
 
-    await expect(getStatus()).rejects.toEqual({
+    await expect(runSampleRoundtrip({ label: "swarm", increment: 7 })).rejects.toEqual({
       code: "ipc_unavailable",
       message_key: "error.ipc.unavailable",
       details: {},
@@ -209,15 +203,15 @@ describe("error envelope normalization", () => {
 
   test("copies a valid envelope without extra fields", () => {
     const envelope = {
-      code: "not_running",
-      message_key: "error.hello.not_running",
-      details: { operation: "pause" },
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field: "increment", rule: "out_of_range" },
       extra: true,
     };
     expect(toAppError(envelope)).toEqual({
-      code: "not_running",
-      message_key: "error.hello.not_running",
-      details: { operation: "pause" },
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field: "increment", rule: "out_of_range" },
     });
   });
 });
