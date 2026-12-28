@@ -44,7 +44,9 @@
         </button>
       {/if}
       {#if dismissLabel !== undefined && ondismiss !== undefined}
-        <IconButton icon="close" label={dismissLabel} size="sm" onclick={() => ondismiss()} />
+        <span class="snackbar__dismiss">
+          <IconButton icon="close" label={dismissLabel} size="sm" onclick={() => ondismiss()} />
+        </span>
       {/if}
     </div>
   </div>
@@ -70,11 +72,19 @@
     width: fit-content;
     min-width: min(100%, var(--md-comp-snackbar-min-width));
     max-width: var(--md-comp-snackbar-max-width);
-    padding: var(--md-sys-space-2) var(--md-sys-space-2) var(--md-sys-space-2) var(--md-sys-space-4);
+    padding-block: var(--md-sys-space-2);
+    padding-inline: var(--md-sys-space-4) var(--md-sys-space-2);
     border-radius: var(--md-sys-shape-corner-extra-small);
     background: var(--md-sys-color-inverse-surface);
     color: var(--md-sys-color-inverse-on-surface);
     box-shadow: var(--md-sys-elevation-level3);
+  }
+
+  /* The standard icon button inherits `on-surface-variant`, which disappears
+     on the dark inverse-surface snackbar. Use the snackbar's own content
+     color for the dismiss control and its state layer. */
+  .snackbar__dismiss :global(.icon-button[data-variant="standard"]) {
+    --icon-button-fg: var(--md-sys-color-inverse-on-surface);
   }
 
   .snackbar__message {
@@ -97,6 +107,10 @@
   }
 
   .snackbar__action:hover {
-    background: color-mix(in srgb, currentColor var(--md-sys-state-hover-opacity), transparent);
+    background: color-mix(
+      in srgb,
+      currentColor calc(var(--md-sys-state-hover-opacity) * 100%),
+      transparent
+    );
   }
 </style>

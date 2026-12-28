@@ -240,29 +240,27 @@
         <p class="gallery-prose">{t("gallery.overlays.sideStartBody")}</p>
       </SideSheet>
 
-      {#if preview === "menu"}
-        <div class="gallery-menu-anchor">
-          <span bind:this={menuTriggerEl} class="gallery-menu-anchor__trigger">
-            <IconButton
-              icon="list"
-              label={t("gallery.overlays.menuTrigger")}
-              variant="tonal"
-              hasPopup="menu"
-              expanded={preview === "menu"}
-              onclick={() => (preview = preview === "menu" ? null : "menu")}
-            />
-          </span>
-          <Menu
-            open={preview === "menu"}
-            items={menuItems}
-            label={t("gallery.overlays.menuListLabel")}
-            placement="bottom-start"
-            owner={menuTriggerEl ?? null}
-            onselect={handleMenuSelect}
-            onclose={closePreview}
+      <div class="gallery-menu-anchor">
+        <span bind:this={menuTriggerEl} class="gallery-menu-anchor__trigger">
+          <IconButton
+            icon="list"
+            label={t("gallery.overlays.menuTrigger")}
+            variant="tonal"
+            hasPopup="menu"
+            expanded={preview === "menu"}
+            onclick={() => (preview = preview === "menu" ? null : "menu")}
           />
-        </div>
-      {/if}
+        </span>
+        <Menu
+          open={preview === "menu"}
+          items={menuItems}
+          label={t("gallery.overlays.menuListLabel")}
+          placement="bottom-start"
+          owner={menuTriggerEl ?? null}
+          onselect={handleMenuSelect}
+          onclose={closePreview}
+        />
+      </div>
 
       <SearchView
         open={preview === "search-results" ||

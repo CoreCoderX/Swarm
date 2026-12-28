@@ -68,17 +68,25 @@
   .button-group {
     display: inline-flex;
     max-width: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: var(--md-comp-outline-width);
     padding: var(--md-comp-outline-width);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
     border-radius: var(--md-sys-shape-corner-full);
     background: var(--md-sys-color-outline-variant);
     vertical-align: middle;
   }
 
+  .button-group::-webkit-scrollbar {
+    display: none;
+  }
+
   .button-group__item {
     position: relative;
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     gap: var(--md-sys-space-2);
@@ -147,7 +155,10 @@
     cursor: default;
   }
 
+  /* The group scrolls horizontally when its container is narrower than all
+     segments. Draw the focus ring inset so the scroll container cannot clip it. */
   .button-group__item:focus-visible {
     z-index: 1;
+    outline-offset: calc(-1 * (var(--md-comp-focus-ring-width) + var(--md-comp-outline-width)));
   }
 </style>

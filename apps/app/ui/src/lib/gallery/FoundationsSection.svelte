@@ -360,7 +360,7 @@
     list-style: none;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
     gap: var(--md-sys-space-2);
   }
 
@@ -368,10 +368,11 @@
     display: flex;
     align-items: center;
     gap: var(--md-sys-space-2);
+    min-width: 0;
     padding: var(--md-sys-space-2);
     border-radius: var(--md-sys-shape-corner-small);
     background: var(--md-sys-color-surface-container);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .motion-list {

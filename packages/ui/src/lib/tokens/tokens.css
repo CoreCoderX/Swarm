@@ -250,8 +250,9 @@
   /* Component tokens that do not vary by density */
   --md-comp-nav-rail-width: 80px;
   --md-comp-dialog-max-width: 560px;
-  --md-comp-menu-min-width: 180px;
-  --md-comp-menu-max-width: 320px;
+  --md-comp-menu-min-width: 112px;
+  --md-comp-menu-max-width: 280px;
+  --md-comp-menu-item-height: 48px;
   --md-comp-snackbar-min-width: 280px;
   --md-comp-snackbar-max-width: 560px;
   --md-comp-sheet-side-width: min(360px, 100vw);
@@ -260,6 +261,11 @@
   --md-comp-focus-ring-offset: 2px;
   --md-comp-outline-width: 1px;
   --md-comp-table-header-height: 44px;
+  --md-comp-progress-thickness: 4px;
+  --md-comp-progress-gap: 4px;
+  --md-comp-progress-stop-size: 4px;
+  --md-comp-progress-wavy-height: 10px;
+  --md-comp-progress-cycle: calc(var(--md-sys-motion-duration-spatial-slow) * 3);
 }
 
 :root,
@@ -281,7 +287,13 @@
   --md-comp-appbar-large-height: 152px;
   --md-comp-searchbar-height: 56px;
   --md-comp-slider-height: 44px;
+  --md-comp-switch-width: 52px;
   --md-comp-switch-height: 32px;
+  --md-comp-switch-handle-size: 16px;
+  --md-comp-switch-handle-selected-size: 24px;
+  --md-comp-switch-handle-pressed-size: 28px;
+  --md-comp-switch-icon-size: 16px;
+  --md-comp-switch-state-layer-size: 40px;
   --md-comp-checkbox-size: 18px;
   --md-comp-radio-size: 20px;
 }
@@ -304,7 +316,13 @@
   --md-comp-appbar-large-height: 132px;
   --md-comp-searchbar-height: 48px;
   --md-comp-slider-height: 36px;
+  --md-comp-switch-width: 48px;
   --md-comp-switch-height: 28px;
+  --md-comp-switch-handle-size: 14px;
+  --md-comp-switch-handle-selected-size: 22px;
+  --md-comp-switch-handle-pressed-size: 26px;
+  --md-comp-switch-icon-size: 14px;
+  --md-comp-switch-state-layer-size: 36px;
   --md-comp-checkbox-size: 16px;
   --md-comp-radio-size: 18px;
 }

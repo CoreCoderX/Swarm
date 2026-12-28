@@ -156,7 +156,7 @@ test.describe("adaptive app shell", () => {
     await sheet.getByRole("button", { name: "Done" }).click();
 
     const nav = page.getByRole("navigation", { name: "Primary navigation" });
-    await nav.getByRole("button", { name: "Component gallery" }).click();
+    await nav.getByRole("button", { name: "Gallery" }).click();
     await expect(page).toHaveURL(/\/gallery$/);
     await expect(page.locator("[data-gallery-root]")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "amoled");

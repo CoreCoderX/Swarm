@@ -87,10 +87,41 @@
     box-shadow: var(--md-sys-elevation-level2);
   }
 
+  .search-bar:has(.search-bar__input:disabled) {
+    background: color-mix(
+      in srgb,
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-container-opacity) * 100%),
+      transparent
+    );
+    box-shadow: none;
+  }
+
+  .search-bar:has(.search-bar__input:disabled) .search-bar__icon {
+    color: color-mix(
+      in srgb,
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-content-opacity) * 100%),
+      transparent
+    );
+  }
+
   .search-bar__icon {
     display: inline-flex;
     flex: none;
     color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .search-bar__input:disabled {
+    color: color-mix(
+      in srgb,
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-content-opacity) * 100%),
+      transparent
+    );
+    -webkit-text-fill-color: color-mix(
+      in srgb,
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-content-opacity) * 100%),
+      transparent
+    );
+    cursor: default;
   }
 
   .search-bar__input {

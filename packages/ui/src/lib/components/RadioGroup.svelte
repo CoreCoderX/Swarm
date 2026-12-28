@@ -22,14 +22,16 @@
     class: className = "",
   }: Props = $props();
   const uid = $props.id();
+  const labelId = `${uid}-label`;
 </script>
 
 <div
   class="radio-group {className}"
   role="radiogroup"
-  aria-label={label}
+  aria-labelledby={labelId}
   data-direction={direction}
 >
+  <span id={labelId} class="radio-group__label md-typescale-title-small">{label}</span>
   {#each options as option (option.value)}
     <label class="radio" data-disabled={option.disabled === true ? "true" : undefined}>
       <span class="radio__control">
@@ -70,6 +72,10 @@
   .radio-group {
     display: grid;
     gap: var(--md-sys-space-2);
+  }
+
+  .radio-group__label {
+    color: var(--md-sys-color-on-surface);
   }
 
   .radio-group[data-direction="horizontal"] {

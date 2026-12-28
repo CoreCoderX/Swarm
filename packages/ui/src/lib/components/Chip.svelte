@@ -96,7 +96,7 @@
   button.chip:hover:not(:disabled) {
     background: color-mix(
       in srgb,
-      var(--md-sys-color-on-surface-variant) var(--md-sys-state-hover-opacity),
+      var(--md-sys-color-on-surface-variant) calc(var(--md-sys-state-hover-opacity) * 100%),
       transparent
     );
   }
@@ -104,7 +104,7 @@
   button.chip:focus-visible {
     background: color-mix(
       in srgb,
-      var(--md-sys-color-on-surface-variant) var(--md-sys-state-focus-opacity),
+      var(--md-sys-color-on-surface-variant) calc(var(--md-sys-state-focus-opacity) * 100%),
       transparent
     );
   }
@@ -155,6 +155,10 @@
   }
 
   .chip__remove:hover:not(:disabled) {
-    background: color-mix(in srgb, currentColor var(--md-sys-state-hover-opacity), transparent);
+    background: color-mix(
+      in srgb,
+      currentColor calc(var(--md-sys-state-hover-opacity) * 100%),
+      transparent
+    );
   }
 </style>

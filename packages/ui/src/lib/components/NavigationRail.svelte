@@ -113,7 +113,7 @@
   .nav-rail__item:hover .nav-rail__indicator {
     background: color-mix(
       in srgb,
-      var(--md-sys-color-on-surface) var(--md-sys-state-hover-opacity),
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-hover-opacity) * 100%),
       transparent
     );
   }

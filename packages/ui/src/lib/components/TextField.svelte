@@ -83,13 +83,15 @@
       oninput={handleInput}
     />
     <label class="field__label md-typescale-body-large" for={uid}>{label}</label>
-    <span class="field__trailing">
-      {#if showClear}
-        <IconButton icon="close" label={clearLabel ?? label} size="sm" onclick={clear} />
-      {:else if trailingIcon !== undefined}
-        <span class="field__icon" aria-hidden="true"><Icon name={trailingIcon} /></span>
-      {/if}
-    </span>
+    {#if showClear || trailingIcon !== undefined}
+      <span class="field__trailing">
+        {#if showClear}
+          <IconButton icon="close" label={clearLabel ?? label} size="sm" onclick={clear} />
+        {:else if trailingIcon !== undefined}
+          <span class="field__icon" aria-hidden="true"><Icon name={trailingIcon} /></span>
+        {/if}
+      </span>
+    {/if}
   </div>
   {#if message !== undefined}
     <p
@@ -105,9 +107,27 @@
 
 <style>
   .field {
+    /* The leading icon and the trailing control are flex siblings of the
+       input, so they already occupy their own slots in the box. The label is
+       absolutely positioned and therefore uses the full text start, while the
+       input only adds the small gap left between its own flex edge and that
+       same text start (or the default inline padding when no icon exists). */
+    --field-icon-slot: var(--md-comp-icon-button-size);
+    --field-label-start: var(--md-sys-space-4);
+    /* Offset that lifts the 24px label line to a 4px inset above the input. */
+    --field-float-shift: calc(0.25rem - (var(--md-comp-field-height) - 1.5rem) / 2);
+    /* Outlined field notches paint the label background; hosts on container
+       surfaces override this token so the notch blends with the panel. */
+    --field-label-bg: var(--md-sys-color-surface);
     display: grid;
     gap: var(--md-sys-space-1);
     min-width: 0;
+  }
+
+  .field[data-has-leading="true"] {
+    --field-label-start: calc(
+      var(--md-sys-space-3) + var(--field-icon-slot) + var(--md-sys-space-1)
+    );
   }
 
   .field__box {
@@ -145,9 +165,10 @@
 
   .field__input {
     flex: 1;
+    align-self: stretch;
     min-width: 0;
-    height: var(--md-comp-field-height);
-    padding-block: var(--md-sys-space-5) var(--md-sys-space-2);
+    margin: 0;
+    padding-block: calc(var(--md-comp-field-height) * 0.36) calc(var(--md-comp-field-height) * 0.12);
     padding-inline: var(--md-sys-space-4);
     border: none;
     background: transparent;
@@ -157,32 +178,41 @@
   }
 
   .field[data-has-leading="true"] .field__input {
-    padding-inline-start: var(--md-sys-space-2);
+    padding-inline-start: var(--md-sys-space-1);
   }
 
   .field[data-has-trailing="true"] .field__input {
     padding-inline-end: var(--md-sys-space-2);
   }
 
+  .field[data-variant="outlined"] .field__input {
+    padding-block: 0;
+  }
+
   .field__label {
     position: absolute;
-    inset-inline-start: var(--md-sys-space-4);
-    inset-block-start: var(--md-sys-space-4);
+    inset-block-start: calc((var(--md-comp-field-height) - 1.5rem) / 2);
+    inset-inline-start: var(--field-label-start);
+    max-width: calc(100% - var(--field-label-start) - var(--md-sys-space-2));
+    overflow: hidden;
     color: var(--md-sys-color-on-surface-variant);
+    line-height: 1.5rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     pointer-events: none;
-    transform-origin: inset-inline-start top;
+    transform-origin: left top;
     transition:
       transform var(--md-sys-motion-duration-spatial-fast) var(--md-sys-motion-spring-spatial-fast),
       color var(--md-sys-motion-duration-effects-fast) var(--md-sys-motion-spring-effects-fast);
   }
 
-  .field[data-has-leading="true"] .field__label {
-    inset-inline-start: var(--md-sys-space-2);
+  :global([dir="rtl"]) .field__label {
+    transform-origin: right top;
   }
 
   .field__input:focus + .field__label,
   .field__input:not(:placeholder-shown) + .field__label {
-    transform: translateY(-0.75rem) scale(0.75);
+    transform: translateY(var(--field-float-shift)) scale(0.75);
   }
 
   .field__input:focus + .field__label {
@@ -196,15 +226,16 @@
 
   .field[data-variant="outlined"] .field__label {
     inset-block-start: 50%;
-    transform: translateY(-50%);
+    max-width: calc(100% - var(--field-label-start) - var(--md-sys-space-3));
     padding-inline: var(--md-sys-space-1);
-    background: var(--md-sys-color-surface);
+    border-radius: var(--md-sys-shape-corner-extra-small);
+    background: var(--field-label-bg);
+    transform: translateY(-50%);
   }
 
   .field[data-variant="outlined"] .field__input:focus + .field__label,
   .field[data-variant="outlined"] .field__input:not(:placeholder-shown) + .field__label {
-    inset-block-start: 0;
-    transform: translateY(-50%) scale(0.85);
+    transform: translateY(calc(-50% - var(--md-comp-field-height) / 2 + 0.1875rem)) scale(0.75);
   }
 
   .field__icon {
@@ -212,8 +243,8 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    width: var(--md-comp-icon-button-size);
-    height: var(--md-comp-icon-button-size);
+    width: var(--field-icon-slot);
+    height: var(--field-icon-slot);
     color: var(--md-sys-color-on-surface-variant);
   }
 
@@ -224,11 +255,8 @@
   .field__trailing {
     display: inline-flex;
     align-items: center;
+    flex: none;
     margin-inline-end: var(--md-sys-space-2);
-  }
-
-  .field[data-has-trailing="false"] .field__trailing {
-    display: none;
   }
 
   .field__message {
@@ -249,12 +277,12 @@
     opacity: var(--md-sys-state-disabled-content-opacity);
     background: color-mix(
       in srgb,
-      var(--md-sys-color-on-surface) var(--md-sys-state-disabled-container-opacity),
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-container-opacity) * 100%),
       transparent
     );
     border-color: color-mix(
       in srgb,
-      var(--md-sys-color-on-surface) var(--md-sys-state-disabled-container-opacity),
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-disabled-container-opacity) * 100%),
       transparent
     );
   }

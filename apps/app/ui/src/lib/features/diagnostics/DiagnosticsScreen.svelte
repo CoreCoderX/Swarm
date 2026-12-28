@@ -65,6 +65,9 @@
           }}
         />
         <div class="diagnostics__field">
+          <span class="diagnostics__slider-label md-typescale-label-medium">
+            {t("diagnostics.increment")}
+          </span>
           <Slider
             label={t("diagnostics.increment")}
             value={increment}
@@ -230,6 +233,10 @@
   .diagnostics__field {
     display: grid;
     gap: var(--md-sys-space-2);
+  }
+
+  .diagnostics__slider-label {
+    color: var(--md-sys-color-on-surface-variant);
   }
 
   .diagnostics__actions {

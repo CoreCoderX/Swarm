@@ -199,7 +199,13 @@ const DENSITY = {
     "appbar-large-height": "152px",
     "searchbar-height": "56px",
     "slider-height": "44px",
+    "switch-width": "52px",
     "switch-height": "32px",
+    "switch-handle-size": "16px",
+    "switch-handle-selected-size": "24px",
+    "switch-handle-pressed-size": "28px",
+    "switch-icon-size": "16px",
+    "switch-state-layer-size": "40px",
     "checkbox-size": "18px",
     "radio-size": "20px",
   },
@@ -221,7 +227,13 @@ const DENSITY = {
     "appbar-large-height": "132px",
     "searchbar-height": "48px",
     "slider-height": "36px",
+    "switch-width": "48px",
     "switch-height": "28px",
+    "switch-handle-size": "14px",
+    "switch-handle-selected-size": "22px",
+    "switch-handle-pressed-size": "26px",
+    "switch-icon-size": "14px",
+    "switch-state-layer-size": "36px",
     "checkbox-size": "16px",
     "radio-size": "18px",
   },
@@ -315,8 +327,9 @@ ${renderMotionCss()}
   /* Component tokens that do not vary by density */
   --md-comp-nav-rail-width: 80px;
   --md-comp-dialog-max-width: 560px;
-  --md-comp-menu-min-width: 180px;
-  --md-comp-menu-max-width: 320px;
+  --md-comp-menu-min-width: 112px;
+  --md-comp-menu-max-width: 280px;
+  --md-comp-menu-item-height: 48px;
   --md-comp-snackbar-min-width: 280px;
   --md-comp-snackbar-max-width: 560px;
   --md-comp-sheet-side-width: min(360px, 100vw);
@@ -325,6 +338,11 @@ ${renderMotionCss()}
   --md-comp-focus-ring-offset: 2px;
   --md-comp-outline-width: 1px;
   --md-comp-table-header-height: 44px;
+  --md-comp-progress-thickness: 4px;
+  --md-comp-progress-gap: 4px;
+  --md-comp-progress-stop-size: 4px;
+  --md-comp-progress-wavy-height: 10px;
+  --md-comp-progress-cycle: calc(var(--md-sys-motion-duration-spatial-slow) * 3);
 }
 
 :root,

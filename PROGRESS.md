@@ -1252,3 +1252,73 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: baseline commit `34ee69f`; this stop entry committed separately.
 - Next: Phase 2 gate review by human. Do not start Phase 3 or merge to `main`
   before approval.
+
+## 2026-12-29 03:45 - Phase 2 independent real-desktop verification and fixes - In progress
+- Last job done: Re-verified Phase 2 in the real Tauri WebView2 app via CDP
+  and fixed every defect found. UI: Switch rebuilt with M3E density tokens
+  (52x32/48x28, 16/24/28 handles, check icon, 40px state layer, logical
+  offsets, disabled tokens); TextField label/input/trailing overlap and
+  outlined notch background fixed; wavy linear/circular progress rebuilt as
+  stroked round-capped centre lines (`linearWavePath`/`circularWavePath` plus
+  length helpers) with progress tokens, gap, stop indicator, determinate
+  flattening and static reduced-motion rendering; `color-mix()` opacities
+  now `calc(token * 100%)`; RadioGroup visible label; ButtonGroup single-row
+  scroll with inset focus ring; AMOLED filled Card outline; Snackbar inverse
+  dismiss colour; SearchBar disabled styling; SearchView wavy loading
+  progress and empty icon; RTL `unicode-bidi: plaintext` block resolution
+  with mirrored alignment and `normal` form controls; Menu anchored through
+  a mount-time attachment (fixed positioning, flip/clamp inside fixed
+  containing blocks, RTL start/end mirroring, 48px items, 4px radius,
+  synchronous focus of checked/first item, focus restore, no `visibility`
+  toggle so reduced-motion focus works). Shell: Tauri CSP adds
+  `style-src-attr 'unsafe-inline'` for Svelte `style:` attributes (scripts
+  remain `'self'`); desktop crate sets `default-run = "swarm-app"`;
+  Diagnostics shows a visible slider label; gallery overlays mount the menu
+  persistently. Engine: fixed librqbit 9.1.0 resume-during-initialization
+  race (ADR-0012) by deferring `session.unpause` until the initial check
+  settles with a per-torrent cancellation token bumped by pause/remove/
+  recheck, plus deterministic lifecycle regression test.
+- Files: `packages/ui/src/lib/{components,progress,styles,tokens}`,
+  `packages/ui/scripts/generate-tokens.mjs`,
+  `apps/app/ui/src/{lib/gallery,lib/features/diagnostics,lib/i18n,routes/gallery}`,
+  `apps/app/ui/e2e/{shell.spec.ts,gallery.spec.ts-snapshots/*-win32.png}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json}`,
+  `crates/swarm-engine/{src/engine.rs,tests/lifecycle.rs}`,
+  `docs/adr/{0010,0012}-*.md`, `docs/architecture.md`, `CHANGELOG.md`,
+  `docs/reviews/phase-2/**` (18 shell/gallery theme x size PNGs, audit/motion
+  logs, supporting crops/states, README).
+- Verified: engine regression test fails before fix
+  (`state=Paused progress=0/8388608`) and passes after; `just check` Rust
+  portion exit 0 (fmt, clippy -D warnings, workspace tests including
+  `swarm-engine` lifecycle 5/5 and persistence 3/3, bindings check, hygiene
+  OK 270 files, secrets OK 367 files, cargo-deny ok, cargo-audit 2 allowed
+  warnings); UI portion after formatting the audit JSON: `prettier --check`
+  clean, tokens OK (3 files), ESLint clean, svelte-check 0 errors/0 warnings,
+  `@swarm/ui` 13 files/167 tests, `@swarm/app` 10 files/65 tests,
+  `production-bundle: OK (24 files checked, no mock IPC markers)`; Playwright
+  28/28 on Windows Chromium (win32 baselines regenerated); real-app CDP:
+  `isTauri=true`, `hasMock=false`, `ipc_sample_roundtrip` real Rust command
+  with `real-tauri`/7 reached Current, error envelope toast + Stale +
+  recovery, 3x3 light/dark/AMOLED x compact/medium/expanded shell/gallery
+  captures reviewed with `PROBLEMS: (none)`, keyboard-only audit 124 gallery
+  stops with no focus-visible gaps and focus restore on every overlay,
+  motion/reduced-motion checks (normal animations and spring vs static
+  reduced rendering) recorded in `docs/reviews/phase-2/logs/`.
+- Not verified: macOS/Linux real desktop (CI macOS scenario covers the
+  engine race; Linux gallery baselines from CI artifact); manual
+  screen-reader pass; human visual approval; prior human-verification
+  carryovers (T0.1 bad-PR/branch protection, T0.6 physical low-end 60fps,
+  T1.2 manual recheck/no-full-rehash/second download, T3.4 live Secret
+  Service, interactive CLI, T7.3 Android device, T7.4 signing).
+- Sources: librqbit 9.1.0 `session.rs:1624`, `torrent_state/mod.rs:338`,
+  `torrent_state/initializing.rs:76`; `crates/swarm-core/src/core.rs`
+  (`handle_add`, `reconcile_queue`); M3E reference
+  `https://github.com/floor/material` (visual comparison only); M3 switch and
+  progress dimensions from the Material 3 Expressive specs embodied in that
+  reference; `AGENT.md` sections 0.3, 0.4, 6, 12; ADR-0002, ADR-0008,
+  ADR-0011.
+- Commit: this entry committed with the Phase 2 verification fixes.
+- Next: push `phase/2-ui-shell-and-design-system`, wait for the 6 CI jobs,
+  harvest Linux `*-linux.png` baselines if they differ, then produce the
+  Phase 2 gate report and merge to `main` per the user's conditional
+  approval.

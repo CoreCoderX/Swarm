@@ -3,6 +3,7 @@
 
   import { Icon } from "../icons/index.js";
   import { modal } from "../internal/attachments.js";
+  import CircularProgress from "./CircularProgress.svelte";
   import IconButton from "./IconButton.svelte";
   import type { SearchResultItem } from "./types.js";
 
@@ -113,11 +114,19 @@
       </div>
       <div class="search-view__body">
         {#if loading}
-          <p class="search-view__status md-typescale-body-medium" role="status">
-            {loadingLabel ?? emptyText}
-          </p>
+          <div class="search-view__status" role="status">
+            <CircularProgress label={loadingLabel ?? emptyText} variant="wavy" size={40} />
+            <span class="search-view__status-text md-typescale-body-medium">
+              {loadingLabel ?? emptyText}
+            </span>
+          </div>
         {:else if showEmpty}
-          <p class="search-view__status md-typescale-body-medium">{emptyText}</p>
+          <div class="search-view__status">
+            <span class="search-view__empty-icon" aria-hidden="true">
+              <Icon name="search" size="lg" />
+            </span>
+            <p class="search-view__status-text md-typescale-body-medium">{emptyText}</p>
+          </div>
         {:else}
           <div bind:this={resultsEl} class="search-view__results" role="list">
             {#each results as result (result.id)}
@@ -217,8 +226,29 @@
   }
 
   .search-view__status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--md-sys-space-4);
     margin: 0;
-    padding: var(--md-sys-space-6) var(--md-sys-space-5);
+    padding-block: var(--md-sys-space-8) var(--md-sys-space-6);
+    padding-inline: var(--md-sys-space-5);
+    color: var(--md-sys-color-on-surface-variant);
+    text-align: center;
+  }
+
+  .search-view__status-text {
+    margin: 0;
+  }
+
+  .search-view__empty-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--md-sys-space-9);
+    height: var(--md-sys-space-9);
+    border-radius: var(--md-sys-shape-corner-full);
+    background: var(--md-sys-color-surface-container-high);
     color: var(--md-sys-color-on-surface-variant);
   }
 
@@ -247,7 +277,7 @@
   .search-view__result:focus-visible {
     background: color-mix(
       in srgb,
-      var(--md-sys-color-on-surface) var(--md-sys-state-hover-opacity),
+      var(--md-sys-color-on-surface) calc(var(--md-sys-state-hover-opacity) * 100%),
       transparent
     );
   }

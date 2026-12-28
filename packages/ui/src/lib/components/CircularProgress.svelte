@@ -1,6 +1,14 @@
 <script lang="ts">
   import { clamp } from "../internal/dom.js";
-  import { wavyArcBandPath } from "../progress/geometry.js";
+  import {
+    CIRCULAR_WAVY_AMPLITUDE,
+    CIRCULAR_WAVY_RADIUS,
+    CIRCULAR_WAVY_WAVES,
+    PROGRESS_GAP,
+    PROGRESS_THICKNESS,
+    circularWaveLength,
+    circularWavePath,
+  } from "../progress/geometry.js";
 
   interface Props {
     /** Accessible name of the indicator. The same text labels the meta row when `showValue` is set. */
@@ -12,6 +20,7 @@
     size?: number;
     /** Render the formatted percentage below the indicator. */
     showValue?: boolean;
+    /** Formats the percentage for display and `aria-valuetext`. */
     formatValue?: (percent: number) => string;
     class?: string;
   }
@@ -29,15 +38,27 @@
   const VIEW = 48;
   const CENTER = VIEW / 2;
   const RADIUS = 20;
-  const STROKE = 4;
+  const STROKE = PROGRESS_THICKNESS;
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
   const INDETERMINATE_ARC = 0.3 * CIRCUMFERENCE;
-
-  const WAVY_RADIUS = 17;
-  const WAVY_AMPLITUDE = 1.5;
-  const WAVY_WAVES = 8;
-  const WAVY_THICKNESS = 3.2;
   const TAU = Math.PI * 2;
+  const WAVY_AMPLITUDE = CIRCULAR_WAVY_AMPLITUDE;
+  const WAVY_WAVES = CIRCULAR_WAVY_WAVES;
+  const WAVY_FULL_WAVE = {
+    radius: CIRCULAR_WAVY_RADIUS,
+    amplitude: WAVY_AMPLITUDE,
+    waves: WAVY_WAVES,
+    startAngle: 0,
+    sweep: TAU,
+  } as const;
+  const WAVY_RING_PATH = circularWavePath(WAVY_FULL_WAVE, CENTER, CENTER, 2);
+  const WAVY_RING_LENGTH = circularWaveLength(WAVY_FULL_WAVE);
+  /**
+   * Centre-line gap between the active arc and the track. Round caps add
+   * half a stroke on each side, leaving the 4px visual gap of the design.
+   */
+  const GAP_FRACTION = (PROGRESS_GAP + PROGRESS_THICKNESS) / CIRCUMFERENCE;
+  const INDETERMINATE_FRACTION = 0.28;
 
   const determinate = $derived(value !== undefined);
   const percent = $derived(value === undefined ? 0 : clamp(value, 0, 100));
@@ -45,21 +66,47 @@
     formatValue === undefined ? `${Math.round(percent)}%` : formatValue(percent),
   );
   const dashOffset = $derived(CIRCUMFERENCE * (1 - percent / 100));
-  const wavyPath = $derived.by(() => {
-    const sweep = determinate ? (percent / 100) * TAU : 0.28 * TAU;
-    return wavyArcBandPath(
+
+  const wavyAmplitude = $derived(percent > 10 && percent < 95 ? WAVY_AMPLITUDE : 0);
+  const wavyFillPath = $derived.by(() => {
+    if (!determinate || percent <= 0) {
+      return "";
+    }
+    return circularWavePath(
       {
-        radius: WAVY_RADIUS,
-        amplitude: WAVY_AMPLITUDE,
+        radius: CIRCULAR_WAVY_RADIUS,
+        amplitude: wavyAmplitude,
         waves: WAVY_WAVES,
-        thickness: WAVY_THICKNESS,
         startAngle: 0,
-        sweep,
+        sweep: (percent / 100) * TAU,
       },
       CENTER,
-      1,
+      CENTER,
+      2,
     );
   });
+
+  const wavyTrack = $derived.by(() => {
+    const progressFraction = percent / 100;
+    if (!determinate || progressFraction <= 0) {
+      return { full: true, dash: 0, rotation: 0 };
+    }
+    const remaining = 1 - progressFraction;
+    const gap = Math.min(GAP_FRACTION, remaining / 2);
+    const visible = remaining - gap * 2;
+    if (visible <= 0.0001) {
+      return { full: false, dash: 0, rotation: 0 };
+    }
+    return {
+      full: false,
+      dash: visible * CIRCUMFERENCE,
+      rotation: (progressFraction + gap) * 360 - 90,
+    };
+  });
+
+  const indeterminateTrackDash = (1 - INDETERMINATE_FRACTION - GAP_FRACTION * 2) * CIRCUMFERENCE;
+  const indeterminateTrackRotation = (INDETERMINATE_FRACTION + GAP_FRACTION) * 360 - 90;
+  const indeterminateActiveLength = INDETERMINATE_FRACTION * WAVY_RING_LENGTH;
 </script>
 
 <div
@@ -117,24 +164,46 @@
           />
         </g>
       {/if}
-    {:else}
-      <circle
-        class="circular-progress__track"
-        cx={CENTER}
-        cy={CENTER}
-        r={WAVY_RADIUS}
-        fill="none"
-        stroke-width={WAVY_THICKNESS}
-      />
-      {#if wavyPath !== ""}
-        {#if determinate}
-          <path class="circular-progress__fill circular-progress__fill--wavy" d={wavyPath} />
-        {:else}
-          <g class="circular-progress__spin">
-            <path class="circular-progress__fill circular-progress__fill--wavy" d={wavyPath} />
-          </g>
-        {/if}
+    {:else if determinate}
+      {#if wavyTrack.full}
+        <circle
+          class="circular-progress__track circular-progress__stroke"
+          cx={CENTER}
+          cy={CENTER}
+          r={CIRCULAR_WAVY_RADIUS}
+          fill="none"
+        />
+      {:else if wavyTrack.dash > 0}
+        <circle
+          class="circular-progress__track circular-progress__stroke"
+          cx={CENTER}
+          cy={CENTER}
+          r={CIRCULAR_WAVY_RADIUS}
+          fill="none"
+          stroke-dasharray={`${wavyTrack.dash} ${CIRCUMFERENCE}`}
+          transform={`rotate(${wavyTrack.rotation} ${CENTER} ${CENTER})`}
+        />
       {/if}
+      {#if wavyFillPath !== ""}
+        <path class="circular-progress__wave-fill" d={wavyFillPath} />
+      {/if}
+    {:else}
+      <g class="circular-progress__spin">
+        <circle
+          class="circular-progress__track circular-progress__stroke"
+          cx={CENTER}
+          cy={CENTER}
+          r={CIRCULAR_WAVY_RADIUS}
+          fill="none"
+          stroke-dasharray={`${indeterminateTrackDash} ${CIRCUMFERENCE}`}
+          transform={`rotate(${indeterminateTrackRotation} ${CENTER} ${CENTER})`}
+        />
+        <path
+          class="circular-progress__wave-fill"
+          d={WAVY_RING_PATH}
+          stroke-dasharray={`${indeterminateActiveLength} ${WAVY_RING_LENGTH}`}
+        />
+      </g>
     {/if}
   </svg>
   {#if showValue}
@@ -171,16 +240,24 @@
     stroke: var(--md-sys-color-primary);
   }
 
-  /* Flat indicators stroke a circle (unfilled); wavy indicators stroke a
-     closed band path that also needs a fill. */
-  .circular-progress__fill--wavy {
-    fill: var(--md-sys-color-primary);
+  .circular-progress__stroke {
+    stroke-width: var(--md-comp-progress-thickness);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .circular-progress__wave-fill {
+    fill: none;
+    stroke: var(--md-sys-color-primary);
+    stroke-width: var(--md-comp-progress-thickness);
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .circular-progress__spin {
-    transform-box: fill-box;
+    transform-box: view-box;
     transform-origin: center;
-    animation: circular-spin calc(var(--md-sys-motion-duration-spatial-slow) * 6) linear infinite;
+    animation: circular-spin var(--md-comp-progress-cycle) linear infinite;
   }
 
   .circular-progress__value {

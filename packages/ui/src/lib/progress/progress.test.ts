@@ -7,7 +7,12 @@ import {
   RECOVERY_FRAME_THRESHOLD_MS,
   SLOW_FRAME_THRESHOLD_MS,
 } from "../internal/framePacer.js";
-import { waveBandPath, wavyArcBandPath } from "./geometry.js";
+import {
+  circularWaveLength,
+  circularWavePath,
+  linearWaveLength,
+  linearWavePath,
+} from "./geometry.js";
 import {
   HALF_TURN_MS,
   MORPH_COUNT,
@@ -19,78 +24,124 @@ import {
 
 const number = "-?\\d+(?:\\.\\d+)?";
 const pair = `${number} ${number}`;
-const segment = `(?:C(?:${pair} ){2}${pair}|L${pair})`;
-const finitePath = new RegExp(`^M${pair}(?:${segment})+Z$`);
+const openPath = new RegExp(`^M${pair}(?:L${pair})+$`);
 
-describe("waveBandPath", () => {
-  const band = { width: 120, height: 32, amplitude: 5, wavelength: 24, thickness: 6, phase: 0 };
+function coordinates(path: string): number[] {
+  return (path.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+}
 
-  it("returns an empty path when the band has no area or wavelength", () => {
-    expect(waveBandPath({ ...band, width: 0 })).toBe("");
-    expect(waveBandPath({ ...band, thickness: 0 })).toBe("");
-    expect(waveBandPath({ ...band, wavelength: 0 })).toBe("");
+function oddNumbers(path: string): number[] {
+  return coordinates(path).filter((_, index) => index % 2 === 1);
+}
+
+describe("linearWavePath", () => {
+  const wave = { start: 2, end: 202, centerY: 5, amplitude: 3, wavelength: 40 };
+
+  it("returns an empty path when the range or wavelength has no extent", () => {
+    expect(linearWavePath({ ...wave, end: 2 })).toBe("");
+    expect(linearWavePath({ ...wave, end: 1 })).toBe("");
+    expect(linearWavePath({ ...wave, wavelength: 0 })).toBe("");
   });
 
-  it("produces a closed cubic outline starting at the top-left edge of the wave", () => {
-    const path = waveBandPath(band);
-    expect(path).toMatch(finitePath);
-    expect(path.startsWith("M0 ")).toBe(true);
-    expect(path.endsWith("Z")).toBe(true);
+  it("draws a flat centre line when amplitude is zero", () => {
+    const flat = linearWavePath({ ...wave, amplitude: 0 });
+    expect(flat).toMatch(openPath);
+    expect(flat).toBe("M2.00 5.00L202.00 5.00");
+  });
+
+  it("produces a deterministic open sine path that starts and ends on the centre line", () => {
+    const path = linearWavePath(wave);
+    expect(path).toMatch(openPath);
     expect(path).not.toContain("NaN");
+    expect(linearWavePath(wave)).toBe(path);
+    expect(linearWavePath({ ...wave, phase: 10 })).not.toBe(path);
+    const ys = oddNumbers(path);
+    expect(ys[0]).toBeCloseTo(wave.centerY, 2);
+    expect(ys[ys.length - 1]).toBeCloseTo(wave.centerY, 2);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(wave.centerY - wave.amplitude - 0.01);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(wave.centerY + wave.amplitude + 0.01);
   });
 
-  it("is deterministic and reacts to phase", () => {
-    expect(waveBandPath(band)).toBe(waveBandPath(band));
-    expect(waveBandPath({ ...band, phase: 6 })).not.toBe(waveBandPath(band));
-  });
-
-  it("centers the wave vertically and keeps the outline within amplitude + half thickness", () => {
-    const path = waveBandPath({ ...band, width: 24, amplitude: 4, thickness: 4 });
-    const ys = Array.from(path.matchAll(/-?\d+(?:\.\d+)?/g)).map((match, index) =>
-      index % 2 === 1 && match[0] !== undefined ? Number(match[0]) : Number.NaN,
-    );
-    const coordinates = ys.filter((value) => !Number.isNaN(value));
-    const top = Math.min(...coordinates);
-    const bottom = Math.max(...coordinates);
-    expect(top).toBeGreaterThanOrEqual(band.height / 2 - 6 - 0.05);
-    expect(bottom).toBeLessThanOrEqual(band.height / 2 + 6 + 0.05);
+  it("keeps the wavelength fixed in user units regardless of range", () => {
+    const short = linearWavePath({ ...wave, end: 82 });
+    const long = linearWavePath({ ...wave, end: 202 });
+    expect(long.length).toBeGreaterThan(short.length);
+    const shortYs = oddNumbers(short).slice(0, 11);
+    const longYs = oddNumbers(long).slice(0, 11);
+    expect(longYs).toEqual(shortYs);
   });
 });
 
-describe("wavyArcBandPath", () => {
-  const arc = {
-    radius: 17,
-    amplitude: 1.5,
-    waves: 8,
-    thickness: 3.2,
-    startAngle: 0,
-    sweep: Math.PI,
-  };
+describe("linearWaveLength", () => {
+  const wave = { start: 0, end: 200, centerY: 5, amplitude: 3, wavelength: 20 };
 
-  it("returns an empty path for zero or negative sweep", () => {
-    expect(wavyArcBandPath({ ...arc, sweep: 0 }, 24)).toBe("");
-    expect(wavyArcBandPath({ ...arc, sweep: -1 }, 24)).toBe("");
+  it("returns zero for degenerate ranges", () => {
+    expect(linearWaveLength({ ...wave, end: 0 })).toBe(0);
+    expect(linearWaveLength({ ...wave, wavelength: 0 })).toBe(0);
   });
 
-  it("draws a closed band for a partial arc and a full ring", () => {
-    const half = wavyArcBandPath(arc, 24);
-    const full = wavyArcBandPath({ ...arc, sweep: Math.PI * 2 }, 24);
-    expect(half.startsWith("M")).toBe(true);
-    expect(half.endsWith("Z")).toBe(true);
-    expect(half).not.toContain("NaN");
-    expect(full.length).toBeGreaterThan(half.length);
-    expect(full).not.toContain("NaN");
+  it("matches the straight length when flat and exceeds it for a wave", () => {
+    expect(linearWaveLength({ ...wave, amplitude: 0 })).toBe(200);
+    const wavy = linearWaveLength(wave);
+    expect(wavy).toBeGreaterThan(200);
+    expect(wavy).toBeLessThan(200 * 1.35);
+  });
+});
+
+describe("circularWavePath", () => {
+  const ring = { radius: 20, amplitude: 1.6, waves: 8, startAngle: 0, sweep: Math.PI * 2 };
+
+  it("returns an empty path for zero radius or sweep", () => {
+    expect(circularWavePath({ ...ring, radius: 0 }, 24, 24)).toBe("");
+    expect(circularWavePath({ ...ring, sweep: 0 }, 24, 24)).toBe("");
   });
 
-  it("scales segment count with sweep and keeps coordinates inside the 48-unit viewBox", () => {
-    const small = wavyArcBandPath({ ...arc, sweep: Math.PI / 8 }, 24);
-    const large = wavyArcBandPath({ ...arc, sweep: Math.PI }, 24);
-    expect(small.length).toBeLessThan(large.length);
-    const numbers = (large.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-    for (const value of numbers) {
+  it("starts at 12 o'clock on the nominal radius and stays inside the 48-unit viewBox", () => {
+    const path = circularWavePath(ring, 24, 24);
+    expect(path).toMatch(openPath);
+    expect(path).not.toContain("NaN");
+    expect(path).toMatch(/^M24(?:\.0+)? 4(?:\.0+)?L/);
+    for (const value of coordinates(path)) {
       expect(value).toBeGreaterThanOrEqual(0);
       expect(value).toBeLessThanOrEqual(48);
     }
+  });
+
+  it("draws a flat circle arc when amplitude is zero", () => {
+    const flat = circularWavePath({ ...ring, amplitude: 0, sweep: Math.PI / 2 }, 24, 24);
+    expect(flat).toMatch(openPath);
+    const last = coordinates(flat).slice(-2);
+    expect(last[0]).toBeCloseTo(44, 2);
+    expect(last[1]).toBeCloseTo(24, 2);
+  });
+
+  it("grows with sweep and reacts to phase", () => {
+    const small = circularWavePath({ ...ring, sweep: Math.PI / 8 }, 24, 24);
+    const full = circularWavePath(ring, 24, 24);
+    expect(full.length).toBeGreaterThan(small.length);
+    expect(circularWavePath({ ...ring, phase: 1 }, 24, 24)).not.toBe(full);
+  });
+});
+
+describe("circularWaveLength", () => {
+  const ring = { radius: 20, amplitude: 1.6, waves: 8, startAngle: 0, sweep: Math.PI * 2 };
+
+  it("returns zero for degenerate rings and matches the flat arc length", () => {
+    expect(circularWaveLength({ ...ring, radius: 0 })).toBe(0);
+    expect(circularWaveLength({ ...ring, sweep: 0 })).toBe(0);
+    expect(circularWaveLength({ ...ring, amplitude: 0 })).toBeCloseTo(2 * Math.PI * 20, 6);
+    expect(circularWaveLength({ ...ring, sweep: Math.PI, amplitude: 0 })).toBeCloseTo(
+      Math.PI * 20,
+      6,
+    );
+  });
+
+  it("is slightly longer than the flat ring for a wavy ring", () => {
+    const wavy = circularWaveLength(ring);
+    const flat = 2 * Math.PI * 20;
+    expect(wavy).toBeGreaterThan(flat);
+    // A 1.6px radial wave over 8 cycles at radius 20 lengthens the ring by ~9.5%.
+    expect(wavy).toBeLessThan(flat * 1.15);
   });
 });
 

@@ -137,7 +137,11 @@ metadata is read from
 session configuration, add from `.torrent`/magnet/URL, metadata-resolved events,
 file selection, pause/resume/remove, the force-recheck forget-and-re-add
 workaround, stats, peers, trackers, global rate limits, on-demand streams, and
-graceful shutdown with fastresume persistence. Added torrents are keyed by
+graceful shutdown with fastresume persistence. `resume` defers the backend
+unpause when the torrent is still running librqbit's initial check (a
+per-torrent token cancels the deferral on a later pause, remove, or recheck),
+avoiding the librqbit 9.1.0 lost-peer-stream race (ADR-0012). Added torrents
+are keyed by
 domain `InfoHash`; librqbit failures are mapped to typed `EngineError` values
 and its types never appear in public signatures. Queueing, seeding goals,
 scheduling, labels and path rules, completion actions, and orchestration belong
@@ -272,10 +276,20 @@ recorded in ADR-0002 and ADR-0004.
   implement modal focus trapping/restoration and roving toolbar focus; overlay
   and input components accept all user-facing strings as props.
 - Progress and loading indicators are SVG-only: `progress/geometry.ts` builds
-  flat/wavy linear and circular band paths, `progress/schedule.ts` schedules
-  phases, and `MorphingLoader` morphs M3E shapes with a `FramePacer` that drops
-  from 60 to 30 fps under sustained slow frames. Reduced motion renders static
-  shapes/captions instead of animation.
+  stroked, round-capped sine centre lines for wavy linear and circular
+  indicators (flat indicators are straight strokes), `progress/schedule.ts`
+  schedules phases, and `MorphingLoader` morphs M3E shapes with a `FramePacer`
+  that drops from 60 to 30 fps under sustained slow frames. Reduced motion
+  renders static shapes/captions and static centre lines instead of animation.
+  Progress and switch geometry come from component tokens (`--md-comp-progress-*`,
+  `--md-comp-switch-*`).
+- `Menu` is `position: fixed` and anchored by a mount-time attachment that
+  positions and focuses synchronously (checked item, first enabled item, or the
+  menu), clamps/flips inside its containing block, mirrors RTL start/end, and
+  restores focus to the trigger on close; no `visibility` toggling is involved,
+  which keeps keyboard focus reliable under reduced motion. The Tauri CSP adds
+  `style-src-attr 'unsafe-inline'` for Svelte `style:` directives while
+  keeping `script-src 'self'` and `style-src 'self'`.
 - `DataTable<Row>` renders a windowed set of fixed-height rows inside a
   scrollable viewport with `role="grid"`, `aria-rowcount`/`aria-rowindex`,
   roving `tabindex`, RTL-aware grid keyboard navigation, header sorting and

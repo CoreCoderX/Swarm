@@ -178,6 +178,88 @@ body {
   transform: scaleX(-1);
 }
 
+/* Resolve each text block or inline label from its first strong character so
+   English sentences keep their word and punctuation order (for example a
+   trailing full stop) when the layout direction is right-to-left, while the
+   surrounding layout still mirrors from the root direction. */
+:where(
+  p,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  li,
+  dt,
+  dd,
+  label,
+  legend,
+  caption,
+  figcaption,
+  th,
+  td,
+  blockquote,
+  summary,
+  span,
+  strong,
+  em,
+  b,
+  i,
+  small,
+  code,
+  time,
+  output,
+  [class*="md-typescale-"]:not(input, textarea, select)
+) {
+  unicode-bidi: plaintext;
+}
+
+/* `plaintext` resolves the paragraph direction from the first strong
+   character, so an English string would otherwise align to its own (left)
+   start even inside a right-to-left layout. Mirror the text alignment
+   explicitly while keeping each string's internal bidi order intact. */
+:where([dir="rtl"])
+  :where(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    li,
+    dt,
+    dd,
+    label,
+    legend,
+    caption,
+    figcaption,
+    th,
+    td,
+    blockquote,
+    summary,
+    span,
+    strong,
+    em,
+    b,
+    i,
+    small,
+    code,
+    time,
+    output,
+    [class*="md-typescale-"]:not(input, textarea, select)
+  ) {
+  text-align: right;
+}
+
+/* Form controls keep the surrounding direction so their text aligns with the
+   field label and icons; `plaintext` would let a Latin value jump to the
+   opposite edge in a right-to-left form. */
+:where(input, textarea, select) {
+  unicode-bidi: normal;
+}
+
 /* Available to assistive technology only. */
 .md-visually-hidden {
   position: absolute;

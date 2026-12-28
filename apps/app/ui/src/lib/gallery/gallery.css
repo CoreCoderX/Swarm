@@ -23,6 +23,7 @@
 }
 
 .gallery-panel {
+  --field-label-bg: var(--md-sys-color-surface-container-low);
   display: grid;
   gap: var(--md-sys-space-3);
   align-content: start;
@@ -145,12 +146,15 @@
 }
 
 .gallery-overlay-empty {
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
   height: 100%;
   padding: var(--md-sys-space-5);
   text-align: center;
   color: var(--md-sys-color-on-surface-variant);
+  pointer-events: none;
 }
 
 .gallery-menu-anchor {

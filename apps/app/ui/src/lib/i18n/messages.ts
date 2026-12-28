@@ -483,7 +483,7 @@ export const enMessages = {
 
   "shell.nav.label": "Primary navigation",
   "shell.nav.home": "Home",
-  "shell.nav.gallery": "Component gallery",
+  "shell.nav.gallery": "Gallery",
   "shell.nav.diagnostics": "Diagnostics",
   "shell.appearance.open": "Appearance",
   "shell.appearance.title": "Appearance",

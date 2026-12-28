@@ -1,0 +1,886 @@
+[
+  {
+    "step": 1,
+    "role": "link",
+    "name": "Back to app",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 2,
+    "role": "select",
+    "name": "LightDarkAMOLED",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 3,
+    "role": "select",
+    "name": "ComfortableCompact",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 4,
+    "role": "select",
+    "name": "Left to rightRight to left",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 5,
+    "role": "button",
+    "name": "Play motion",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 6,
+    "role": "button",
+    "name": "Play motion",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 7,
+    "role": "button",
+    "name": "Play motion",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 8,
+    "role": "button",
+    "name": "Play motion",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 9,
+    "role": "button",
+    "name": "Play motion",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 10,
+    "role": "button",
+    "name": "Play motion",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 11,
+    "role": "button",
+    "name": "Toggle morph",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 12,
+    "role": "button",
+    "name": "Open torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 13,
+    "role": "button",
+    "name": "Pause all",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 14,
+    "role": "button",
+    "name": "Add file",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 15,
+    "role": "button",
+    "name": "Copy magnet link",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 16,
+    "role": "button",
+    "name": "View details",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 17,
+    "role": "button",
+    "name": "Select all",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 18,
+    "role": "link",
+    "name": "Ubuntu downloads",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 19,
+    "role": "button",
+    "name": "Pause all",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 20,
+    "role": "button",
+    "name": "Open torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 21,
+    "role": "button",
+    "name": "Pause all downloads",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 22,
+    "role": "button",
+    "name": "Resume all downloads",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 23,
+    "role": "button",
+    "name": "Star this torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 24,
+    "role": "button",
+    "name": "Refresh trackers",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 25,
+    "role": "button",
+    "name": "Add torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 26,
+    "role": "button",
+    "name": "More actions",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 27,
+    "role": "button",
+    "name": "Next page",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 28,
+    "role": "button",
+    "name": "All",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 29,
+    "role": "button",
+    "name": "Downloading",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 30,
+    "role": "button",
+    "name": "Seeding",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 31,
+    "role": "button",
+    "name": "Name",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 32,
+    "role": "button",
+    "name": "Size",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 33,
+    "role": "button",
+    "name": "Progress",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 34,
+    "role": "button",
+    "name": "Start all",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 35,
+    "role": "button",
+    "name": "More start actions",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 36,
+    "role": "button",
+    "name": "Start all",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 37,
+    "role": "button",
+    "name": "More start actions",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 38,
+    "role": "button",
+    "name": "Start all",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 39,
+    "role": "button",
+    "name": "More start actions",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 40,
+    "role": "button",
+    "name": "Add torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 41,
+    "role": "button",
+    "name": "Create torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 42,
+    "role": "button",
+    "name": "Search torrents",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 43,
+    "role": "button",
+    "name": "Add torrent",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 44,
+    "role": "button",
+    "name": "Add torrent file",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 45,
+    "role": "button",
+    "name": "Seeding",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 46,
+    "role": "button",
+    "name": "Downloading",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 47,
+    "role": "button",
+    "name": "Try: Blender open movies",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 48,
+    "role": "button",
+    "name": "Remove ubuntu-24.04.1-desktop-amd64.iso",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 49,
+    "role": "button",
+    "name": "Pause selected",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 50,
+    "role": "button",
+    "name": "Pause selected",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 51,
+    "role": "button",
+    "name": "Grid view",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 52,
+    "role": "switch",
+    "name": "Connect only on Wi-Fi",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 53,
+    "role": "switch",
+    "name": "Start downloads automatically",
+    "checked": "true",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 54,
+    "role": "switch",
+    "name": "Notify when downloads finish",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 55,
+    "role": "switch",
+    "name": "Show completed torrents",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 56,
+    "role": "checkbox",
+    "name": "Start downloading immediately",
+    "checked": "true",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 57,
+    "role": "checkbox",
+    "name": "All files",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 58,
+    "role": "checkbox",
+    "name": "Notify when finished",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 59,
+    "role": "radio",
+    "name": "All files",
+    "checked": "true",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 60,
+    "role": "slider",
+    "name": "Download limit",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 61,
+    "role": "slider",
+    "name": "Upload limit",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 62,
+    "role": "input:text",
+    "name": " ",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 63,
+    "role": "button",
+    "name": "Clear save path",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 64,
+    "role": "input:url",
+    "name": " ",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 65,
+    "role": "input:text",
+    "name": " ",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 66,
+    "role": "input:text",
+    "name": " ",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 67,
+    "role": "button",
+    "name": "Clear display name",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 68,
+    "role": "input:search",
+    "name": "Search torrents",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 69,
+    "role": "input:search",
+    "name": "Search torrents, populated example",
+    "checked": "false",
+    "focusVisible": true,
+    "outline": "none 2.4px rgb(20, 29, 27)"
+  },
+  {
+    "step": 70,
+    "role": "button",
+    "name": "Clear search",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 71,
+    "role": "tab",
+    "name": "General",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 72,
+    "role": "tabpanel",
+    "name": "General",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 73,
+    "role": "tab",
+    "name": "Speed",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 74,
+    "role": "tabpanel",
+    "name": "Speed",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 75,
+    "role": "button",
+    "name": "Dialog",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 76,
+    "role": "button",
+    "name": "Alert dialog",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 77,
+    "role": "button",
+    "name": "Bottom sheet",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 78,
+    "role": "button",
+    "name": "Side sheet (end)",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 79,
+    "role": "button",
+    "name": "Side sheet (start)",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 80,
+    "role": "button",
+    "name": "Menu",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 81,
+    "role": "button",
+    "name": "Search results",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 82,
+    "role": "button",
+    "name": "Search loading",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 83,
+    "role": "button",
+    "name": "Search empty",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 84,
+    "role": "button",
+    "name": "Queue actions",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 85,
+    "role": "button",
+    "name": "Show snackbar",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 86,
+    "role": "button",
+    "name": "Show error snackbar",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 87,
+    "role": "button",
+    "name": "Pause downloads",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 88,
+    "role": "button",
+    "name": "Copy link",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 89,
+    "role": "button",
+    "name": "3 Torrents (3)",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 90,
+    "role": "button",
+    "name": "Search",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 91,
+    "role": "button",
+    "name": "Feeds",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 92,
+    "role": "button",
+    "name": "Settings",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 93,
+    "role": "button",
+    "name": "3 Torrents (3)",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 94,
+    "role": "button",
+    "name": "Search",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 95,
+    "role": "button",
+    "name": "Feeds",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 96,
+    "role": "button",
+    "name": "Settings",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 97,
+    "role": "button",
+    "name": "Torrents 3",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 98,
+    "role": "button",
+    "name": "Search",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 99,
+    "role": "button",
+    "name": "Feeds",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 100,
+    "role": "button",
+    "name": "Settings",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 101,
+    "role": "button",
+    "name": "Torrents 3",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 102,
+    "role": "button",
+    "name": "Search",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 103,
+    "role": "button",
+    "name": "Feeds",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 104,
+    "role": "button",
+    "name": "Settings",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 105,
+    "role": "button",
+    "name": "Open navigation",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 106,
+    "role": "button",
+    "name": "Refresh torrents",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 107,
+    "role": "button",
+    "name": "Appearance settings",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 108,
+    "role": "button",
+    "name": "Open navigation",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 109,
+    "role": "button",
+    "name": "Search",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 110,
+    "role": "button",
+    "name": "Open navigation",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 111,
+    "role": "button",
+    "name": "Appearance settings",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 112,
+    "role": "button",
+    "name": "More torrent actions",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 113,
+    "role": "button",
+    "name": "Downloading ubuntu-24.04.1-desktop-amd64.iso Ubuntu 24.04.1 LTS · Desk",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 114,
+    "role": "button",
+    "name": "Queued Big Buck Bunny (2008) 1080p Blender Foundation · CC BY 3.0 Open",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 115,
+    "role": "button",
+    "name": "Completed Fedora-Workstation-Live-x86_64-41.iso Fedora 41 · Workstatio",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 116,
+    "role": "link",
+    "name": "Debian 12.7 network installer Official Debian download page",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 117,
+    "role": "button",
+    "name": "More actions for Linux Mint 22 Cinnamon",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 118,
+    "role": "button",
+    "name": "Open queue",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 119,
+    "role": "button",
+    "name": "Sample Linux ISO catalogue 1,000 entries built from real Linux distrib",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 120,
+    "role": "button",
+    "name": "Details",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 121,
+    "role": "button",
+    "name": "Previous movie",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 122,
+    "role": "button",
+    "name": "Next movie",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 123,
+    "role": "gridcell",
+    "name": "AlmaLinux 8.10",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  },
+  {
+    "step": 124,
+    "role": "columnheader",
+    "name": "Distribution",
+    "focusVisible": true,
+    "outline": "solid 2.4px rgb(144, 76, 35)"
+  }
+]

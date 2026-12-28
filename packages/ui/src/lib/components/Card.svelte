@@ -79,6 +79,12 @@
     box-shadow: none;
   }
 
+  /* AMOLED collapses every container role to pure black, so filled cards need
+     an outline to stay distinguishable from the surface behind them. */
+  :global([data-theme="amoled"]) .card[data-variant="filled"] {
+    border: var(--md-comp-outline-width) solid var(--md-sys-color-outline-variant);
+  }
+
   .card[data-variant="outlined"] {
     background: var(--md-sys-color-surface);
     border: var(--md-comp-outline-width) solid var(--md-sys-color-outline-variant);

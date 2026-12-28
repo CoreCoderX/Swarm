@@ -1,6 +1,16 @@
 <script lang="ts">
   import { clamp } from "../internal/dom.js";
-  import { waveBandPath } from "../progress/geometry.js";
+  import {
+    LINEAR_WAVY_AMPLITUDE,
+    LINEAR_WAVY_HEIGHT,
+    LINEAR_WAVY_INDETERMINATE_WAVELENGTH,
+    LINEAR_WAVY_STOP_SIZE,
+    LINEAR_WAVY_WAVELENGTH,
+    PROGRESS_GAP,
+    PROGRESS_THICKNESS,
+    linearWaveLength,
+    linearWavePath,
+  } from "../progress/geometry.js";
 
   interface Props {
     /** Accessible name of the indicator. The same text labels the meta row when `showValue` is set. */
@@ -25,29 +35,129 @@
   }: Props = $props();
 
   const uid = $props.id();
-  const clipId = `linear-clip-${uid}`;
+  const maskId = `linear-wave-mask-${uid}`;
 
-  const VIEW_WIDTH = 300;
-  const VIEW_HEIGHT = 40;
-  const WAVELENGTH = 32;
-  const WAVE = {
-    width: VIEW_WIDTH + WAVELENGTH,
-    height: VIEW_HEIGHT,
-    amplitude: 6,
-    wavelength: WAVELENGTH,
-    thickness: 8,
-    phase: 0,
-  } as const;
-  const wavePath = waveBandPath(WAVE, 1);
+  /** Width used when the layout engine cannot measure the container (SSR/jsdom). */
+  const FALLBACK_WIDTH = 240;
+
+  let canvasEl: HTMLDivElement | undefined = $state();
+  let measuredWidth = $state(0);
+
+  $effect(() => {
+    const node = canvasEl;
+    if (node === undefined) {
+      return;
+    }
+    const update = (): void => {
+      measuredWidth = node.clientWidth;
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => {
+        window.removeEventListener("resize", update);
+      };
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  });
 
   const determinate = $derived(value !== undefined);
   const percent = $derived(value === undefined ? 0 : clamp(value, 0, 100));
   const display = $derived(
     formatValue === undefined ? `${Math.round(percent)}%` : formatValue(percent),
   );
-  const fillWidth = $derived((percent / 100) * VIEW_WIDTH);
-  // Indeterminate window spans roughly a third of the bar and slides across it.
-  const windowWidth = 132;
+
+  const HEIGHT = LINEAR_WAVY_HEIGHT;
+  const CENTER_Y = HEIGHT / 2;
+  const CAP = PROGRESS_THICKNESS / 2;
+  const viewWidth = $derived(
+    measuredWidth > 0 ? Math.max(measuredWidth, PROGRESS_THICKNESS * 2) : FALLBACK_WIDTH,
+  );
+  const usableStart = CAP;
+  const usableEnd = $derived(viewWidth - CAP);
+  const usableLength = $derived(usableEnd - usableStart);
+
+  const waveAmplitude = $derived(percent > 10 && percent < 95 ? LINEAR_WAVY_AMPLITUDE : 0);
+  const headX = $derived(usableStart + (percent / 100) * usableLength);
+
+  const activePath = $derived(
+    determinate && percent > 0
+      ? linearWavePath({
+          start: usableStart,
+          end: headX,
+          centerY: CENTER_Y,
+          amplitude: waveAmplitude,
+          wavelength: LINEAR_WAVY_WAVELENGTH,
+        })
+      : "",
+  );
+
+  const trackStart = $derived.by(() => {
+    if (percent <= 0) {
+      return usableStart;
+    }
+    const remaining = Math.max(0, usableEnd - headX);
+    const gap = Math.min(PROGRESS_GAP, remaining);
+    return headX + gap + PROGRESS_THICKNESS;
+  });
+
+  const trackPath = $derived(
+    determinate && trackStart < usableEnd - 0.5
+      ? linearWavePath({
+          start: trackStart,
+          end: usableEnd,
+          centerY: CENTER_Y,
+          amplitude: 0,
+          wavelength: LINEAR_WAVY_WAVELENGTH,
+        })
+      : "",
+  );
+
+  /** Stop indicator at the end of the track; shrinks away as progress reaches it. */
+  const stop = $derived.by(() => {
+    const progressX = viewWidth * (percent / 100) + CAP;
+    const indicatorLeft = viewWidth - LINEAR_WAVY_STOP_SIZE;
+    if (indicatorLeft <= progressX) {
+      const size = Math.max(0, LINEAR_WAVY_STOP_SIZE - (progressX - indicatorLeft));
+      return { radius: size / 2, cx: progressX + size / 2 };
+    }
+    return { radius: LINEAR_WAVY_STOP_SIZE / 2, cx: viewWidth - CAP };
+  });
+
+  const indeterminate = $derived.by(() => {
+    const wavelength = LINEAR_WAVY_INDETERMINATE_WAVELENGTH;
+    const activeLength = Math.min(
+      usableLength,
+      Math.max(PROGRESS_THICKNESS * 2, usableLength * 0.32),
+    );
+    const pathStart = usableStart - activeLength;
+    const pathEnd = usableEnd + activeLength;
+    const wave = {
+      start: pathStart,
+      end: pathEnd,
+      centerY: CENTER_Y,
+      amplitude: LINEAR_WAVY_AMPLITUDE,
+      wavelength,
+    };
+    const totalLength = linearWaveLength(wave);
+    const dashLength = linearWaveLength({ ...wave, end: pathStart + activeLength });
+    const runDistance = usableLength + activeLength;
+    const windowX = pathStart - PROGRESS_GAP;
+    const windowWidth = activeLength + PROGRESS_GAP * 2;
+    return {
+      wavePath: linearWavePath(wave),
+      trackPath: linearWavePath({ ...wave, amplitude: 0 }),
+      totalLength,
+      dashLength,
+      runDistance,
+      windowX,
+      windowWidth,
+    };
+  });
 </script>
 
 <div
@@ -77,41 +187,62 @@
       {/if}
     </div>
   {:else}
-    <svg
-      class="linear-progress__svg"
-      viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <defs>
-        <clipPath id={clipId}>
-          {#if determinate}
-            <rect x="0" y="0" width={fillWidth} height={VIEW_HEIGHT} />
-          {:else}
-            <rect x="0" y="0" width={windowWidth} height={VIEW_HEIGHT} />
+    <div class="linear-progress__canvas" bind:this={canvasEl} aria-hidden="true">
+      <svg
+        class="linear-progress__svg"
+        width={viewWidth}
+        height={HEIGHT}
+        viewBox={`0 0 ${viewWidth} ${HEIGHT}`}
+        aria-hidden="true"
+        focusable="false"
+        style:--run-distance={`${indeterminate.runDistance}px`}
+        style:--dash-distance={`${-(indeterminate.totalLength - indeterminate.dashLength)}px`}
+      >
+        {#if determinate}
+          {#if trackPath !== ""}
+            <path class="linear-progress__wave-track" d={trackPath} />
           {/if}
-        </clipPath>
-      </defs>
-      <g class="linear-progress__wave">
-        <path class="linear-progress__wave-track" d={wavePath} />
-      </g>
-      {#if determinate}
-        <g clip-path={`url(#${clipId})`}>
-          <g class="linear-progress__wave">
-            <path class="linear-progress__wave-fill" d={wavePath} />
-          </g>
-        </g>
-      {:else}
-        <g clip-path={`url(#${clipId})`}>
-          <g class="linear-progress__slide">
-            <g class="linear-progress__wave">
-              <path class="linear-progress__wave-fill" d={wavePath} />
-            </g>
-          </g>
-        </g>
-      {/if}
-    </svg>
+          {#if activePath !== ""}
+            <path class="linear-progress__wave-fill" d={activePath} />
+          {/if}
+          {#if stop.radius > 0.05}
+            <circle class="linear-progress__stop" cx={stop.cx} cy={CENTER_Y} r={stop.radius} />
+          {/if}
+        {:else}
+          <defs>
+            <mask
+              id={maskId}
+              maskUnits="userSpaceOnUse"
+              x="0"
+              y="0"
+              width={viewWidth}
+              height={HEIGHT}
+            >
+              <rect x="0" y="0" width={viewWidth} height={HEIGHT} fill="white" />
+              <rect
+                class="linear-progress__window"
+                x={indeterminate.windowX}
+                y="-2"
+                width={indeterminate.windowWidth}
+                height={HEIGHT + 4}
+                rx={PROGRESS_GAP}
+                fill="black"
+              />
+            </mask>
+          </defs>
+          <path
+            class="linear-progress__wave-track"
+            d={indeterminate.trackPath}
+            mask={`url(#${maskId})`}
+          />
+          <path
+            class="linear-progress__wave-fill linear-progress__wave-run"
+            d={indeterminate.wavePath}
+            stroke-dasharray={`${indeterminate.dashLength} ${indeterminate.totalLength}`}
+          />
+        {/if}
+      </svg>
+    </div>
   {/if}
 </div>
 
@@ -132,7 +263,7 @@
 
   .linear-progress__track {
     position: relative;
-    height: var(--md-sys-space-1);
+    height: var(--md-comp-progress-thickness);
     overflow: hidden;
     border-radius: var(--md-sys-shape-corner-full);
     background: var(--md-sys-color-secondary-container);
@@ -153,39 +284,56 @@
     width: 35%;
     border-radius: var(--md-sys-shape-corner-full);
     background: var(--md-sys-color-primary);
-    animation: linear-indeterminate calc(var(--md-sys-motion-duration-spatial-slow) * 5) linear
-      infinite;
+    animation: linear-indeterminate calc(var(--md-comp-progress-cycle) * 1.6) linear infinite;
   }
 
-  :global([dir="rtl"]) .linear-progress__track {
+  :global([dir="rtl"]) .linear-progress__track,
+  :global([dir="rtl"]) .linear-progress__canvas {
     transform: scaleX(-1);
+  }
+
+  .linear-progress__canvas {
+    width: 100%;
+    min-width: 0;
   }
 
   .linear-progress__svg {
     display: block;
-    width: 100%;
-    height: 2.5rem;
     overflow: hidden;
   }
 
-  :global([dir="rtl"]) .linear-progress__svg {
-    transform: scaleX(-1);
+  .linear-progress__wave-track,
+  .linear-progress__wave-fill {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: var(--md-comp-progress-thickness);
   }
 
   .linear-progress__wave-track {
-    fill: var(--md-sys-color-secondary-container);
+    stroke: var(--md-sys-color-secondary-container);
   }
 
   .linear-progress__wave-fill {
+    stroke: var(--md-sys-color-primary);
+  }
+
+  .linear-progress__stop {
     fill: var(--md-sys-color-primary);
   }
 
-  .linear-progress__wave {
-    animation: linear-wave calc(var(--md-sys-motion-duration-spatial-slow) * 6) linear infinite;
+  /* The resting transform/dash position places the active segment in the
+     middle of the track. It is the static frame for reduced motion and for
+     environments that cancel infinite animations (such as screenshot tools);
+     the keyframes below override it while the animation is running. */
+  .linear-progress__window {
+    animation: linear-window var(--md-comp-progress-cycle) linear infinite;
+    transform: translateX(calc(var(--run-distance) * 0.34));
   }
 
-  .linear-progress__slide {
-    animation: linear-slide calc(var(--md-sys-motion-duration-spatial-slow) * 5) linear infinite;
+  .linear-progress__wave-run {
+    animation: linear-dash var(--md-comp-progress-cycle) linear infinite;
+    stroke-dashoffset: calc(var(--dash-distance) * 0.34);
   }
 
   @keyframes linear-indeterminate {
@@ -197,28 +345,28 @@
     }
   }
 
-  @keyframes linear-wave {
+  @keyframes linear-window {
     from {
       transform: translateX(0);
     }
     to {
-      transform: translateX(-32px);
+      transform: translateX(var(--run-distance));
     }
   }
 
-  @keyframes linear-slide {
+  @keyframes linear-dash {
     from {
-      transform: translateX(-144px);
+      stroke-dashoffset: 0;
     }
     to {
-      transform: translateX(304px);
+      stroke-dashoffset: var(--dash-distance);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .linear-progress__active,
-    .linear-progress__wave,
-    .linear-progress__slide {
+    .linear-progress__window,
+    .linear-progress__wave-run {
       animation: none;
     }
   }

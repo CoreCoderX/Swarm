@@ -101,6 +101,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   card; generated bindings were regenerated and the shell's runtime
   dependencies narrowed accordingly.
 
+### Fixed
+
+- M3E component defects found during real-desktop Phase 2 verification: M3E
+  `Switch` geometry, state layer and disabled states; `TextField` label/input
+  and trailing-control overlap (including the outlined notch background);
+  wavy linear and circular progress rebuilt as stroked, round-capped centre
+  lines with progress tokens, gap, stop indicator and real reduced-motion
+  static rendering; `color-mix()` state layers now use percentage opacities
+  (chips, snackbar action, search rows, gallery back link); `RadioGroup`
+  visible label; `ButtonGroup` single-row horizontal scrolling; AMOLED filled
+  card outline; `Snackbar` inverse dismiss contrast; `SearchBar` disabled
+  styling; `SearchView` loading indicator and empty state; RTL block text
+  resolution and form-control direction.
+- `Menu` is anchored through a mount-time attachment (no `visibility`
+  toggling), flips/clamps inside its containing block, mirrors RTL alignment,
+  and restores focus to the trigger reliably under reduced motion.
+- Queue-started torrents no longer stall in `Paused`/`Checking` when
+  `resume` races librqbit 9.1.0's initial check; `LibrqbitEngine::resume`
+  defers the unpause until initialization settles, cancellable by later
+  pause/remove/recheck actions (ADR-0012, deterministic lifecycle regression
+  test).
+- Desktop debug builds no longer pick the wrong binary (`default-run =
+"swarm-app"`), and the Tauri CSP permits inline style attributes
+  (`style-src-attr 'unsafe-inline'`) so Svelte `style:` directives render
+  geometry in the real WebView while scripts remain restricted to `'self'`.
+
 ### Security
 
 - Forbidden-marker and skipped-test scanner (`xtask hygiene`) wired into CI.

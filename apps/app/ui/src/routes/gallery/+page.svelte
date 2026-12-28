@@ -116,7 +116,11 @@
   }
 
   .gallery__back:hover {
-    background: color-mix(in srgb, currentColor var(--md-sys-state-hover-opacity), transparent);
+    background: color-mix(
+      in srgb,
+      currentColor calc(var(--md-sys-state-hover-opacity) * 100%),
+      transparent
+    );
   }
 
   .gallery__lede {

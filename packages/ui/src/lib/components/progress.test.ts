@@ -84,7 +84,7 @@ describe("LinearProgress", () => {
     expect(meta?.children[1]).toHaveTextContent("");
   });
 
-  it("draws SVG wavy bands with unique clip paths for determinate and indeterminate states", () => {
+  it("draws measured, round-capped SVG waves for determinate and indeterminate states", () => {
     const determinate = render(LinearProgress, {
       props: { label: "Wavy transfer", value: 50, variant: "wavy" },
     });
@@ -92,27 +92,50 @@ describe("LinearProgress", () => {
     expect(bar).toHaveAttribute("data-variant", "wavy");
     const svg = determinate.container.querySelector("svg.linear-progress__svg");
     expect(svg).toHaveAttribute("aria-hidden", "true");
-    expect(svg).toHaveAttribute("viewBox", "0 0 300 40");
-    const clip = determinate.container.querySelector("clipPath");
-    expect(clip?.id).toMatch(/^linear-clip-/);
-    const rect = clip?.querySelector("rect");
-    expect(rect?.getAttribute("width")).toBe("150");
-    expect(rect?.getAttribute("height")).toBe("40");
-    expect(
-      determinate.container.querySelector("path.linear-progress__wave-fill")?.getAttribute("d"),
-    ).toMatch(/^M/);
-    expect(determinate.container.querySelector(".linear-progress__slide")).toBeNull();
+    // Falls back to a deterministic width until a layout engine measures the canvas.
+    expect(svg).toHaveAttribute("viewBox", "0 0 240 10");
+    expect(svg).toHaveAttribute("width", "240");
+    expect(svg).toHaveAttribute("height", "10");
+    expect(svg).not.toHaveAttribute("preserveAspectRatio", "none");
+    expect(determinate.container.querySelector("clipPath")).toBeNull();
+    const fill = determinate.container.querySelector("path.linear-progress__wave-fill");
+    expect(fill?.getAttribute("d")).toMatch(/^M.*L/);
+    const track = determinate.container.querySelector("path.linear-progress__wave-track");
+    expect(track?.getAttribute("d")).toBe("M128.00 5.00L238.00 5.00");
+    const stop = determinate.container.querySelector("circle.linear-progress__stop");
+    expect(stop).toHaveAttribute("cx", "238");
+    expect(stop).toHaveAttribute("r", "2");
+    expect(determinate.container.querySelector(".linear-progress__wave-run")).toBeNull();
+    expect(determinate.container.querySelector("mask")).toBeNull();
+
+    const complete = render(LinearProgress, {
+      props: { label: "Wavy complete", value: 100, variant: "wavy" },
+    });
+    expect(complete.container.querySelector(".linear-progress__wave-fill")).not.toBeNull();
+    expect(complete.container.querySelector(".linear-progress__wave-track")).toBeNull();
+    expect(complete.container.querySelector("circle.linear-progress__stop")).toBeNull();
+
+    const empty = render(LinearProgress, {
+      props: { label: "Wavy empty", value: 0, variant: "wavy" },
+    });
+    expect(empty.container.querySelector(".linear-progress__wave-fill")).toBeNull();
+    expect(empty.container.querySelector("path.linear-progress__wave-track")).not.toBeNull();
 
     const indeterminate = render(LinearProgress, {
       props: { label: "Wavy scan", variant: "wavy" },
     });
-    expect(indeterminate.container.querySelector("clipPath rect")?.getAttribute("width")).toBe(
-      "132",
-    );
-    expect(indeterminate.container.querySelector(".linear-progress__slide")).not.toBeNull();
-    const firstId = determinate.container.querySelector("clipPath")?.id;
-    const secondId = indeterminate.container.querySelector("clipPath")?.id;
-    expect(firstId).not.toBe(secondId);
+    const mask = indeterminate.container.querySelector("mask");
+    expect(mask?.id).toMatch(/^linear-wave-mask-/);
+    const run = indeterminate.container.querySelector(".linear-progress__wave-run");
+    expect(run).not.toBeNull();
+    expect(run?.getAttribute("stroke-dasharray")).toMatch(/^\d+(?:\.\d+)? \d+(?:\.\d+)?$/);
+    expect(indeterminate.container.querySelector(".linear-progress__window")).not.toBeNull();
+    expect(indeterminate.container.querySelector(".linear-progress__stop")).toBeNull();
+    const second = render(LinearProgress, {
+      props: { label: "Second scan", variant: "wavy" },
+    });
+    const ids = [mask?.id, second.container.querySelector("mask")?.id];
+    expect(new Set(ids).size).toBe(2);
   });
 });
 
@@ -169,26 +192,44 @@ describe("CircularProgress", () => {
     );
   });
 
-  it("renders flat and wavy static SVG geometry", () => {
+  it("renders round-capped wavy ring geometry for determinate and indeterminate states", () => {
     const wavy = render(CircularProgress, {
       props: { label: "Wavy sync", value: 50, variant: "wavy" },
     });
-    expect(wavy.container.querySelector("path.circular-progress__fill")?.getAttribute("d")).toMatch(
-      /^M.*Z$/,
-    );
-    expect(wavy.container.querySelector("svg.circular-progress__svg")).toHaveAttribute(
-      "viewBox",
-      "0 0 48 48",
-    );
+    const svg = wavy.container.querySelector("svg.circular-progress__svg");
+    expect(svg).toHaveAttribute("viewBox", "0 0 48 48");
+    const path = wavy.container.querySelector("path.circular-progress__wave-fill");
+    expect(path?.getAttribute("d")).toMatch(/^M24(?:\.0+)? 4(?:\.0+)?L/);
+    expect(path?.getAttribute("d")).not.toContain("NaN");
+    const track = wavy.container.querySelector("circle.circular-progress__track");
+    expect(Number(track?.getAttribute("stroke-dasharray")?.split(" ")[0])).toBeGreaterThan(0);
     expect(wavy.container.querySelector(".circular-progress__spin")).toBeNull();
+
+    const empty = render(CircularProgress, {
+      props: { label: "Wavy empty", value: 0, variant: "wavy" },
+    });
+    expect(empty.container.querySelector("path.circular-progress__wave-fill")).toBeNull();
+    expect(empty.container.querySelector("circle.circular-progress__track")).not.toHaveAttribute(
+      "stroke-dasharray",
+    );
+
+    const complete = render(CircularProgress, {
+      props: { label: "Wavy complete", value: 100, variant: "wavy" },
+    });
+    expect(complete.container.querySelector("path.circular-progress__wave-fill")).not.toBeNull();
+    expect(complete.container.querySelector("circle.circular-progress__track")).toBeNull();
 
     const wavyIndeterminate = render(CircularProgress, {
       props: { label: "Wavy waiting", variant: "wavy" },
     });
     expect(wavyIndeterminate.container.querySelector(".circular-progress__spin")).not.toBeNull();
-    expect(
-      wavyIndeterminate.container.querySelector("path.circular-progress__fill")?.getAttribute("d"),
-    ).not.toContain("NaN");
+    const active = wavyIndeterminate.container.querySelector("path.circular-progress__wave-fill");
+    expect(active?.getAttribute("d")).not.toContain("NaN");
+    expect(active?.getAttribute("stroke-dasharray")).toMatch(/^\d+(?:\.\d+)? \d+(?:\.\d+)?$/);
+    const spinningTrack = wavyIndeterminate.container.querySelector(
+      "circle.circular-progress__track",
+    );
+    expect(spinningTrack).toHaveAttribute("stroke-dasharray");
   });
 });
 
