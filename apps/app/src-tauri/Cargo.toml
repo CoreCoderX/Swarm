@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+# The package also ships the `export_bindings` helper binary; tell Cargo and
+# the Tauri CLI which binary is the desktop application.
+default-run = "swarm-app"
 
 [lib]
 name = "swarm_app_lib"

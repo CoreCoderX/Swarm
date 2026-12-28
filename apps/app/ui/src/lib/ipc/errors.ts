@@ -1,9 +1,11 @@
-// Error envelope normalization and message catalog (ADR-0007).
+// Error envelope normalization and message lookup (ADR-0007).
 //
 // Rust commands fail with `{ code, message_key, details }`; this module gives
-// the UI one normalized shape for every rejection and turns `message_key` into
-// the English catalog entry. Rust never sends user-facing prose.
+// the UI one normalized shape for every rejection and localizes `message_key`
+// through the English i18n catalog. Rust never sends user-facing prose.
 
+import { t } from "../i18n/index.svelte.ts";
+import type { MessageKey } from "../i18n/messages.ts";
 import type { AppError } from "./bindings";
 
 /** Code synthesized for rejections that are not a typed error envelope. */
@@ -15,12 +17,10 @@ export const IPC_UNAVAILABLE_MESSAGE_KEY = "error.ipc.unavailable";
 /** Message key used when a code or key is unknown (for example, a newer shell). */
 export const INTERNAL_MESSAGE_KEY = "error.ipc.internal";
 
-const INTERNAL_MESSAGE = "Something went wrong inside the app.";
-
-const MESSAGES: Readonly<Record<string, string>> = {
-  [INTERNAL_MESSAGE_KEY]: INTERNAL_MESSAGE,
-  [IPC_UNAVAILABLE_MESSAGE_KEY]: "The app shell is not reachable. Restart Swarm and try again.",
-  "error.ipc.invalid_request": "The request was not valid.",
+const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
+  "error.ipc.internal": "error.ipc.internal",
+  "error.ipc.unavailable": "error.ipc.unavailable",
+  "error.ipc.invalid_request": "error.ipc.invalid_request",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,12 +62,18 @@ export function toAppError(error: unknown): AppError {
 }
 
 /**
- * Returns the user-facing message for an error, localizing its `message_key`.
+ * Maps an error to a catalog key.
  *
- * Unknown keys, including codes introduced by a newer shell, fall back to the
- * `internal` message so an unrecognized error is never shown as raw JSON.
+ * Known `message_key` values resolve to themselves; unknown keys, including
+ * ones introduced by a newer shell, fall back to `error.ipc.internal` so an
+ * unrecognized error is never shown as raw JSON.
  */
-export function formatError(error: unknown): string {
+export function errorMessageKey(error: unknown): MessageKey {
   const normalized = toAppError(error);
-  return MESSAGES[normalized.message_key] ?? INTERNAL_MESSAGE;
+  return KNOWN_MESSAGE_KEYS[normalized.message_key] ?? INTERNAL_MESSAGE_KEY;
+}
+
+/** Returns the localized user-facing message for an error. */
+export function formatError(error: unknown): string {
+  return t(errorMessageKey(error));
 }

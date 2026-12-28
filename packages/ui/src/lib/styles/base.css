@@ -1,0 +1,286 @@
+/* Base document styles and shared utilities for @swarm/ui.
+   Every color, radius, elevation, type size and motion value comes from tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--md-sys-typescale-font);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--md-sys-typescale-font);
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--md-sys-typescale-body-large-line-height);
+  font-weight: var(--md-sys-typescale-body-large-weight);
+  letter-spacing: var(--md-sys-typescale-body-large-tracking);
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--md-comp-focus-ring-width) solid var(--md-sys-color-primary);
+  outline-offset: var(--md-comp-focus-ring-offset);
+}
+
+::selection {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+/* Type scale utilities matching the M3 token roles. */
+.md-typescale-display-large {
+  font-size: var(--md-sys-typescale-display-large-size);
+  line-height: var(--md-sys-typescale-display-large-line-height);
+  font-weight: var(--md-sys-typescale-display-large-weight);
+  letter-spacing: var(--md-sys-typescale-display-large-tracking);
+}
+
+.md-typescale-display-medium {
+  font-size: var(--md-sys-typescale-display-medium-size);
+  line-height: var(--md-sys-typescale-display-medium-line-height);
+  font-weight: var(--md-sys-typescale-display-medium-weight);
+  letter-spacing: var(--md-sys-typescale-display-medium-tracking);
+}
+
+.md-typescale-display-small {
+  font-size: var(--md-sys-typescale-display-small-size);
+  line-height: var(--md-sys-typescale-display-small-line-height);
+  font-weight: var(--md-sys-typescale-display-small-weight);
+  letter-spacing: var(--md-sys-typescale-display-small-tracking);
+}
+
+.md-typescale-headline-large {
+  font-size: var(--md-sys-typescale-headline-large-size);
+  line-height: var(--md-sys-typescale-headline-large-line-height);
+  font-weight: var(--md-sys-typescale-headline-large-weight);
+  letter-spacing: var(--md-sys-typescale-headline-large-tracking);
+}
+
+.md-typescale-headline-medium {
+  font-size: var(--md-sys-typescale-headline-medium-size);
+  line-height: var(--md-sys-typescale-headline-medium-line-height);
+  font-weight: var(--md-sys-typescale-headline-medium-weight);
+  letter-spacing: var(--md-sys-typescale-headline-medium-tracking);
+}
+
+.md-typescale-headline-small {
+  font-size: var(--md-sys-typescale-headline-small-size);
+  line-height: var(--md-sys-typescale-headline-small-line-height);
+  font-weight: var(--md-sys-typescale-headline-small-weight);
+  letter-spacing: var(--md-sys-typescale-headline-small-tracking);
+}
+
+.md-typescale-title-large {
+  font-size: var(--md-sys-typescale-title-large-size);
+  line-height: var(--md-sys-typescale-title-large-line-height);
+  font-weight: var(--md-sys-typescale-title-large-weight);
+  letter-spacing: var(--md-sys-typescale-title-large-tracking);
+}
+
+.md-typescale-title-medium {
+  font-size: var(--md-sys-typescale-title-medium-size);
+  line-height: var(--md-sys-typescale-title-medium-line-height);
+  font-weight: var(--md-sys-typescale-title-medium-weight);
+  letter-spacing: var(--md-sys-typescale-title-medium-tracking);
+}
+
+.md-typescale-title-small {
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: var(--md-sys-typescale-title-small-line-height);
+  font-weight: var(--md-sys-typescale-title-small-weight);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
+}
+
+.md-typescale-body-large {
+  font-size: var(--md-sys-typescale-body-large-size);
+  line-height: var(--md-sys-typescale-body-large-line-height);
+  font-weight: var(--md-sys-typescale-body-large-weight);
+  letter-spacing: var(--md-sys-typescale-body-large-tracking);
+}
+
+.md-typescale-body-medium {
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--md-sys-typescale-body-medium-line-height);
+  font-weight: var(--md-sys-typescale-body-medium-weight);
+  letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+}
+
+.md-typescale-body-small {
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  font-weight: var(--md-sys-typescale-body-small-weight);
+  letter-spacing: var(--md-sys-typescale-body-small-tracking);
+}
+
+.md-typescale-label-large {
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
+
+.md-typescale-label-medium {
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  font-weight: var(--md-sys-typescale-label-medium-weight);
+  letter-spacing: var(--md-sys-typescale-label-medium-tracking);
+}
+
+.md-typescale-label-small {
+  font-size: var(--md-sys-typescale-label-small-size);
+  line-height: var(--md-sys-typescale-label-small-line-height);
+  font-weight: var(--md-sys-typescale-label-small-weight);
+  letter-spacing: var(--md-sys-typescale-label-small-tracking);
+}
+
+/* Tabular figures keep speeds, sizes and ETAs from jittering in tables. */
+.md-numeric {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Self-hosted Material Symbols subset. */
+.md-icon {
+  display: inline-block;
+  flex: none;
+  width: var(--md-icon-size, var(--md-sys-icon-size-medium));
+  height: var(--md-icon-size, var(--md-sys-icon-size-medium));
+  fill: currentColor;
+  vertical-align: middle;
+  overflow: visible;
+}
+
+.md-icon[data-size="sm"] {
+  --md-icon-size: var(--md-sys-icon-size-small);
+}
+
+.md-icon[data-size="md"] {
+  --md-icon-size: var(--md-sys-icon-size-medium);
+}
+
+.md-icon[data-size="lg"] {
+  --md-icon-size: var(--md-sys-icon-size-large);
+}
+
+.md-icon[data-size="xl"] {
+  --md-icon-size: var(--md-sys-icon-size-extra-large);
+}
+
+[dir="rtl"] .md-icon[data-mirror="true"] {
+  transform: scaleX(-1);
+}
+
+/* Resolve each text block or inline label from its first strong character so
+   English sentences keep their word and punctuation order (for example a
+   trailing full stop) when the layout direction is right-to-left, while the
+   surrounding layout still mirrors from the root direction. */
+:where(
+  p,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  li,
+  dt,
+  dd,
+  label,
+  legend,
+  caption,
+  figcaption,
+  th,
+  td,
+  blockquote,
+  summary,
+  span,
+  strong,
+  em,
+  b,
+  i,
+  small,
+  code,
+  time,
+  output,
+  [class*="md-typescale-"]:not(input, textarea, select)
+) {
+  unicode-bidi: plaintext;
+}
+
+/* `plaintext` resolves the paragraph direction from the first strong
+   character, so an English string would otherwise align to its own (left)
+   start even inside a right-to-left layout. Mirror the text alignment
+   explicitly while keeping each string's internal bidi order intact. */
+:where([dir="rtl"])
+  :where(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    li,
+    dt,
+    dd,
+    label,
+    legend,
+    caption,
+    figcaption,
+    th,
+    td,
+    blockquote,
+    summary,
+    span,
+    strong,
+    em,
+    b,
+    i,
+    small,
+    code,
+    time,
+    output,
+    [class*="md-typescale-"]:not(input, textarea, select)
+  ) {
+  text-align: right;
+}
+
+/* Form controls keep the surrounding direction so their text aligns with the
+   field label and icons; `plaintext` would let a Latin value jump to the
+   opposite edge in a right-to-left form. */
+:where(input, textarea, select) {
+  unicode-bidi: normal;
+}
+
+/* Available to assistive technology only. */
+.md-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Global reduced-motion safety net; JS-driven renderers check the media query too. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

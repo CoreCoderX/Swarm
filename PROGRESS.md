@@ -1072,3 +1072,338 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: Push the docs commit, open a pull request from `phase/1-headless-core`
   into `main`, confirm all PR checks are green, merge, then create the Phase 2
   branch and start T2.1.
+## 2026-12-28 19:56 — Phase 2 start: Phase 1 merged through PR #1 — Done
+- Last job done: Recorded remote branch cleanup and merged Phase 1 into `main`
+  through a pull request as required. `origin` had no `main` branch
+  (default was `phase/0-foundations`); pushed local `main` at `e9a90d7`,
+  set the repository default branch to `main`, then opened PR #1
+  (`https://github.com/CoreCoderX/Swarm/pull/1`) from `phase/1-headless-core`
+  (head `9d060c3`). All five PR checks in run `52312460591` passed
+  (`android (x86_64 debug APK)` job `161786205722`,
+  `check (ubuntu-latest)` job `161786206240`, `check (macos-latest)` job
+  `161786206317`, `check (windows-latest)` job `161786206082`,
+  `msrv (1.95.0)` job `161786206349`; push run `52312266611` also green).
+  Merged with a merge commit `b1ea757` (no direct push to `main`), fast-forwarded
+  local `main`, and created `phase/2-ui-shell-and-design-system` from it.
+  Started T2.1.
+- Files: `PROGRESS.md`, `TASK.md`.
+- Verified: PR #1 merge API returned `merged=True` with
+  `sha=b1ea757279cf4a387ff69381de61481e4743be38`; `git log` on local
+  `main` fast-forwarded to `b1ea757`; new branch created from that commit.
+  GitHub check-runs for `9d060c3`: 10/10 completed success (push + PR runs).
+- Not verified: nothing new; prior Phase 0/1 human-verification items remain as
+  recorded in earlier entries.
+- Sources: GitHub REST pulls/1, merge endpoint, actions runs `52312460591`
+  and `52312266611`; `TASK.md` §0.1/§0.7; `AGENT.md` §7.
+- Commit: `b1ea757` (merge commit on `main`); this entry committed on the
+  Phase 2 branch.
+- Next: T2.1 `@swarm/ui` foundations.
+## 2026-12-28 20:24 — T2.1 @swarm/ui foundations (theme, motion, icons, gallery scaffold) — In progress
+- Last job done: Generated M3 Expressive design tokens for `@swarm/ui`
+  from one jade seed (`#006c4c`) with `@material/material-color-utilities`
+  `SchemeExpressive` (light/dark/AMOLED color roles, M3 type scale with
+  self-hosted `@fontsource-variable/roboto-flex`, shape scale, elevation,
+  state layers, density tokens) and spring motion tokens sampled from
+  `ExpressiveMotionTokens` specs to CSS `linear()` + settle durations
+  (`packages/ui/scripts/generate-tokens.mjs`, checked by `tokens:check`).
+  Added self-hosted Material Symbols Rounded subset (35 icons,
+  `Icon.svelte`), base styles/focus rings/reduced-motion safety net,
+  `MorphPathBuilder`, root ESLint rules `swarm/no-hardcoded-design-values`
+  and the `@tauri-apps/*` import boundary, and a `/gallery` foundations
+  scaffold with i18n catalog, Playwright + axe suite, committed visual
+  baselines and a production bundle check (`scripts/check-production-bundle.mjs`).
+  Added ADR-0008, architecture/CHANGELOG notes, `ui-tokens-check` and
+  `ui-e2e` recipes and a `gallery` CI job.
+- Files: `packages/ui/**`, `apps/app/ui/src/lib/{tokens,motion,icons,styles,i18n,gallery}`,
+  `apps/app/ui/src/routes/gallery`, `apps/app/ui/e2e`, `eslint.config.js`,
+  `justfile`, `.github/workflows/ci.yml`, `docs/adr/0008-m3e-design-system-foundations.md`.
+- Verified: `pnpm --filter @swarm/ui test` 4 files / 54 tests passed;
+  `pnpm --filter @swarm/ui typecheck` 0 errors; `pnpm --filter @swarm/app
+  typecheck` 0 errors; `pnpm exec eslint . --max-warnings=0` passed;
+  `tokens:check` OK; `pnpm --filter @swarm/app build` passed with
+  `production-bundle: OK (16 files checked)`; Playwright gallery suite
+  6/6 passed with bundled Chromium (axe 3 combos + 3 visual baselines
+  committed under `apps/app/ui/e2e/gallery.spec.ts-snapshots`).
+- Not verified: remote CI for this branch not run yet; Windows-rendered
+  visual baselines may need regeneration on `ubuntu-latest` CI; component
+  specimens arrive in T2.2.
+- Sources: `packages/ui/scripts/generate-tokens.mjs`;
+  `node_modules/@material/material-color-utilities` API; ADR-0006; ADR-0008;
+  AGENT.md §4/§10/§11.
+- Commit: this entry committed with the T2.1 foundation slice.
+- Next: T2.1 gallery foundations complete; start T2.2 core components and add
+  every component specimen to the gallery.
+## 2026-12-28 22:58 - T2.2 Core components - Done
+- Last job done: Implemented the full M3 Expressive component set in
+  `@swarm/ui` (37 Svelte components) with shared modal/roving-toolbar
+  attachments, SVG-only flat/wavy linear and circular progress, morphing
+  loading indicator with 60->30 fps `FramePacer`, generic virtualized ARIA
+  `DataTable`, carousel, adaptive navigation, and controlled inputs. Built the
+  six gallery sections (`Foundations`, `Actions`, `Inputs`, `Overlays`,
+  `Layout`, `Data`) with legal sample data (1,000 Linux ISO rows, Blender open
+  movies) and i18n copy. Fixed issues found by verification: disabled
+  supporting/list text contrast (`TextField`, `ListItem` now dim only control
+  boxes/icons), decorative radio circle intercepting pointer clicks, wavy
+  circular progress band fill, interactive `Card` nested-control guard and
+  accessible name, unique search landmark labels, single-select filter
+  expectations, and a wide grid for desktop navigation specimens. Added
+  ADR-0010, architecture/CHANGELOG notes, and Playwright artefact upload to
+  the `gallery` CI job. Also corrected T2.1 status to Done on the board.
+- Files: `packages/ui/src/lib/components/**`,
+  `packages/ui/src/lib/internal/**`, `packages/ui/src/lib/progress/**`,
+  `packages/ui/src/lib/index.ts`, `apps/app/ui/src/lib/gallery/**`,
+  `apps/app/ui/src/routes/gallery/+page.svelte`,
+  `apps/app/ui/src/lib/i18n/messages.ts`, `apps/app/ui/e2e/gallery.spec.ts`
+  and its win32 snapshots, `.github/workflows/ci.yml`,
+  `docs/adr/0010-m3e-component-architecture-and-gallery.md`,
+  `docs/architecture.md`, `CHANGELOG.md`, `TASK.md`.
+- Verified: `pnpm --filter @swarm/ui test` 13 files / 162 tests passed (85
+  component tests); `pnpm --filter @swarm/app test` 2 files / 16 tests passed;
+  `pnpm typecheck` 0 errors/0 warnings in `@swarm/ui` and `@swarm/app`;
+  `pnpm lint` exit 0; `pnpm format:check` passed; `tokens:check` OK;
+  `pnpm --dir apps/app/ui exec playwright test` 21/21 passed locally on
+  Windows Chromium (4 axe combinations, 8 visual baselines, 9 interaction
+  flows); 8 win32 baselines regenerated after visual fixes.
+- Not verified: remote CI for this branch has not run (branch not yet pushed);
+  Linux visual baselines (`*-linux.png`) must be harvested from the `gallery`
+  CI job artefact and committed; manual screen-reader/keyboard-only passes and
+  the T0.6 physical low-end 60 fps check remain human verification items.
+- Sources: `TASK.md` T2.2; `AGENT.md` A0.2, A10, A11; ADR-0006, ADR-0008;
+  axe-core color-contrast rule source; Svelte 5 runes/attachments docs.
+- Commit: this entry committed with the T2.2 slice.
+- Next: T2.3 app shell and IPC client.
+
+## 2026-12-28 23:35 - T2.3 App shell and IPC client - Done
+- Last job done: Implemented routing and adaptive shell in `(app)`
+  (`Navigation` bar/rail/drawer from window size classes, `AppBar`, persisted
+  appearance `SideSheet`, `ErrorToastHost`), Home and Diagnostics screens, and
+  the `/gallery` back link inheriting shell appearance. Added the single `ipc`
+  runtime resolver with dev/`--mode mock` dynamic mock (mirrors Rust sample
+  validation, typed error envelope, snapshot+delta channel delivery) and a
+  production `unavailable` branch; verified production folds the mock import
+  away while `build:mock` keeps it. Added `SampleStore` projection store,
+  `ErrorToastStore` keyed by error code, i18n error catalog, and the shell
+  Playwright suite. Fixed axe duplicate-banner landmarks by switching
+  `SideSheet`/`Dialog`/`BottomSheet` header wrappers to `<div>` and regenerated
+  the two win32 page baselines for the gallery back link.
+- Files: `apps/app/ui/src/routes/{+layout.ts,(app)/**}`, deleted
+  `apps/app/ui/src/routes/+page.svelte`, `apps/app/ui/src/lib/features/**`,
+  `apps/app/ui/src/lib/state/**`, `apps/app/ui/src/lib/layout/**`,
+  `apps/app/ui/src/lib/ipc/{index,errors,mock}.ts` + tests,
+  `apps/app/ui/src/lib/i18n/{messages.ts,index.test.ts}`,
+  `apps/app/ui/src/lib/gallery/{appearance.ts,appearance.test.ts}`,
+  `apps/app/ui/src/routes/gallery/+page.svelte`, `apps/app/ui/vitest.config.ts`,
+  `apps/app/ui/e2e/shell.spec.ts`, win32 page snapshots,
+  `packages/ui/src/lib/components/{SideSheet,Dialog,BottomSheet}.svelte`,
+  `docs/adr/0011-app-shell-ipc-client-and-i18n.md`, `docs/architecture.md`,
+  `CHANGELOG.md`, `TASK.md`, `.github/workflows/ci.yml`, `justfile`.
+- Verified: `just check` exit 0 (fmt/clippy/workspace tests, bindings check,
+  `hygiene: OK (269 files)`, `secrets: OK (362 files)`, cargo-deny ok,
+  cargo-audit ok, `tokens: OK`, typecheck 0 errors/0 warnings in all 3
+  workspaces, lint/format clean, `@swarm/ui` 13 files/162 tests, `@swarm/app`
+  10 files/65 tests, `production-bundle: OK (24 files checked, no mock IPC
+  markers)`). `pnpm --filter @swarm/app build:mock` contains mock markers.
+  `pnpm exec playwright test` 28/28 passed on Windows Chromium (21 gallery + 7
+  shell: adaptive nav, diagnostics mock round-trip/error dedupe/dismiss,
+  appearance persistence/reset, gallery inheritance/back link, 3 axe checks).
+- Not verified: branch not pushed and remote CI not run yet (Linux baselines
+  `*-linux.png` still to harvest from the gallery CI artifact); real Tauri
+  WebView smoke with the Rust command not launched locally (generated
+  bindings/Rust contract tests cover it); prior Phase 0/1 human-verification
+  items remain open and are listed in the phase report.
+- Sources: `TASK.md` T2.3; `AGENT.md` section 0.2/0.5/4; ADR-0007, ADR-0010;
+  `crates/swarm-ipc/src/sample.rs`; SvelteKit 3 `$app/paths` `resolve` types;
+  `@tauri-apps/api/mocks` `mockIPC`; axe duplicate-banner rules.
+- Commit: this entry committed with the T2.3 slice.
+- Next: push `phase/2-ui-shell-and-design-system`, monitor CI, harvest Linux
+  visual baselines, then Phase 2 gate report (do not start Phase 3).
+
+## 2026-12-29 00:10 - Phase 2 stop: awaiting human approval - Stopped
+- Last job done: Pushed `phase/2-ui-shell-and-design-system` through
+  `52feda5` (T2.3) and `34ee69f` (Linux gallery baselines). First push run
+  `52356364286` passed android, windows, ubuntu, and msrv; `gallery` failed
+  only because the 8 Linux visual snapshots did not exist (the other 20 tests,
+  including all axe checks, passed), and the existing `swarm-cli scenario`
+  test timed out on the macos runner (passed in earlier CI run `52312460591`).
+  Harvested the 8 actual PNGs from artifact `gallery-playwright-results`
+  (id `18075697814`) into `e2e/gallery.spec.ts-snapshots/*-chromium-linux.png`.
+  Re-push run `52360056608` on `34ee69f` is fully green: android
+  (`161949387218`), check macos (`161949387718`), check ubuntu
+  (`161949387814`), gallery (`161949387851`, "28 passed"), msrv
+  (`161949387891`), check windows (`161949388110`).
+- Files: `apps/app/ui/e2e/gallery.spec.ts-snapshots/*-chromium-linux.png`
+  (8 files), `PROGRESS.md`.
+- Verified: local `just check` exit 0 on the T2.3 tree (fmt, clippy,
+  workspace Rust tests, bindings check, hygiene 269 files, secrets 362 files,
+  cargo-deny, cargo-audit, ui-format, tokens check, ESLint, typecheck 0
+  errors/0 warnings, `@swarm/ui` 13 files/162 tests, `@swarm/app` 10 files/65
+  tests, production build with no mock IPC markers); local Windows Playwright
+  28/28 passed; remote CI run `52360056608` all 6 jobs green including Linux
+  gallery 28/28 and macOS/windows/ubuntu/msrv/android.
+- Not verified (human): live Tauri WebView smoke with the Rust
+  `ipc_sample_roundtrip` command; real screen-reader and keyboard-only manual
+  passes; T3.4 live Secret Service; interactive CLI; T1.2 manual force-recheck,
+  no-full-rehash, and second-download checks; T0.1 bad-PR and branch-protection
+  settings; T7.3 Android emulator/device smoke; T7.4 release signing; T0.6
+  physical low-end 60fps; OS-specific visual baseline differences are handled
+  by separate win32 and linux snapshots.
+- Sources: `TASK.md` Phase 2 gate; `AGENT.md` sections 0.1, 0.5, 12;
+  GitHub Actions runs `52356364286` and `52360056608`; artifacts API.
+- Commit: baseline commit `34ee69f`; this stop entry committed separately.
+- Next: Phase 2 gate review by human. Do not start Phase 3 or merge to `main`
+  before approval.
+
+## 2026-12-29 03:45 - Phase 2 independent real-desktop verification and fixes - In progress
+- Last job done: Re-verified Phase 2 in the real Tauri WebView2 app via CDP
+  and fixed every defect found. UI: Switch rebuilt with M3E density tokens
+  (52x32/48x28, 16/24/28 handles, check icon, 40px state layer, logical
+  offsets, disabled tokens); TextField label/input/trailing overlap and
+  outlined notch background fixed; wavy linear/circular progress rebuilt as
+  stroked round-capped centre lines (`linearWavePath`/`circularWavePath` plus
+  length helpers) with progress tokens, gap, stop indicator, determinate
+  flattening and static reduced-motion rendering; `color-mix()` opacities
+  now `calc(token * 100%)`; RadioGroup visible label; ButtonGroup single-row
+  scroll with inset focus ring; AMOLED filled Card outline; Snackbar inverse
+  dismiss colour; SearchBar disabled styling; SearchView wavy loading
+  progress and empty icon; RTL `unicode-bidi: plaintext` block resolution
+  with mirrored alignment and `normal` form controls; Menu anchored through
+  a mount-time attachment (fixed positioning, flip/clamp inside fixed
+  containing blocks, RTL start/end mirroring, 48px items, 4px radius,
+  synchronous focus of checked/first item, focus restore, no `visibility`
+  toggle so reduced-motion focus works). Shell: Tauri CSP adds
+  `style-src-attr 'unsafe-inline'` for Svelte `style:` attributes (scripts
+  remain `'self'`); desktop crate sets `default-run = "swarm-app"`;
+  Diagnostics shows a visible slider label; gallery overlays mount the menu
+  persistently. Engine: fixed librqbit 9.1.0 resume-during-initialization
+  race (ADR-0012) by deferring `session.unpause` until the initial check
+  settles with a per-torrent cancellation token bumped by pause/remove/
+  recheck, plus deterministic lifecycle regression test.
+- Files: `packages/ui/src/lib/{components,progress,styles,tokens}`,
+  `packages/ui/scripts/generate-tokens.mjs`,
+  `apps/app/ui/src/{lib/gallery,lib/features/diagnostics,lib/i18n,routes/gallery}`,
+  `apps/app/ui/e2e/{shell.spec.ts,gallery.spec.ts-snapshots/*-win32.png}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json}`,
+  `crates/swarm-engine/{src/engine.rs,tests/lifecycle.rs}`,
+  `docs/adr/{0010,0012}-*.md`, `docs/architecture.md`, `CHANGELOG.md`,
+  `docs/reviews/phase-2/**` (18 shell/gallery theme x size PNGs, audit/motion
+  logs, supporting crops/states, README).
+- Verified: engine regression test fails before fix
+  (`state=Paused progress=0/8388608`) and passes after; `just check` Rust
+  portion exit 0 (fmt, clippy -D warnings, workspace tests including
+  `swarm-engine` lifecycle 5/5 and persistence 3/3, bindings check, hygiene
+  OK 270 files, secrets OK 367 files, cargo-deny ok, cargo-audit 2 allowed
+  warnings); UI portion after formatting the audit JSON: `prettier --check`
+  clean, tokens OK (3 files), ESLint clean, svelte-check 0 errors/0 warnings,
+  `@swarm/ui` 13 files/167 tests, `@swarm/app` 10 files/65 tests,
+  `production-bundle: OK (24 files checked, no mock IPC markers)`; Playwright
+  28/28 on Windows Chromium (win32 baselines regenerated); real-app CDP:
+  `isTauri=true`, `hasMock=false`, `ipc_sample_roundtrip` real Rust command
+  with `real-tauri`/7 reached Current, error envelope toast + Stale +
+  recovery, 3x3 light/dark/AMOLED x compact/medium/expanded shell/gallery
+  captures reviewed with `PROBLEMS: (none)`, keyboard-only audit 124 gallery
+  stops with no focus-visible gaps and focus restore on every overlay,
+  motion/reduced-motion checks (normal animations and spring vs static
+  reduced rendering) recorded in `docs/reviews/phase-2/logs/`.
+- Not verified: macOS/Linux real desktop (CI macOS scenario covers the
+  engine race; Linux gallery baselines from CI artifact); manual
+  screen-reader pass; human visual approval; prior human-verification
+  carryovers (T0.1 bad-PR/branch protection, T0.6 physical low-end 60fps,
+  T1.2 manual recheck/no-full-rehash/second download, T3.4 live Secret
+  Service, interactive CLI, T7.3 Android device, T7.4 signing).
+- Sources: librqbit 9.1.0 `session.rs:1624`, `torrent_state/mod.rs:338`,
+  `torrent_state/initializing.rs:76`; `crates/swarm-core/src/core.rs`
+  (`handle_add`, `reconcile_queue`); M3E reference
+  `https://github.com/floor/material` (visual comparison only); M3 switch and
+  progress dimensions from the Material 3 Expressive specs embodied in that
+  reference; `AGENT.md` sections 0.3, 0.4, 6, 12; ADR-0002, ADR-0008,
+  ADR-0011.
+- Commit: this entry committed with the Phase 2 verification fixes.
+- Next: push `phase/2-ui-shell-and-design-system`, wait for the 6 CI jobs,
+  harvest Linux `*-linux.png` baselines if they differ, then produce the
+  Phase 2 gate report and merge to `main` per the user's conditional
+  approval.
+
+## 2026-12-29 03:59 — Phase 2 gate report: real-desktop review fixes verified, all six CI jobs green — Done
+
+- Last job done: Completed the independent real-desktop verification of
+  Phase 2, fixed every visual/behavior defect found against the M3 Expressive
+  reference (`https://github.com/floor/material`, visual comparison only),
+  root-caused the macOS `swarm-cli wait_completion` timeout to the librqbit
+  9.1.0 resume-during-initialization race (ADR-0012) and fixed it in the
+  engine, then drove the branch through CI: run `52396955982` (head
+  `e1c7873`) passed Android, MSRV, and the three desktop `check` jobs and
+  failed only `gallery` because the Linux Chromium visual baselines were
+  stale; refreshed the five changed `*-chromium-linux.png` baselines from the
+  run's `gallery-playwright-results` artifact (`6870d25`). Run
+  `52397634313` (head `6870d25`) is **green on all six jobs**: `gallery (axe
+  + visual)` (21 gallery + 7 shell Playwright tests, 28/28), `android
+  (x86_64 debug APK)`, `msrv (1.95.0)`, and `check (windows-latest)`,
+  `check (ubuntu-latest)`, `check (macos-latest)`.
+- Files: `docs/reviews/phase-2/**` (README, 18 shell/gallery PNG captures,
+  keyboard audit, motion/reduced-motion logs, states, crops),
+  `packages/ui/src/lib/{components,progress,styles,tokens}`,
+  `apps/app/ui/src/{lib,lib/features,lib/gallery,lib/i18n,routes}`,
+  `apps/app/ui/e2e/{shell.spec.ts,gallery.spec.ts-snapshots}`
+  (5 Linux baselines in `6870d25`, win32 baselines in `e1c7873`),
+  `crates/swarm-engine/{src/engine.rs,tests/lifecycle.rs}`,
+  `docs/adr/0012-librqbit-resume-during-initialization.md`,
+  `docs/adr/0010-*.md`, `docs/architecture.md`, `CHANGELOG.md`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json}`, `PROGRESS.md`,
+  `TASK.md`.
+- Verified:
+  - Rust (local, Windows 11, `e1c7873`): `just check` Rust portion exit 0 —
+    `cargo fmt --check`; workspace Clippy `-D warnings`; workspace tests
+    including the new `swarm-engine` lifecycle regression test (fails before
+    the fix with `state=Paused progress=0/8388608`, passes after);
+    bindings check; `hygiene: OK (270 files scanned)`; `secrets: OK (367
+    files scanned)`; `cargo deny` ok; `cargo audit` 2 allowed warnings.
+  - UI (local, `e1c7873`): Prettier clean; token check OK; ESLint 0
+    warnings; svelte-check 0 errors / 0 warnings; `@swarm/ui` 13 files /
+    167 tests; `@swarm/app` 10 files / 65 tests; `production-bundle: OK (24
+    files checked, no mock IPC markers)`; Playwright 28/28 on Windows
+    Chromium.
+  - Real Tauri desktop (Windows 11, WebView2 via CDP + Playwright, debug
+    build, real Rust core): `isTauri=true`, `hasMock=false`,
+    `ipc_sample_roundtrip` executed by the real Rust command
+    (`real-tauri`, 7 events, projection `Current`), error envelope toast +
+    `Stale` + recovery; 3x3 captures light/dark/AMOLED x
+    compact/medium/expanded of shell and gallery reviewed with
+    `PROBLEMS: (none)` recorded in `docs/reviews/phase-2/logs/`; keyboard-only
+    audit 124 gallery stops with no focus-visible gaps and focus restore on
+    every overlay; motion and reduced-motion checks recorded (normal spring
+    motion vs static reduced rendering; menu focus works under
+    `prefers-reduced-motion`).
+  - Remote CI: run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52397634313` (head
+    `6870d25`) → all six jobs success (gallery, android, msrv, check
+    windows/ubuntu/macos). Earlier run `52396955982` (head `e1c7873`) →
+    android, msrv, check windows/ubuntu/macos success, gallery failure
+    solely from the five stale Linux baseline images.
+  - This docs-only gate entry is committed after `6870d25`; the code state
+    verified locally and by CI is `6870d25`.
+- Not verified / Needs human verification:
+  - **Manual screen-reader pass** (NVDA/VoiceOver/TalkBack) and **human
+    visual approval** of the Phase 2 screens: the agent's capture review is
+    evidence, not user approval.
+  - Real desktop smoke on macOS and Linux (CI runs the full workspace checks
+    and Linux gallery baselines; Windows real-desktop CDP was run locally).
+  - **ADR-0012** (librqbit resume-during-initialization workaround) is
+    flagged for explicit human approval per `AGENT.md` §0.4 at this gate;
+    the owner's conditional approval was to fix all defects, re-verify, and
+    merge once green, which has been satisfied, so the workaround is
+    recorded as implemented and awaiting explicit sign-off.
+  - Phase 0/1 carryovers unchanged (T0.1 bad-PR/branch protection, T0.6
+    physical low-end 60 fps, T1.2 manual recheck/no-full-rehash/second
+    download, T3.4 live Linux Secret Service, interactive public-swarm CLI,
+    T7.3 Android device, T7.4 signing).
+- Sources: `docs/reviews/phase-2/README.md` and `logs/`; GitHub Actions runs
+  `52396955982` and `52397634313` (jobs and artifacts API);
+  `crates/swarm-engine/tests/lifecycle.rs`;
+  `docs/adr/0012-librqbit-resume-during-initialization.md`; `TASK.md`
+  T2.1-T2.3/§9; `AGENT.md` §0.2, §0.4, §0.5, §12; M3E reference
+  `https://github.com/floor/material`.
+- Commit: `6870d25` (last code/baseline commit; this gate entry is committed
+  separately).
+- Next: merge `phase/2-ui-shell-and-design-system` to `main` through a pull
+  request per the owner's conditional approval, then create the Phase 3
+  branch from `main` and start T3.1.

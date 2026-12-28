@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Phase 2 design system foundations in `@swarm/ui`: HCT color roles generated
+  from one seed via Material Color Utilities (light, dark, AMOLED), M3
+  Expressive type scale with self-hosted Roboto Flex, shape scale and T0.6
+  morph library, elevation/state-layer tokens, spring-based spatial/effects
+  motion tokens sampled to CSS `linear()`, self-hosted Material Symbols Rounded
+  subset, and a `tokens:check` staleness gate.
+- M3 Expressive component library in `@swarm/ui` (37 Svelte components):
+  buttons, button groups, split buttons, FAB/FAB menu, icon buttons, chips,
+  switch, checkbox, radio group, slider, text fields, search bar/view, menus,
+  dialogs, bottom and side sheets, snackbar, tooltip, tabs/TabPanel, adaptive
+  navigation bar/rail/drawer, toolbars, app bars, lists, cards, a virtualized
+  ARIA data table, flat/wavy linear and circular progress, morphing loading
+  indicator (plain/contained, 30 fps fallback) and a carousel. Shared
+  focus-trap/roving-focus attachments, SVG progress geometry, reduced-motion
+  behavior and 85 component tests.
+- Complete gallery sections (actions, inputs, overlays, layout, data) with
+  legal sample data, i18n catalog entries, axe checks across four
+  theme/density/direction combinations, eight committed visual baselines and
+  Playwright artefact upload in the gallery CI job.
+- Lint enforcement for token-only colors/radii
+  (`swarm/no-hardcoded-design-values`) and the `@tauri-apps/*` import boundary.
+- App shell and IPC client (T2.3): SvelteKit routing with an adaptive
+  `(app)` layout (navigation bar/rail/drawer from window size classes),
+  persisted light/dark/AMOLED, density, and direction preferences, Home and
+  Diagnostics screens, and a gallery back link that inherits the shell
+  appearance. `initIpc()` uses the real Tauri transport inside Tauri, a
+  dev/`--mode mock` dynamic mock that mirrors the Rust sample command in a
+  plain browser, and an `unavailable` state in production; the production
+  build fails if mock markers leak. The event projection store, error toasts
+  keyed by error code, and the i18n error/shell catalog complete the client.
+  Overlay header wrappers no longer add duplicate banner landmarks, verified
+  by axe on the shell, error toast, and appearance sheet.
+- Component gallery route (`/gallery`) with Playwright + axe accessibility and
+  visual-regression suites and committed baselines.
+
 - Repository foundations: Cargo and pnpm workspaces, pinned Rust toolchain,
   `just` workflows, lint configuration, dependency policy (`cargo-deny`), CI
   matrix, and contributor/security documentation.
@@ -65,6 +100,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   platform plugin, the sample IPC command, and the IPC contract self-test
   card; generated bindings were regenerated and the shell's runtime
   dependencies narrowed accordingly.
+
+### Fixed
+
+- M3E component defects found during real-desktop Phase 2 verification: M3E
+  `Switch` geometry, state layer and disabled states; `TextField` label/input
+  and trailing-control overlap (including the outlined notch background);
+  wavy linear and circular progress rebuilt as stroked, round-capped centre
+  lines with progress tokens, gap, stop indicator and real reduced-motion
+  static rendering; `color-mix()` state layers now use percentage opacities
+  (chips, snackbar action, search rows, gallery back link); `RadioGroup`
+  visible label; `ButtonGroup` single-row horizontal scrolling; AMOLED filled
+  card outline; `Snackbar` inverse dismiss contrast; `SearchBar` disabled
+  styling; `SearchView` loading indicator and empty state; RTL block text
+  resolution and form-control direction.
+- `Menu` is anchored through a mount-time attachment (no `visibility`
+  toggling), flips/clamps inside its containing block, mirrors RTL alignment,
+  and restores focus to the trigger reliably under reduced motion.
+- Queue-started torrents no longer stall in `Paused`/`Checking` when
+  `resume` races librqbit 9.1.0's initial check; `LibrqbitEngine::resume`
+  defers the unpause until initialization settles, cancellable by later
+  pause/remove/recheck actions (ADR-0012, deterministic lifecycle regression
+  test).
+- Desktop debug builds no longer pick the wrong binary (`default-run =
+"swarm-app"`), and the Tauri CSP permits inline style attributes
+  (`style-src-attr 'unsafe-inline'`) so Svelte `style:` directives render
+  geometry in the real WebView while scripts remain restricted to `'self'`.
 
 ### Security
 

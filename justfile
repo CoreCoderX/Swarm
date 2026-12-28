@@ -60,9 +60,17 @@ ui-format-check:
 ui-format:
     pnpm format
 
+# Fail when generated design tokens/motion curves are stale.
+ui-tokens-check:
+    pnpm --filter @swarm/ui tokens:check
+
 # Run ESLint with zero warnings allowed.
 ui-lint:
     pnpm lint
+
+# Run the Playwright UI axe + visual-regression suite (gallery + shell; needs Chromium).
+ui-e2e:
+    pnpm --dir apps/app/ui test:e2e
 
 # Type-check the TypeScript and Svelte workspaces.
 ui-typecheck:
@@ -100,4 +108,4 @@ test pkg="": (test-rust pkg) ui-test
 # Run every quality gate. Pass a package name locally (`just check xtask`) to
 # keep Cargo builds narrow; with no argument the whole workspace is checked, as
 # CI does on each OS.
-check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets deny audit ui-format-check ui-lint ui-typecheck ui-test ui-build
+check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets deny audit ui-format-check ui-tokens-check ui-lint ui-typecheck ui-test ui-build

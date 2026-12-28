@@ -1,10 +1,11 @@
 # Swarm architecture
 
-> Status: Phase 1 (headless core) implementation complete; T1.1 domain model,
-> T1.2 engine adapter, T1.3 store, T1.4 core services, and T1.5 CLI harness
-> are implemented. Sections marked _(planned)_ describe the target agreed in
-> `TASK.md` §3 and are implemented in later phases. Anything not marked
-> planned exists in the repository today.
+> Status: Phase 2 (UI shell and design system) in progress; Phase 1 (headless
+> core) is complete (T1.1 domain model, T1.2 engine adapter, T1.3 store, T1.4
+> core services, T1.5 CLI harness), and T2.1 design-system foundations and T2.2
+> core components are implemented. Sections marked _(planned)_ describe the
+> target agreed in `TASK.md` §3 and are implemented in later phases. Anything
+> not marked planned exists in the repository today.
 
 ## 1. Principles
 
@@ -22,22 +23,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                              | Phase 0 state                                                                   |
-| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio        | present: T1.1                                                                   |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                             | present: T1.2                                                                   |
-| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                                    | contract in ADR-0005                                                            |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                                   | evaluated in ADR-0004                                                           |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter           | present: T1.3                                                                   |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, startup/shutdown orchestration            | present: T1.4                                                                   |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                      | present: `AppError`, `EventEnvelope`, sample contract                           |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario` | present: T1.5                                                                   |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                               | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2 |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                       | present: typed IPC module, generated bindings, sample self-test card, Vitest    |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                                                           | tooling + `truncateText`; shapes from T0.6                                      |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                     | present                                                                         |
-| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                          | absent                                                                          |
-| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                  | present: `platform-android` (T0.3); player plugins later                        |
+| Path                  | Kind | Responsibility                                                                                                              | Phase 0 state                                                                                   |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio        | present: T1.1                                                                                   |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                             | present: T1.2                                                                                   |
+| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                                    | contract in ADR-0005                                                                            |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                                   | evaluated in ADR-0004                                                                           |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter           | present: T1.3                                                                                   |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, startup/shutdown orchestration            | present: T1.4                                                                                   |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                      | present: `AppError`, `EventEnvelope`, sample contract                                           |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario` | present: T1.5                                                                                   |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                               | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2                 |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                       | present: typed IPC module, mock IPC (dev/mock only), adaptive shell, gallery, Vitest/Playwright |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                    | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2)          |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                     | present                                                                                         |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                          | absent                                                                                          |
+| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                  | present: `platform-android` (T0.3); player plugins later                                        |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -136,7 +137,11 @@ metadata is read from
 session configuration, add from `.torrent`/magnet/URL, metadata-resolved events,
 file selection, pause/resume/remove, the force-recheck forget-and-re-add
 workaround, stats, peers, trackers, global rate limits, on-demand streams, and
-graceful shutdown with fastresume persistence. Added torrents are keyed by
+graceful shutdown with fastresume persistence. `resume` defers the backend
+unpause when the torrent is still running librqbit's initial check (a
+per-torrent token cancels the deferral on a later pause, remove, or recheck),
+avoiding the librqbit 9.1.0 lost-peer-stream race (ADR-0012). Added torrents
+are keyed by
 domain `InfoHash`; librqbit failures are mapped to typed `EngineError` values
 and its types never appear in public signatures. Queueing, seeding goals,
 scheduling, labels and path rules, completion actions, and orchestration belong
@@ -250,3 +255,95 @@ recorded in ADR-0002 and ADR-0004.
   loopback scenario, `--help`/usage exit codes, and persistence of `limits`
   across separate invocations, with unit tests in `src/main.rs` covering
   argument parsing, path validation, and display sanitization.
+
+## 10. UI design system and component gallery (T2.1/T2.2, ADR-0008, ADR-0010)
+
+- `packages/ui` (`@swarm/ui`) owns the M3 Expressive design system. Tokens are
+  regenerated from one seed by `packages/ui/scripts/generate-tokens.mjs` and
+  committed (`tokens.css`, `roles.generated.ts`, `motion.generated.ts`);
+  `tokens:check` fails on drift. Colors, shapes, type scale, elevation, state
+  layers, spring motion (`linear()` easing + settle durations) and the
+  self-hosted Roboto Flex variable font are consumed only through custom
+  properties; ESLint `swarm/no-hardcoded-design-values` rejects literal colors
+  and radii outside generated token files and tests.
+- 37 Svelte 5 rune components cover buttons, button groups, split buttons,
+  FAB/FAB menu, icon buttons, chips, switch, checkbox, radio group, slider,
+  text fields, search bar/view, menus, dialogs, bottom/side sheets, snackbar,
+  tooltip, tabs/TabPanel, adaptive navigation bar/rail/drawer, toolbars, app
+  bars, lists, cards, virtualized data table, flat/wavy linear and circular
+  progress, morphing loading indicator (plain/contained, 30 fps fallback) and
+  carousel. Shared attachments in `packages/ui/src/lib/internal/attachments.ts`
+  implement modal focus trapping/restoration and roving toolbar focus; overlay
+  and input components accept all user-facing strings as props.
+- Progress and loading indicators are SVG-only: `progress/geometry.ts` builds
+  stroked, round-capped sine centre lines for wavy linear and circular
+  indicators (flat indicators are straight strokes), `progress/schedule.ts`
+  schedules phases, and `MorphingLoader` morphs M3E shapes with a `FramePacer`
+  that drops from 60 to 30 fps under sustained slow frames. Reduced motion
+  renders static shapes/captions and static centre lines instead of animation.
+  Progress and switch geometry come from component tokens (`--md-comp-progress-*`,
+  `--md-comp-switch-*`).
+- `Menu` is `position: fixed` and anchored by a mount-time attachment that
+  positions and focuses synchronously (checked item, first enabled item, or the
+  menu), clamps/flips inside its containing block, mirrors RTL start/end, and
+  restores focus to the trigger on close; no `visibility` toggling is involved,
+  which keeps keyboard focus reliable under reduced motion. The Tauri CSP adds
+  `style-src-attr 'unsafe-inline'` for Svelte `style:` directives while
+  keeping `script-src 'self'` and `style-src 'self'`.
+- `DataTable<Row>` renders a windowed set of fixed-height rows inside a
+  scrollable viewport with `role="grid"`, `aria-rowcount`/`aria-rowindex`,
+  roving `tabindex`, RTL-aware grid keyboard navigation, header sorting and
+  row activation.
+- The `/gallery` route composes sections in `apps/app/ui/src/lib/gallery/`
+  (foundations, actions, inputs, overlays, layout, data) with shared token-only
+  styles and legal sample data (1,000 Linux ISO entries, Blender open movies).
+  Playwright verifies the gallery with axe in light/dark/AMOLED and
+  comfortable/compact and LTR/RTL combinations, eight visual baselines, and
+  interaction flows for selection, controls, tabs, dialogs/sheets/menus,
+  search, snackbars/tooltips, carousel/navigation/list and the data table.
+  `scripts/check-production-bundle.mjs` fails the production build if dev-only
+  mock IPC markers leak into `build/`.
+
+## 11. App shell, IPC runtime, and i18n (T2.3, ADR-0011)
+
+- Routing is a client-rendered SvelteKit SPA (`ssr = false` in
+  `src/routes/+layout.ts`). The root layout imports `@swarm/ui/styles.css` and
+  awaits `initIpc()` before rendering. The `(app)` route group wraps Home
+  (`/`) and Diagnostics (`/diagnostics`) in the adaptive shell
+  (`(app)/+layout.svelte`): `Navigation`, `AppBar`, main content, the
+  appearance `SideSheet`, and `ErrorToastHost`. The `/gallery` showcase stays
+  outside the shell for full-bleed visual baselines and links back to the app.
+- The shell chooses navigation bar, rail, or drawer from Material 3 window
+  size classes computed from `window.innerWidth` (`compact` ≤ 599 px, `medium`
+  600–839 px, `expanded` ≥ 840 px; `lib/layout/windowSize.ts`) and updates on
+  resize. Navigation targets use SvelteKit's typed `resolve()` route IDs.
+- Appearance preferences (theme, density, direction) persist in
+  `localStorage` under `swarm.appearance` (`lib/state/appearance.svelte.ts`),
+  tolerate malformed or blocked storage, apply through
+  `applyDesignAttributes` on `<html>`, and are inherited by the gallery as its
+  fallback appearance before query parameters.
+- `lib/ipc/index.ts` is the only UI module that calls Tauri commands.
+  `initIpc()` selects the real Tauri transport when `isTauri()` is true; in a
+  plain browser it dynamically imports `mock.ts` only when
+  `import.meta.env.DEV || import.meta.env.MODE === "mock"`, and otherwise
+  reports `unavailable`. Because the condition is compile-time constant in
+  production, the mock chunk is not emitted; `scripts/check-production-bundle.mjs`
+  enforces this (`swarm-mock-ipc`, `installMockIpc`, `mockIPC` markers).
+  `pnpm build:mock` intentionally includes the mock. `mock.ts` reproduces the
+  Rust sample command validation, error envelope, snapshot/delta channel
+  delivery, and response through `@tauri-apps/api/mocks`.
+- `lib/state/sample.svelte.ts` projects command runs into a `SampleStore`
+  (projection, last run, running flag, typed error), ignores concurrent runs,
+  marks the projection `stale` on failure, and reports errors. `ErrorToastStore`
+  keys alerts by error `code`, merging repeats by incrementing a count and
+  moving the entry to the end of the queue so it stays the latest visible
+  toast; `ErrorToastHost` renders the latest entry in a `role="alert"`
+  `Snackbar`.
+  Error `message_key` values resolve through the i18n catalog
+  (`lib/i18n/messages.ts`) with an `error.ipc.internal` fallback.
+- `lib/i18n/index.svelte.ts` provides ICU `t()`/`formatNumber()` over typed
+  English message keys; all shell, home, diagnostics, and gallery strings live
+  in the catalog rather than in components or Rust.
+- Overlay components (`SideSheet`, `Dialog`, `BottomSheet`) use `<div>`
+  wrappers for their internal headers so dialogs do not introduce duplicate
+  banner landmarks.
