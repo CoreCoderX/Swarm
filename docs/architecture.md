@@ -1,9 +1,9 @@
 # Swarm architecture
 
-> Status: Phase 1 (headless core) in progress; T1.1 domain model and T1.2 engine
-> adapter are implemented. Sections marked _(planned)_ describe the target agreed
-> in `TASK.md` §3 and are implemented in later phases. Anything not marked planned
-> exists in the repository today.
+> Status: Phase 1 (headless core) in progress; T1.1 domain model, T1.2 engine
+> adapter, and T1.3 store are implemented. Sections marked _(planned)_ describe
+> the target agreed in `TASK.md` §3 and are implemented in later phases.
+> Anything not marked planned exists in the repository today.
 
 ## 1. Principles
 
@@ -27,7 +27,7 @@
 | `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                      | present: T1.2                                                                   |
 | `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                             | contract in ADR-0005                                                            |
 | `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                            | evaluated in ADR-0004                                                           |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, settings, secret abstraction _(planned, T1.3)_                                       | absent                                                                          |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter    | present: T1.3                                                                   |
 | `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                                                 | absent                                                                          |
 | `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                               | present: `AppError`, `EventEnvelope`, sample contract                           |
 | `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                                             | absent                                                                          |
@@ -142,3 +142,33 @@ recorded in ADR-0002 and ADR-0004.
 - Desktop: Windows, macOS, Linux (Tauri 2).
 - Mobile: Android first; iOS is not in v1 (H3, 2026-12-27).
 - Prowlarr is user-run; no managed sidecar in v1 (H4, 2026-12-27).
+
+## 7. Persistence and secrets (T1.3, ADR-0008)
+
+- `crates/swarm-store` owns the `Store` and `SecretStore` seams. `Store` is an
+  async, object-safe repository trait (`Arc<dyn Store>` in `swarm-core`)
+  covering torrent metadata, queue order, labels, JSON settings, search
+  history, and playback positions; callers supply all `*_ms` timestamps so the
+  store never reads the system clock.
+- `SqliteStore` runs bundled SQLite (`rusqlite` 0.44) on Tokio's blocking
+  pool over one mutex-guarded connection. File databases use WAL,
+  `synchronous = FULL`, foreign keys, `secure_delete`, and a 5 s busy timeout;
+  multi-row changes such as queue reordering and label replacement are single
+  transactions.
+- Schema migrations are forward-only and versioned through
+  `PRAGMA user_version` (currently 2: torrents with queue position, settings,
+  search history, playback positions, labels and torrent-label links, all
+  `STRICT`). Each migration runs atomically with its version bump; databases
+  from a newer build fail with `SchemaTooNew` and are not modified.
+- Opening checks the SQLite header and `PRAGMA integrity_check` before
+  migrating. Unusable databases and orphaned WAL/SHM/journal sidecars are
+  renamed to a free `<name>.corrupt[.N]` sibling (never overwritten) and a
+  fresh database is created; `OpenReport` reports the outcome and the log
+  entry carries only the reason token.
+- Secrets never live in SQLite. `SecretStore` stores API keys in the desktop OS
+  keychain through `keyring-core` plus `windows-native-keyring-store`,
+  `apple-native-keyring-store`, and `zbus-secret-service-keyring-store` 2
+  (zbus 6.9 on Linux); all calls run on the blocking pool, errors are redacted
+  tokens, and setting keys that name secret material are rejected. There is no
+  Android implementation or plaintext fallback here; T7.1 adds Android
+  Keystore behind the same trait.

@@ -694,3 +694,106 @@ delete older entries. Format follows `AGENT.md` §0.5.
   torrent_metainfo.rs`; `crates/swarm-engine/tests/*`.
 - Commit: 6b60fff (this docs update is committed separately).
 - Next: T1.3 Store (`swarm-store`).
+
+## 2026-12-28 15:01 - T1.3 Store - Done
+- Last job done: added `crates/swarm-store` with the async, object-safe
+  `Store` repository trait and `SqliteStore` over bundled SQLite (`rusqlite`
+  0.44.0, `fallible_uint`): every query runs in
+  `tokio::task::spawn_blocking` over a mutex-guarded connection locked only
+  inside the blocking closure, file databases use WAL, `synchronous = FULL`,
+  `foreign_keys = ON`, `secure_delete = ON`, and a 5 s busy timeout, and all
+  `*_ms` timestamps are caller-supplied (never the system clock). Forward-only
+  migrations through `PRAGMA user_version` (schema v1: `torrents`, `settings`,
+  `search_history`, `playback_positions`; v2 adds `queue_position` backfilled
+  by `(added_at_ms, info_hash)`, queue index, `labels` with NOCASE unique
+  names, and `torrent_labels`), each migration plus version bump in one
+  transaction. Opening validates the SQLite header and `PRAGMA
+  integrity_check` before migrating; corrupt databases and orphaned
+  sidecars are renamed to a free `<name>.corrupt[.N]` sibling (sidecars moved
+  first with rollback on failure, originals never deleted) before creating a
+  fresh database, reported via `OpenReport { recovery: Option<Recovery> }` and
+  logged with only a reason token; newer schemas fail with `SchemaTooNew`
+  untouched. Repository semantics: torrents validated (name, absolute UTF-8
+  output folder, timestamps fit i64) and appended at `MAX(queue_position)+1`;
+  `set_queue_order` requires the exact stored set once (atomic otherwise,
+  rule `mismatch`); labels trimmed/bounded/case-insensitive-deduped with
+  canonical reuse, orphan pruning, canonical sorted return, case-insensitive
+  delete, `LabelSummary` counts; settings keys lower-case dotted segments with
+  alphanumeric edges and secret-like names (`secret(s)`, `password(s)`,
+  `passwd`, `apikey`, `credential(s)`, `token(s)`, `api.key`, `private.key`)
+  rejected as `secret_material`, values must be valid JSON <= 64 KiB; search
+  history trimmed, control-free, <= 512 chars, deduped by query, capped at
+  100 entries (new query always kept), deletable and clearable; playback
+  positions require an existing torrent, reject `position_ms > duration_ms`
+  when duration is known, cascade on torrent removal, and support per-file
+  list/remove. Added `SecretStore` (store/load/delete; missing load is
+  `Ok(None)`, delete is idempotent), validated `SecretKey` (`[a-z0-9._-]`,
+  alphanumeric segment edges, 1..=128 chars), `validate_secret_value`
+  (non-empty, <= 2,048 UTF-8 bytes, no NUL), and `DesktopSecretStore` on
+  Windows/macOS/Linux wired directly to `keyring-core` plus
+  `windows-native-keyring-store` (Credential Manager),
+  `apple-native-keyring-store` (`keychain`), and
+  `zbus-secret-service-keyring-store` 2.0.0 (Secret Service over
+  `secret-service` 6.0.0 / `zbus` 6.9.0). Keychain calls run on the blocking
+  pool; keyring errors map to redacted `SecretError` tokens without backend
+  text. No Android implementation, stub, or plaintext fallback exists (T7.1).
+  `StoreError`/`SecretError`/`SecretKeyError` carry only stable tokens, never
+  raw SQLite/OS/keychain text, paths, rows, or secret values. Fixed a
+  pre-existing `cargo-deny` wildcard finding by pinning `swarm-domain`'s
+  version in `crates/swarm-ipc/Cargo.toml`. Recorded the schema, recovery,
+  and keychain choices (including the RUSTSEC-2026-0724-driven move from the
+  `keyring` 4.2 `v1` facade to `keyring-core` + zbus 6 stores) in ADR-0008.
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-ipc/Cargo.toml`,
+  `crates/swarm-store/` (`Cargo.toml`, `src/{lib,error,model,store,migrations,
+  sqlite,secret,desktop}.rs`, `tests/{store,secrets}.rs`),
+  `docs/architecture.md`, `docs/adr/0008-store-schema-and-desktop-secrets.md`,
+  `CHANGELOG.md`, `TASK.md`, `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0):
+  - `cargo clippy -p swarm-store --all-targets --all-features -j 2 --
+    -D warnings` -> exit 0.
+  - `cargo test -p swarm-store --all-features -j 2` -> 18 unit tests
+    (migration contiguity, fresh migrate, forward migration from v0 and v1
+    with seeded v1 rows preserved and deterministic queue backfill, newer
+    schema rejected untouched, failed migration rollback, model validation,
+    key validation, secret-value redaction, desktop service validation,
+    keyring error redaction, invalid secret rejected before keychain access,
+    Windows live keychain round-trip), 12 `store` integration tests (torrent
+    CRUD and atomic queue reorder, input validation, label canonicalization
+    and pruning, settings JSON/secret-key rejection, search history
+    dedupe/prune/clear, playback validation and cascade, reopen persistence
+    and 16 concurrent writers through `Arc<dyn Store>`, garbage-database
+    recovery with sidecar quarantine and original-byte preservation, corrupt
+    pages behind a valid header recovered as `IntegrityFailure`, orphaned WAL
+    quarantined, newer schema byte-for-byte untouched, invalid paths), and 1
+    `secrets` integration test (global tracing capture plus canary scan of
+    every file in the data directory, logs, and errors; confirms secret-like
+    setting keys rejected and secrets redacted) -> 31 passed, 0 failed.
+  - `cargo deny check` -> exit 0 (advisories, bans, licenses, sources; only
+    pre-existing duplicate/unmatched-license warnings). `cargo audit` -> exit
+    0 (only the pre-existing `chrono` unmaintained and `field-offset` yanked
+    warnings). The initial run flagged RUSTSEC-2026-0724 on `zbus` 5.19.1 from
+    `keyring` 4.2's `v1` facade; switching to `keyring-core` + platform
+    stores resolved to `zbus` 6.9.0 and `secret-service` 6.0.0 with no
+    advisory ignore.
+  - `cargo run -p xtask -j 2 -- hygiene` -> OK (154 files); `secrets` -> OK
+    (239 files); pre-commit hook passed on 149072b (fmt check, scans, clippy
+    swarm-store, Prettier).
+- Not verified / Needs human verification:
+  - **Due Phase 3 (T3.4):** live desktop keychain round-trip on Linux
+    (requires a desktop Secret Service session; headless CI runners have
+    none) and on macOS Keychain (local tests ran on Windows only, where the
+    live round-trip test passed); real Prowlarr API key save/load through the
+    settings UI. Linux/macOS compilation and execution of `swarm-store`
+    (including the zbus 6 store wiring) is covered by the CI matrix, not by
+    this local Windows run.
+  - Android Keystore `SecretStore` is intentionally absent (T7.1 scope) and
+    no plaintext fallback exists.
+- Sources: `TASK.md` T1.3; `AGENT.md` §0.5/§3.2/§4/§5.2/§12; ADR-0008;
+  `rusqlite-0.44.0/src/types/{from_sql,to_sql}.rs`; registry sources
+  `keyring-4.2.0/src/v1.rs`, `keyring-core-1.1.1/src/{lib,api,error}.rs`,
+  `zbus-secret-service-keyring-store-2.0.0/src/store.rs`;
+  https://rustsec.org/advisories/RUSTSEC-2026-0724; crates.io API metadata for
+  `keyring`, `keyring-core`, `zbus`, and `zbus-secret-service-keyring-store`;
+  `crates/swarm-store/src/migrations.rs` tests; `crates/swarm-store/tests/*`.
+- Commit: 149072b (this docs update is committed separately).
+- Next: T1.4 Core services (`swarm-core`).

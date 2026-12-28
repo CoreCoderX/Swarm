@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   limits, on-demand streams, fastresume persistence, and graceful shutdown,
   with typed errors and a loopback `testing` harness. Only this crate imports
   librqbit.
+- Persistence and secret-storage crate `crates/swarm-store`: a typed `Store`
+  repository over bundled SQLite with WAL, forward-only migrations (schema v2
+  adds queue order and labels), crash-safe multi-row transactions, quarantine
+  recovery for corrupt databases and orphaned WAL sidecars (original files are
+  renamed to `.corrupt[.N]`, never deleted), and a `SecretStore` trait backed
+  on desktop by the operating-system keychain (Credential Manager, Keychain,
+  Secret Service); secrets are rejected from settings keys and never written
+  to SQLite, logs, or error values. Android Keystore support is deferred to
+  T7.1 with no stub or plaintext fallback.
 
 ### Changed
 
