@@ -4,6 +4,7 @@ members = [
     "crates/swarm-domain",
     "crates/swarm-engine",
     "crates/swarm-ipc",
+    "crates/swarm-store",
     "xtask",
     "apps/app/src-tauri",
     "plugins/platform-android",

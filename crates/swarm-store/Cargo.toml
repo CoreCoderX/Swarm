@@ -1,0 +1,41 @@
+[package]
+name = "swarm-store"
+description = "SQLite persistence, schema migrations, and OS-keychain secret storage for Swarm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+async-trait = "0.1"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "fallible_uint"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+swarm-domain = { path = "../swarm-domain", version = "0.1.0" }
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["rt"] }
+tracing = "0.1"
+
+# Desktop OS keychain stores. `keyring-core` plus the per-platform store crates
+# are used directly (instead of the `keyring` v1 facade) so each platform gets
+# its maintained native backend and no other store is linked. The Linux
+# backend uses zbus 6 (RUSTSEC-2026-0724 is fixed in zbus >= 6.9.0).
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring-core = "1"
+windows-native-keyring-store = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+keyring-core = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring-core = "1"
+zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true
