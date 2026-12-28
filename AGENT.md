@@ -55,6 +55,12 @@ Keep `PROGRESS.md` at the repo root. Create it if missing. Read it at the start 
 ### 0.6 Autonomy
 Work through the whole approved phase without asking between tasks (`TASK.md` §0.1). Make reversible technical choices yourself using the recommended option, and record them. Stop at the phase gate.
 
+### 0.7 Subagents
+- You remain the lead and do most of the work. All complex, large, architectural, security-sensitive, and root-cause work stays with you.
+- Use subagents only for small, well-defined, independent side tasks: code and docs searches, API lookups, checking screenshots or logs, independent review, and small isolated tests.
+- Give each subagent a clear scope, expected output, and the relevant `AGENT.md` rules. Never let two agents edit the same files.
+- Subagents do not commit, merge, push, or approve. Verify their results yourself before relying on or reporting them.
+
 ---
 
 ## 1. Prime directives (in priority order)
