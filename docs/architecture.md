@@ -67,6 +67,11 @@ metadata is read from
   `just check`, which CI runs on Linux, macOS and Windows. The generated file
   is committed, excluded from Prettier/ESLint (raw generator output), checked
   by `svelte-check`, exercised by Vitest, and scanned by `xtask hygiene`.
+- Android: the CI `android` job on `ubuntu-latest` runs `just android-init` and
+  `just android x86_64` from a clean checkout (JDK 21, Android SDK platform
+  37.0, build-tools 36.1.0, NDK 28.2.13676358, Rust target
+  `x86_64-linux-android`) and checks that the x86_64 debug APK was produced.
+  Emulator smoke tests remain T7.3.
 
 ## 4. Data flow and IPC contract (ADR-0007)
 

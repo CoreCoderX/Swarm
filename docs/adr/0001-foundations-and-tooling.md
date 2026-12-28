@@ -163,3 +163,16 @@ Cargo's default job count.
   `rust-version` above 1.95 (highest: `tauri`, `tao`, `libappindicator-sys` at
   1.92); `RUSTUP_TOOLCHAIN=1.95.0 cargo check -p xtask --all-targets
 --all-features -j 2` passed on Windows.
+
+## Gate follow-up: Android CI build
+
+- During Phase 1 gate review on 2026-12-28 the owner found that the deferred
+  Android build job had never been added: `.github/workflows/ci.yml` was the
+  only workflow, had no path filters, and defined only the desktop `check`
+  matrix and `msrv` job. The `android` job now runs on `ubuntu-latest` with
+  `actions/setup-java` v6.3.0 (Temurin 21),
+  `android-actions/setup-android` v4.0.4 installing platform 37.0, build-tools
+  36.1.0, and NDK 28.2.13676358, `dtolnay/rust-toolchain` with
+  `x86_64-linux-android`, and runs `just android-init` plus
+  `just android x86_64`; it asserts the debug APK exists and is non-empty.
+  Emulator smoke tests and release signing stay in T7.3/T7.4.
