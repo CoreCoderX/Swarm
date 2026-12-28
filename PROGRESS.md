@@ -940,3 +940,74 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: 4dc0f5c (this docs update is committed separately).
 - Next: Full `just check` on the workspace, push `phase/1-headless-core`, and
   monitor the remote CI matrix.
+
+## 2026-12-28 17:57 — Phase 1 gate report: full local `just check`, CI fixes, remote matrix green — Done
+
+- Last job done: Ran the full workspace `just check` on Windows at `f2ce684`
+  (Phase 1 through T1.5) -> exit 0. Pushed `phase/1-headless-core`; GitHub
+  Actions run `52275649301` (head `f2ce684`) passed macOS and MSRV 1.95.0 but
+  failed Ubuntu Clippy (unused keychain-test imports) and Windows
+  `graceful_shutdown_resumes_download_from_fastresume` (the midpoint helper
+  sampled initial verification progress). Fixed both in `3d26a5b`:
+  `crates/swarm-store/src/desktop.rs` gates `AtomicU64`, `Ordering`,
+  `SystemTime`, and `UNIX_EPOCH` test imports to Windows/macOS;
+  `crates/swarm-engine/src/testing.rs` makes `wait_for_progress` ignore
+  `TorrentState::Checking` snapshots (except `Failed`) so first-check bytes are
+  not treated as download progress. Pushed `3d26a5b`; run `52278090462`
+  (head `3d26a5b`) is green on all four jobs.
+- Files: `PROGRESS.md`, `crates/swarm-store/src/desktop.rs`,
+  `crates/swarm-engine/src/testing.rs`.
+- Verified:
+  - Local full gate (`just check`, Windows 11, Rust 1.99.0, `f2ce684`) ->
+    exit 0: fmt; workspace Clippy `-D warnings`; 187 Rust tests passed, 0
+    failed/ignored (swarm-app 2, swarm-cli 8, swarm-core 45, swarm-domain 37,
+    swarm-engine 36, swarm-ipc 6, swarm-store 31, platform-android 6, xtask 16);
+    `bindings-check`; `hygiene: OK (169 files scanned)`; `secrets: OK (256
+    files scanned)`; `cargo deny check` advisories/bans/licenses/sources ok
+    with the pre-existing duplicate/unmatched-license and yanked warnings;
+    `cargo audit` scanned 609 dependencies with 2 allowed warnings
+    (`chrono` RUSTSEC-2026-0543 unmaintained, `field-offset` yanked); Prettier;
+    ESLint 0 warnings; svelte-check 0 errors/0 warnings; Vitest 16 (app) + 36
+    (ui) passed; Vite static SPA build succeeded.
+  - Narrow re-verification after the CI fixes (`3d26a5b`):
+    `cargo clippy -p swarm-store -p swarm-engine --all-targets --all-features
+    -j 2 -- -D warnings` -> exit 0; `cargo test -p swarm-store -p swarm-engine
+    --all-features -j 2` -> 67 passed, 0 failed (store 31, engine 36);
+    focused `persistence` target -> 3 passed; pre-commit hook passed on
+    `3d26a5b` (fmt, hygiene 169, secrets 256, Clippy both crates, Prettier).
+  - Remote CI: run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52275649301` (head
+    `f2ce684`) -> `check (macos-latest)` and `msrv (1.95.0)` success,
+    `check (ubuntu-latest)` and `check (windows-latest)` failure (fixed by
+    `3d26a5b`). Final run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52278090462` (head
+    `3d26a5b`) -> **all four jobs success**: `check (ubuntu-latest)`,
+    `check (macos-latest)`, `check (windows-latest)` (all ran the full
+    `just check`), and `msrv (1.95.0)`.
+  - Note: the local full `just check` was run at `f2ce684`; `3d26a5b` changed
+    only the two CI-failing test/helper sites and was re-verified narrowly
+    locally plus by the full remote matrix on all four jobs. This docs-only
+    gate entry is committed after `3d26a5b`.
+- Not verified / Needs human verification:
+  - **Due Phase 1 gate (human):** review and approve Phase 1; branch
+    `phase/1-headless-core` is not merged into `main`.
+  - **Due Phase 3 (T3.4):** live Linux Secret Service round-trip needs a
+    desktop Secret Service session; Windows and macOS live keychain tests
+    passed (macOS in the CI matrix). Android Keystore is T7.1.
+  - **Due Phase 3 (T3.4/T3.6):** interactive CLI use against public
+    swarms/magnets/URLs and manual terminal exploration of
+    `add`/`pause`/`resume`/`force-start`/`stats`; the loopback `scenario`
+    covers full completion and verification automatically.
+  - **Manual engine follow-ups (non-blocking for T1.2 loopback acceptance):**
+    force-recheck workaround end-to-end, direct kernel read-counter proof that
+    a graceful restart avoids a full re-hash (test verifies `.bitv` persistence
+    and restored progress), and re-checking the T0.3 second-download stall with
+    the in-process seeder.
+- Sources: `TASK.md` T1.1-T1.5/§9; `AGENT.md` §0.3/§0.5/§12; GitHub Actions
+  API runs `52275649301` and `52278090462` and job logs; local
+  `%TEMP%\swarm-full-check.log`; `justfile`; `.github/workflows/ci.yml`;
+  `crates/swarm-store/src/desktop.rs`; `crates/swarm-engine/src/testing.rs`.
+- Commit: `3d26a5b` (final code/CI-fix commit; local full gate at `f2ce684`;
+  this entry is committed separately).
+- Next: Human approval of the Phase 1 gate; do not merge into `main` before
+  approval. After approval, start Phase 2 at T2.1.
