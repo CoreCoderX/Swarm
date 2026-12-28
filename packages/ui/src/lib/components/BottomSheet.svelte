@@ -54,12 +54,12 @@
       {@attach modalAttachment}
     >
       <div class="sheet__handle" aria-hidden="true"></div>
-      <header class="sheet__header">
+      <div class="sheet__header">
         <h2 id={titleId} class="md-typescale-title-large sheet__title">{title}</h2>
         {#if dismissible}
           <IconButton icon="close" label={closeLabel} onclick={onclose} />
         {/if}
-      </header>
+      </div>
       <div class="sheet__body md-typescale-body-medium">{@render children()}</div>
     </div>
   </div>

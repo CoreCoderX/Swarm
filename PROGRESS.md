@@ -1172,3 +1172,48 @@ delete older entries. Format follows `AGENT.md` §0.5.
   axe-core color-contrast rule source; Svelte 5 runes/attachments docs.
 - Commit: this entry committed with the T2.2 slice.
 - Next: T2.3 app shell and IPC client.
+
+## 2026-12-28 23:35 - T2.3 App shell and IPC client - Done
+- Last job done: Implemented routing and adaptive shell in `(app)`
+  (`Navigation` bar/rail/drawer from window size classes, `AppBar`, persisted
+  appearance `SideSheet`, `ErrorToastHost`), Home and Diagnostics screens, and
+  the `/gallery` back link inheriting shell appearance. Added the single `ipc`
+  runtime resolver with dev/`--mode mock` dynamic mock (mirrors Rust sample
+  validation, typed error envelope, snapshot+delta channel delivery) and a
+  production `unavailable` branch; verified production folds the mock import
+  away while `build:mock` keeps it. Added `SampleStore` projection store,
+  `ErrorToastStore` keyed by error code, i18n error catalog, and the shell
+  Playwright suite. Fixed axe duplicate-banner landmarks by switching
+  `SideSheet`/`Dialog`/`BottomSheet` header wrappers to `<div>` and regenerated
+  the two win32 page baselines for the gallery back link.
+- Files: `apps/app/ui/src/routes/{+layout.ts,(app)/**}`, deleted
+  `apps/app/ui/src/routes/+page.svelte`, `apps/app/ui/src/lib/features/**`,
+  `apps/app/ui/src/lib/state/**`, `apps/app/ui/src/lib/layout/**`,
+  `apps/app/ui/src/lib/ipc/{index,errors,mock}.ts` + tests,
+  `apps/app/ui/src/lib/i18n/{messages.ts,index.test.ts}`,
+  `apps/app/ui/src/lib/gallery/{appearance.ts,appearance.test.ts}`,
+  `apps/app/ui/src/routes/gallery/+page.svelte`, `apps/app/ui/vitest.config.ts`,
+  `apps/app/ui/e2e/shell.spec.ts`, win32 page snapshots,
+  `packages/ui/src/lib/components/{SideSheet,Dialog,BottomSheet}.svelte`,
+  `docs/adr/0011-app-shell-ipc-client-and-i18n.md`, `docs/architecture.md`,
+  `CHANGELOG.md`, `TASK.md`, `.github/workflows/ci.yml`, `justfile`.
+- Verified: `just check` exit 0 (fmt/clippy/workspace tests, bindings check,
+  `hygiene: OK (269 files)`, `secrets: OK (362 files)`, cargo-deny ok,
+  cargo-audit ok, `tokens: OK`, typecheck 0 errors/0 warnings in all 3
+  workspaces, lint/format clean, `@swarm/ui` 13 files/162 tests, `@swarm/app`
+  10 files/65 tests, `production-bundle: OK (24 files checked, no mock IPC
+  markers)`). `pnpm --filter @swarm/app build:mock` contains mock markers.
+  `pnpm exec playwright test` 28/28 passed on Windows Chromium (21 gallery + 7
+  shell: adaptive nav, diagnostics mock round-trip/error dedupe/dismiss,
+  appearance persistence/reset, gallery inheritance/back link, 3 axe checks).
+- Not verified: branch not pushed and remote CI not run yet (Linux baselines
+  `*-linux.png` still to harvest from the gallery CI artifact); real Tauri
+  WebView smoke with the Rust command not launched locally (generated
+  bindings/Rust contract tests cover it); prior Phase 0/1 human-verification
+  items remain open and are listed in the phase report.
+- Sources: `TASK.md` T2.3; `AGENT.md` section 0.2/0.5/4; ADR-0007, ADR-0010;
+  `crates/swarm-ipc/src/sample.rs`; SvelteKit 3 `$app/paths` `resolve` types;
+  `@tauri-apps/api/mocks` `mockIPC`; axe duplicate-banner rules.
+- Commit: this entry committed with the T2.3 slice.
+- Next: push `phase/2-ui-shell-and-design-system`, monitor CI, harvest Linux
+  visual baselines, then Phase 2 gate report (do not start Phase 3).

@@ -4,7 +4,7 @@
 // `bindings.ts` (ADR-0007). This module adds error normalization and the
 // snapshot + delta stream rules; it adds no hand-written wire types.
 
-import { Channel } from "@tauri-apps/api/core";
+import { Channel, isTauri } from "@tauri-apps/api/core";
 
 import {
   commands,
@@ -29,9 +29,70 @@ export type {
   SampleResponse,
   SampleStreamEvent,
 } from "./bindings";
-export { formatError, toAppError } from "./errors";
+export { errorMessageKey, formatError, toAppError } from "./errors";
 export { EMPTY_SAMPLE_PROJECTION, applySampleEnvelope } from "./projection";
 export type { SampleProjection, StreamRejection } from "./projection";
+
+/** Transport the UI is currently talking to. */
+export type IpcRuntime = "tauri" | "mock" | "unavailable";
+
+let activeRuntime: IpcRuntime | null = null;
+let initializing: Promise<IpcRuntime> | null = null;
+
+/** Decides which IPC transport a process should use. */
+export function selectIpcRuntime(inTauri: boolean, allowMock: boolean): IpcRuntime {
+  if (inTauri) {
+    return "tauri";
+  }
+  return allowMock ? "mock" : "unavailable";
+}
+
+async function resolveRuntime(): Promise<IpcRuntime> {
+  if (isTauri()) {
+    return selectIpcRuntime(true, false);
+  }
+  // The mock import stays inside this compile-time condition. Production
+  // builds fold the condition to `false`, so the mock module and its chunk
+  // are never emitted (`scripts/check-production-bundle.mjs` verifies it).
+  if (import.meta.env.DEV || import.meta.env.MODE === "mock") {
+    const { installMockIpc } = await import("./mock.ts");
+    installMockIpc();
+    return selectIpcRuntime(false, true);
+  }
+  return selectIpcRuntime(false, false);
+}
+
+/**
+ * Resolves the IPC transport once before the UI mounts.
+ *
+ * Inside Tauri (`window.isTauri`) the generated bindings call the real shell.
+ * In a plain browser, dev builds and `--mode mock` builds install the dynamic
+ * mock import; production builds take the `unavailable` branch and the
+ * bundler drops the mock chunk entirely.
+ */
+export function initIpc(): Promise<IpcRuntime> {
+  if (activeRuntime !== null) {
+    return Promise.resolve(activeRuntime);
+  }
+  if (initializing !== null) {
+    return initializing;
+  }
+  initializing = resolveRuntime()
+    .then((runtime) => {
+      activeRuntime = runtime;
+      return runtime;
+    })
+    .catch((error: unknown) => {
+      initializing = null;
+      throw error;
+    });
+  return initializing;
+}
+
+/** Returns the transport resolved by {@link initIpc} (`unavailable` before init). */
+export function getIpcRuntime(): IpcRuntime {
+  return activeRuntime ?? "unavailable";
+}
 
 async function normalized<T>(call: () => Promise<T>): Promise<T> {
   try {

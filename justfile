@@ -68,7 +68,7 @@ ui-tokens-check:
 ui-lint:
     pnpm lint
 
-# Run the Playwright gallery axe + visual-regression suite (needs Chromium).
+# Run the Playwright UI axe + visual-regression suite (gallery + shell; needs Chromium).
 ui-e2e:
     pnpm --dir apps/app/ui test:e2e
 

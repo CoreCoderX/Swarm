@@ -59,12 +59,12 @@
       tabindex="-1"
       {@attach modalAttachment}
     >
-      <header class="side-sheet__header">
+      <div class="side-sheet__header">
         <h2 id={titleId} class="md-typescale-title-large side-sheet__title">{title}</h2>
         {#if dismissible}
           <IconButton icon="close" label={closeLabel} onclick={onclose} />
         {/if}
-      </header>
+      </div>
       <div class="side-sheet__body md-typescale-body-medium">{@render children()}</div>
       {#if actions !== undefined}
         <footer class="side-sheet__actions">{@render actions()}</footer>

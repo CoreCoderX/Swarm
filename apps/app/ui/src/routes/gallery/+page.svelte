@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
 
   import {
@@ -6,6 +7,7 @@
     DESIGN_DENSITIES,
     DESIGN_DIRECTIONS,
     DESIGN_THEMES,
+    Icon,
   } from "@swarm/ui";
 
   import "#lib/gallery/gallery.css";
@@ -16,10 +18,10 @@
   import InputsSection from "#lib/gallery/InputsSection.svelte";
   import LayoutSection from "#lib/gallery/LayoutSection.svelte";
   import OverlaysSection from "#lib/gallery/OverlaysSection.svelte";
-  import { parseAppearance } from "#lib/gallery/appearance.ts";
+  import { currentDocumentAppearance, parseAppearance } from "#lib/gallery/appearance.ts";
   import { t } from "#lib/i18n/index.svelte.ts";
 
-  const appearance = $state(parseAppearance(page.url.searchParams));
+  const appearance = $state(parseAppearance(page.url.searchParams, currentDocumentAppearance()));
 
   $effect(() => {
     applyDesignAttributes(document.documentElement, appearance);
@@ -33,6 +35,10 @@
 <main class="gallery" data-gallery-root>
   <header class="gallery__header">
     <div class="gallery__intro">
+      <a class="gallery__back md-typescale-label-large" href={resolve("/(app)")}>
+        <Icon name="arrow_back" size="sm" mirror />
+        <span>{t("gallery.backToApp")}</span>
+      </a>
       <h1 class="md-typescale-headline-large">{t("gallery.title")}</h1>
       <p class="md-typescale-body-medium gallery__lede">{t("gallery.lede")}</p>
     </div>
@@ -95,6 +101,22 @@
     display: grid;
     gap: var(--md-sys-space-1);
     max-width: 44rem;
+  }
+
+  .gallery__back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--md-sys-space-1);
+    justify-self: start;
+    min-height: var(--md-comp-icon-button-size);
+    padding-inline: var(--md-sys-space-2);
+    border-radius: var(--md-sys-shape-corner-full);
+    color: var(--md-sys-color-primary);
+    text-decoration: none;
+  }
+
+  .gallery__back:hover {
+    background: color-mix(in srgb, currentColor var(--md-sys-state-hover-opacity), transparent);
   }
 
   .gallery__lede {

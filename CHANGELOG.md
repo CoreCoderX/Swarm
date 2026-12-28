@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Playwright artefact upload in the gallery CI job.
 - Lint enforcement for token-only colors/radii
   (`swarm/no-hardcoded-design-values`) and the `@tauri-apps/*` import boundary.
+- App shell and IPC client (T2.3): SvelteKit routing with an adaptive
+  `(app)` layout (navigation bar/rail/drawer from window size classes),
+  persisted light/dark/AMOLED, density, and direction preferences, Home and
+  Diagnostics screens, and a gallery back link that inherits the shell
+  appearance. `initIpc()` uses the real Tauri transport inside Tauri, a
+  dev/`--mode mock` dynamic mock that mirrors the Rust sample command in a
+  plain browser, and an `unavailable` state in production; the production
+  build fails if mock markers leak. The event projection store, error toasts
+  keyed by error code, and the i18n error/shell catalog complete the client.
+  Overlay header wrappers no longer add duplicate banner landmarks, verified
+  by axe on the shell, error toast, and appearance sheet.
 - Component gallery route (`/gallery`) with Playwright + axe accessibility and
   visual-regression suites and committed baselines.
 

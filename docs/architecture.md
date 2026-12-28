@@ -289,3 +289,47 @@ recorded in ADR-0002 and ADR-0004.
   search, snackbars/tooltips, carousel/navigation/list and the data table.
   `scripts/check-production-bundle.mjs` fails the production build if dev-only
   mock IPC markers leak into `build/`.
+
+## 11. App shell, IPC runtime, and i18n (T2.3, ADR-0011)
+
+- Routing is a client-rendered SvelteKit SPA (`ssr = false` in
+  `src/routes/+layout.ts`). The root layout imports `@swarm/ui/styles.css` and
+  awaits `initIpc()` before rendering. The `(app)` route group wraps Home
+  (`/`) and Diagnostics (`/diagnostics`) in the adaptive shell
+  (`(app)/+layout.svelte`): `Navigation`, `AppBar`, main content, the
+  appearance `SideSheet`, and `ErrorToastHost`. The `/gallery` showcase stays
+  outside the shell for full-bleed visual baselines and links back to the app.
+- The shell chooses navigation bar, rail, or drawer from Material 3 window
+  size classes computed from `window.innerWidth` (`compact` ≤ 599 px, `medium`
+  600–839 px, `expanded` ≥ 840 px; `lib/layout/windowSize.ts`) and updates on
+  resize. Navigation targets use SvelteKit's typed `resolve()` route IDs.
+- Appearance preferences (theme, density, direction) persist in
+  `localStorage` under `swarm.appearance` (`lib/state/appearance.svelte.ts`),
+  tolerate malformed or blocked storage, apply through
+  `applyDesignAttributes` on `<html>`, and are inherited by the gallery as its
+  fallback appearance before query parameters.
+- `lib/ipc/index.ts` is the only UI module that calls Tauri commands.
+  `initIpc()` selects the real Tauri transport when `isTauri()` is true; in a
+  plain browser it dynamically imports `mock.ts` only when
+  `import.meta.env.DEV || import.meta.env.MODE === "mock"`, and otherwise
+  reports `unavailable`. Because the condition is compile-time constant in
+  production, the mock chunk is not emitted; `scripts/check-production-bundle.mjs`
+  enforces this (`swarm-mock-ipc`, `installMockIpc`, `mockIPC` markers).
+  `pnpm build:mock` intentionally includes the mock. `mock.ts` reproduces the
+  Rust sample command validation, error envelope, snapshot/delta channel
+  delivery, and response through `@tauri-apps/api/mocks`.
+- `lib/state/sample.svelte.ts` projects command runs into a `SampleStore`
+  (projection, last run, running flag, typed error), ignores concurrent runs,
+  marks the projection `stale` on failure, and reports errors. `ErrorToastStore`
+  keys alerts by error `code`, merging repeats by incrementing a count and
+  moving the entry to the end of the queue so it stays the latest visible
+  toast; `ErrorToastHost` renders the latest entry in a `role="alert"`
+  `Snackbar`.
+  Error `message_key` values resolve through the i18n catalog
+  (`lib/i18n/messages.ts`) with an `error.ipc.internal` fallback.
+- `lib/i18n/index.svelte.ts` provides ICU `t()`/`formatNumber()` over typed
+  English message keys; all shell, home, diagnostics, and gallery strings live
+  in the catalog rather than in components or Rust.
+- Overlay components (`SideSheet`, `Dialog`, `BottomSheet`) use `<div>`
+  wrappers for their internal headers so dialogs do not introduce duplicate
+  banner landmarks.

@@ -59,12 +59,12 @@
       tabindex="-1"
       {@attach modalAttachment}
     >
-      <header class="dialog__header">
+      <div class="dialog__header">
         <h2 id={titleId} class="md-typescale-headline-small dialog__title">{title}</h2>
         {#if dismissible}
           <IconButton icon="close" label={closeLabel} onclick={onclose} />
         {/if}
-      </header>
+      </div>
       <div class="dialog__body md-typescale-body-medium">{@render children()}</div>
       {#if actions !== undefined}
         <footer class="dialog__actions">{@render actions()}</footer>

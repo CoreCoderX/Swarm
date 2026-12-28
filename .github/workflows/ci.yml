@@ -187,8 +187,8 @@ jobs:
           test -s "$apk"
           ls -lh "$apk"
 
-  # Gallery axe + visual regression (T2.1/T2.2). Runs only on Linux Chromium;
-  # visual baselines are committed alongside the gallery specs.
+  # UI axe + visual regression (T2.1-T2.3 gallery + app shell). Runs only on
+  # Linux Chromium; visual baselines are committed alongside the specs.
   gallery:
     name: gallery (axe + visual)
     runs-on: ubuntu-latest
@@ -211,7 +211,7 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm --filter @swarm/app exec playwright install --with-deps chromium
 
-      - name: Run gallery accessibility and visual tests
+      - name: Run Playwright UI accessibility and visual tests
         run: pnpm --dir apps/app/ui test:e2e
 
       # Actual/diff screenshots let Linux baselines be harvested and diffs
