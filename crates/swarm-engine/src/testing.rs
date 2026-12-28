@@ -1256,7 +1256,12 @@ pub async fn wait_for_completion(
     Ok(summary)
 }
 
-/// Waits until at least `min_progress` bytes are verified or downloaded.
+/// Waits until at least `min_progress` bytes are downloaded after initial
+/// verification, or the torrent fails.
+///
+/// Progress reported while a restored or new torrent is in
+/// [`TorrentState::Checking`] measures initial checksum verification, not
+/// downloaded data, so those snapshots are skipped.
 pub async fn wait_for_progress(
     engine: &dyn TorrentEngine,
     info_hash: InfoHash,
@@ -1265,8 +1270,9 @@ pub async fn wait_for_progress(
     label: &'static str,
 ) -> Result<TorrentSummary, TestingError> {
     let summary = wait_for_summary(engine, info_hash, timeout, label, |summary| {
-        summary.stats.progress_bytes.get() >= min_progress.get()
-            || summary.stats.state == TorrentState::Failed
+        summary.stats.state == TorrentState::Failed
+            || (summary.stats.state != TorrentState::Checking
+                && summary.stats.progress_bytes.get() >= min_progress.get())
     })
     .await?;
     if summary.stats.state == TorrentState::Failed {

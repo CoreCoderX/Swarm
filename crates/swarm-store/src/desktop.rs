@@ -199,7 +199,9 @@ fn map_keyring_error(operation: &'static str, error: &keyring_core::Error) -> Se
 #[cfg(test)]
 mod tests {
     use std::error::Error;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     use std::sync::atomic::{AtomicU64, Ordering};
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use swarm_domain::Secret;
