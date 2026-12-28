@@ -8,11 +8,13 @@ all-features = true
 # RUSTSEC-2026-0293: ringbuf 0.4.8 double free / use-after-free if an element's
 # Drop panics inside Consumer::skip/clear. librqbit 9.1.0 depends on
 # librqbit-utp 0.7.0 unconditionally, and librqbit-utp 0.7.0 requires
-# ringbuf ^0.4.7 (fixed release 0.5.2 is semver-incompatible). Reachability in
-# librqbit-utp 0.7.0: its only buffer is SharedRb<Heap<u8>>
-# (src/stream_tx.rs:129) and the only vulnerable call is skip() on that buffer
-# (src/stream_tx.rs:83); u8 has an infallible Drop, so the panicking-Drop
-# trigger cannot occur. Re-evaluate when librqbit-utp updates ringbuf (T9.1).
+# ringbuf ^0.4.7 (fixed release 0.5.2 is semver-incompatible). Reachability
+# re-verified from source on 2026-12-28 (evidence in ADR-0003): cargo tree
+# resolves ringbuf only under librqbit-utp -> librqbit -> swarm-app; the only
+# buffer is SharedRb<Heap<u8>> (librqbit-utp src/stream_tx.rs:129); clear() is
+# never called and the only affected call is skip() via truncate_front()
+# (src/stream_tx.rs:83); u8 has no Drop impl, so the panicking-Drop trigger
+# cannot occur. Re-evaluate when librqbit-utp updates ringbuf (T9.1).
 ignore = ["RUSTSEC-2026-0293"]
 
 [licenses]

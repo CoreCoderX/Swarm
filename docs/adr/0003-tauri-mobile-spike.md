@@ -283,14 +283,40 @@ fate:
     RUSTSEC-2026-0293 (double free / use-after-free when an element's `Drop`
     panics inside `Consumer::skip`/`clear`). `librqbit-utp 0.7.0` requires
     `ringbuf ^0.4.7`; the fixed `0.5.2` is semver-incompatible and no newer
-    librqbit-utp is pinned. Reachability: the only ring buffer in
-    librqbit-utp 0.7.0 is `SharedRb<Heap<u8>>` (`src/stream_tx.rs:129`) and the
-    only affected call is `skip` on it (`src/stream_tx.rs:83`); `u8` has an
-    infallible `Drop`, so the panicking-`Drop` trigger cannot occur. The
-    ignore with this reasoning is recorded in `deny.toml` and
-    `.cargo/audit.toml`; **the project owner must confirm this risk acceptance
-    at the Phase 0 gate**, and T9.1 must re-check when librqbit-utp updates
-    `ringbuf`.
+    librqbit-utp is pinned. The ignore with this reasoning is recorded in
+    `deny.toml` and `.cargo/audit.toml`; **the project owner must confirm this
+    risk acceptance at the Phase 0 gate**, and T9.1 must re-check when
+    librqbit-utp updates `ringbuf`.
+  - **RUSTSEC-2026-0293 reachability re-verified from source (2026-12-28):
+    unreachable.** Advisory `RUSTSEC-2026-0293` (dated 2026-09-21, categories
+    `memory-corruption`, fixed in `ringbuf 0.5.2`) affects only
+    `Consumer::skip` and `Consumer::clear` in `ringbuf < 0.5.2`:
+    `ringbuf-0.4.8/src/traits/consumer.rs:227-237` (`skip`) and `:242-252`
+    (`clear`) loop `ptr::drop_in_place` over occupied slots and call
+    `advance_read_index` only after the loop, so a panic in an element's
+    `Drop` mid-loop leaves the read index on already-dropped slots and the
+    buffer destructor drops them again. Dependency scope: `cargo tree -i
+ringbuf --locked` resolves `ringbuf v0.4.8 <- librqbit-utp v0.7.0 <-
+librqbit v9.1.0 <- swarm-app v0.1.0` only (one `ringbuf` entry in
+    `Cargo.lock`; no other workspace crate reaches it). Usage in
+    `librqbit-utp-0.7.0`: the only
+    ring buffer type is `type RingBuf = SharedRb<Heap<u8>>`
+    (`src/stream_tx.rs:129`); all `RingBuf` use in `src/stream_tx.rs` and
+    `src/stream_dispatch.rs` is `new`, `split`, `push_slice`, `as_slices`,
+    `capacity`, `is_empty`, `grow`, and `skip`. `clear` is never called
+    anywhere in `librqbit-utp 0.7.0`. The only affected call is
+    `self.consumer.lock().skip(count)` in `UserTx::truncate_front`
+    (`src/stream_tx.rs:82-91`), reached from `stream_dispatch.rs:1000-1001`
+    with `result.on_ack_result.acked_bytes`; the other `.skip(...)` matches in
+    the crate are `Iterator::skip` on slices/args, not ring-buffer calls.
+    The element type is `u8`, which has no `Drop` implementation (no drop
+    glue; `core::ptr::drop_in_place::<u8>` is a no-op and cannot panic), so
+    the loop in `skip` cannot unwind before `advance_read_index`. A buffer
+    drop also only visits `u8` slots. Therefore the panicking-`Drop` trigger
+    required by RUSTSEC-2026-0293 cannot occur in this dependency tree, and
+    the advisory is unreachable. Keep the `deny.toml` / `.cargo/audit.toml`
+    ignores until `librqbit-utp` moves to `ringbuf >= 0.5.2`; T9.1 re-checks
+    this evidence on every librqbit-utp update.
 - **Follow-ups:**
   - **Human verification for T0.3:** run the same APK/tests on a physical
     Android device; verify `ACCESS_LOCAL_NETWORK` grant/deny on an API 37

@@ -1,9 +1,10 @@
 # ADR-0007: Generate TypeScript IPC bindings with tauri-specta and define the wire contract
 
-- **Status:** Accepted
+- **Status:** Accepted; project owner accepted the exact-pinned `tauri-specta`
+  `2.0.0-rc.30` / `specta` `2.0.0-rc.29` release candidates on 2026-12-28
 - **Date:** 2026-12-28
 - **Deciders:** Engineering agent (evaluation and implementation); project
-  owner (phase gate)
+  owner (phase gate, RC pin acceptance)
 - **Related tasks:** T0.7; follow-ups T1.4 (`swarm-core` event bus), T2.3 (app
   shell, IPC client and projection store), T3.4 (settings forms using typed
   errors)
