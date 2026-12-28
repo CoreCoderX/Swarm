@@ -473,3 +473,92 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `TASK.md` T0.7, D9 and section 3.3; `AGENT.md` sections 4, 7, 9, 11, 12.
 - Commit: 6888c6b (work; this entry is committed separately).
 - Next: Phase 0 gate report; await human approval before Phase 1 (T1.1).
+
+## 2026-12-28 10:50 - Phase 0 gate follow-up: remote CI green, advisory proof, RC pins, unverified register - Needs human verification
+- Last job done: Added the `origin` remote
+  (`https://github.com/CoreCoderX/Swarm.git`; the repository existed empty)
+  and pushed `phase/0-foundations`. CI run `52226363955` (head `a0706a6`)
+  passed `check (windows-latest)` and `msrv (1.95.0)` but failed
+  `tests/ipc_roundtrip.rs` on `ubuntu-latest` and `macos-latest`: the mock
+  request used `http://tauri.localhost`, which only matches the local origin
+  on Windows/Android; Unix resolves the local origin as `tauri://localhost`,
+  so Tauri's ACL rejected the command with
+  `ipc_sample_roundtrip not allowed. Plugin not found`. Fixed `invoke()` in
+  `apps/app/src-tauri/tests/ipc_roundtrip.rs` to select the local origin with
+  `cfg!(any(windows, target_os = "android"))` (Tauri's documented test
+  pattern) in `7773201`. Re-verified from source that RUSTSEC-2026-0293 is
+  **unreachable** and recorded the evidence in ADR-0003 (and cross-references
+  in `deny.toml` / `.cargo/audit.toml`) in `297e822`; the project owner
+  accepted the exact `tauri-specta` `2.0.0-rc.30` / `specta` `2.0.0-rc.29` RC
+  pins and ADR-0007 records that acceptance. Pushed both commits; CI run
+  `52229604947` (head `297e822`) is **green: all four jobs passed**
+  (`check` on ubuntu-latest, macos-latest, windows-latest; `msrv (1.95.0)`).
+- Files: `apps/app/src-tauri/tests/ipc_roundtrip.rs`;
+  `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/adr/0007-ipc-contract-and-codegen.md`; `deny.toml`;
+  `.cargo/audit.toml`; `PROGRESS.md`.
+- Verified: `cargo test -p swarm-app --test ipc_roundtrip -j 2` -> 2 passed
+  on Windows after the origin fix; `cargo fmt --all -- --check` exit 0;
+  pre-commit hook passed on `7773201` and `297e822`. GitHub Actions run
+  `52229604947` (head `297e822`) -> success on all four jobs (clean clone
+  `just check` on Ubuntu, macOS, Windows and Rust 1.95.0 MSRV check).
+  RUSTSEC-2026-0293 source verification: advisory affects `ringbuf < 0.5.2`
+  `Consumer::skip`/`clear` only when an element `Drop` panics before
+  `advance_read_index`; `cargo tree -i ringbuf --locked` shows only
+  `ringbuf v0.4.8 <- librqbit-utp v0.7.0 <- librqbit v9.1.0 <- swarm-app`;
+  `librqbit-utp-0.7.0` only instantiates `SharedRb<Heap<u8>>`
+  (`src/stream_tx.rs:129`), never calls `clear()`, and only calls `skip()`
+  via `UserTx::truncate_front` (`src/stream_tx.rs:83`) from
+  `stream_dispatch.rs:1000-1001`; `u8` has no `Drop` impl so the panicking
+  drop cannot occur. The ignore stays with T9.1 re-checking on updates.
+- Not verified (register; all remain `Needs human verification` in
+  `TASK.md`):
+  - **Due before Phase 0 merge / repository settings (human):** branch
+    protection requiring CI and the "intentionally bad PR is blocked" check
+    on GitHub (local `cargo deny` license rejection and pre-commit clippy
+    rejection were verified in T0.1, but no bad PR was opened on GitHub).
+  - **Due Phase 1 (T1.2):** engine runtime on Linux/macOS (CI will run the
+    new T1.2 tests there; T0.2 ran on Windows only); force-recheck workaround
+    end-to-end (forget keep-files + re-add); shutdown-during-download resume
+    without full re-hash; second-download stall re-check with an in-process
+    seeder.
+  - **Due Phase 2 (T2.2 / T2.3):** live Tauri WebView IPC round-trip
+    (WebView2, WKWebView, WebKitGTK, Android WebView) and the 2-4 Hz stream
+    cadence in the real app; sustained 60 fps (or 30 fps fallback) on a
+    physical low-end Android device, WebView2/WKWebView/WebKitGTK M3E
+    rendering, Android WebView reduced motion, determinate loading
+    indicator, wavy-progress pixel parity.
+  - **Due Phase 3 (T3.4 / T3.6):** real-router UPnP, live SOCKS5 proxy,
+    LSD/PEX/watch-folder runtime verification, v2/hybrid/web seeds,
+    protocol encryption/interface-binding gaps from ADR-0002.
+  - **Due Phase 4 (T4.2 / T4.4):** Prowlarr Docker/compose rerun, repeated
+    `categories` query keys, upstream-500 proxy download body, Prowlarr
+    versions other than 3.2.1.5871, HTTPS/reverse-proxy/`urlBase` setups.
+  - **Due Phase 5 (T5.1-T5.4):** real WKWebView and WebKitGTK playback,
+    physical Android device and API 37 system image, on-screen libmpv
+    embedding plus audio/subtitle switching, WebView2 codecs without
+    HEVC/VP9/AV1/Web Media extensions, long-GOP seeking, 4K/HDR, ASS
+    styling, physical-device streaming tail-piece behavior.
+  - **Due Phase 6 (T6.2-T6.4):** signed/bundled desktop installers and
+    signed updates on clean Windows/macOS/Linux machines.
+  - **Due Phase 7 (T7.1 / T7.3):** physical Android device run of the
+    Tauri mobile spike flow (screen-off foreground service, process-kill
+    resume), `ACCESS_LOCAL_NETWORK` grant/deny on Android 17/API 37, real
+    6 h `dataSync` timeout, deep-Doze and battery-drain measurements, the
+    Tauri mobile `unused_must_use` warning, Android Keystore `SecretStore`,
+    and the **Android build job in CI** (T0.1 bullet, deferred in ADR-0001
+    to T0.3 but not yet added to `.github/workflows/ci.yml`; emulator smoke
+    tests are T7.3).
+  - **Due Phase 9 (T9.1 / T9.2 / T9.3):** re-check RUSTSEC-2026-0293 and
+    the `tauri-specta` RC pins on dependency updates, screen-reader and
+    accessibility audits, and the 72-hour soak/chaos runs.
+- Sources: GitHub Actions API runs `52226363955` and `52229604947` plus
+  their job logs; `ringbuf-0.4.8/src/traits/consumer.rs:227-252`,
+  `librqbit-utp-0.7.0/src/stream_tx.rs:82-131`,
+  `librqbit-utp-0.7.0/src/stream_dispatch.rs:995-1001`; local advisory-db
+  `RUSTSEC-2026-0293.md`; `cargo tree -i ringbuf --locked`; project owner
+  instructions in the Phase 0 gate follow-up.
+- Commit: 7773201 (test fix) and 297e822 (advisory evidence + RC pin
+  acceptance); this entry is committed separately.
+- Next: Phase 1 (T1.1-T1.5) on `phase/1-headless-core` branched from
+  `phase/0-foundations`; librqbit is "go" per ADR-0002.
