@@ -4669,6 +4669,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "swarm-cli"
+version = "0.1.0"
+dependencies = [
+ "swarm-core",
+ "swarm-domain",
+ "swarm-engine",
+ "swarm-store",
+ "thiserror 2.0.24",
+ "tokio",
+]
+
+[[package]]
 name = "swarm-core"
 version = "0.1.0"
 dependencies = [
