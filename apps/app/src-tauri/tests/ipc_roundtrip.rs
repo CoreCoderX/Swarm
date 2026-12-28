@@ -50,7 +50,15 @@ fn build_app() -> tauri::Result<(
 }
 
 fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
-    let url = "http://tauri.localhost"
+    // Match the platform-local origin Tauri's ACL resolves for app commands,
+    // as in `tauri::test`'s own `get_ipc_response` example. Unix uses the
+    // custom `tauri://localhost` scheme; Windows and Android use http.
+    let local_origin = if cfg!(any(windows, target_os = "android")) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+    let url = local_origin
         .parse()
         .map_err(|_| Value::String("invalid invoke URL".to_owned()))?;
     let response = get_ipc_response(
