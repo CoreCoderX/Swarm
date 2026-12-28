@@ -1217,3 +1217,38 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this entry committed with the T2.3 slice.
 - Next: push `phase/2-ui-shell-and-design-system`, monitor CI, harvest Linux
   visual baselines, then Phase 2 gate report (do not start Phase 3).
+
+## 2026-12-29 00:10 - Phase 2 stop: awaiting human approval - Stopped
+- Last job done: Pushed `phase/2-ui-shell-and-design-system` through
+  `52feda5` (T2.3) and `34ee69f` (Linux gallery baselines). First push run
+  `52356364286` passed android, windows, ubuntu, and msrv; `gallery` failed
+  only because the 8 Linux visual snapshots did not exist (the other 20 tests,
+  including all axe checks, passed), and the existing `swarm-cli scenario`
+  test timed out on the macos runner (passed in earlier CI run `52312460591`).
+  Harvested the 8 actual PNGs from artifact `gallery-playwright-results`
+  (id `18075697814`) into `e2e/gallery.spec.ts-snapshots/*-chromium-linux.png`.
+  Re-push run `52360056608` on `34ee69f` is fully green: android
+  (`161949387218`), check macos (`161949387718`), check ubuntu
+  (`161949387814`), gallery (`161949387851`, "28 passed"), msrv
+  (`161949387891`), check windows (`161949388110`).
+- Files: `apps/app/ui/e2e/gallery.spec.ts-snapshots/*-chromium-linux.png`
+  (8 files), `PROGRESS.md`.
+- Verified: local `just check` exit 0 on the T2.3 tree (fmt, clippy,
+  workspace Rust tests, bindings check, hygiene 269 files, secrets 362 files,
+  cargo-deny, cargo-audit, ui-format, tokens check, ESLint, typecheck 0
+  errors/0 warnings, `@swarm/ui` 13 files/162 tests, `@swarm/app` 10 files/65
+  tests, production build with no mock IPC markers); local Windows Playwright
+  28/28 passed; remote CI run `52360056608` all 6 jobs green including Linux
+  gallery 28/28 and macOS/windows/ubuntu/msrv/android.
+- Not verified (human): live Tauri WebView smoke with the Rust
+  `ipc_sample_roundtrip` command; real screen-reader and keyboard-only manual
+  passes; T3.4 live Secret Service; interactive CLI; T1.2 manual force-recheck,
+  no-full-rehash, and second-download checks; T0.1 bad-PR and branch-protection
+  settings; T7.3 Android emulator/device smoke; T7.4 release signing; T0.6
+  physical low-end 60fps; OS-specific visual baseline differences are handled
+  by separate win32 and linux snapshots.
+- Sources: `TASK.md` Phase 2 gate; `AGENT.md` sections 0.1, 0.5, 12;
+  GitHub Actions runs `52356364286` and `52360056608`; artifacts API.
+- Commit: baseline commit `34ee69f`; this stop entry committed separately.
+- Next: Phase 2 gate review by human. Do not start Phase 3 or merge to `main`
+  before approval.
