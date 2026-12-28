@@ -874,3 +874,69 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `crates/swarm-store/src/{store,model}.rs`; `justfile`; `.githooks/pre-commit`.
 - Commit: d4e56b6 (this docs update is committed separately).
 - Next: T1.5 CLI harness (`swarm-cli`).
+
+## 2026-12-28 15:48 — T1.5 CLI harness — Done
+
+- Last job done: Added `crates/swarm-cli` (`swarm-cli` binary, manual
+  argument parser, no clap, no `unwrap`/`expect`/`panic` in binary code) and
+  registered it as a workspace member. Global `--state <DIR>` (default
+  `<system temp>/swarm-cli`, relative paths resolved against the current
+  directory, parent-directory components rejected) selects a state directory
+  holding `swarm.sqlite3`, `downloads/`, and engine persistence in `engine/`.
+  Commands: `add <path|magnet|url> [--folder <DIR>] [--force-start]`, `list`,
+  `stats` (samples once), `pause <HASH>`, `resume <HASH>`, `force-start
+  <HASH>`, and `limits [--max-downloads N] [--max-seeds N] [--download-bps N]
+  [--upload-bps N]` (reads or updates queue limits and normal speed limits
+  via `Core::set_queue_limits`/`Core::set_speed_settings`), plus `--help`/
+  `-h` and exit code 2 for usage errors. Every normal command starts the core
+  (restoring persisted state), executes one operation, and shuts down in core
+  teardown order; startup failures after the engine starts shut the engine
+  down explicitly. `scenario` is the CI acceptance scenario: RAII temp
+  workspace, deterministic pattern files (`alpha.bin` 300 KiB and
+  `nested/beta.bin` 420 KiB), `create_torrent_bytes`, loopback `TestServer`
+  tracker with the in-process `TestSeeder`, loopback-only `LibrqbitEngine`
+  (DHT/LSD/UPnP off, TCP loopback ephemeral), file-backed `SqliteStore`,
+  `SystemClock`, and `Core` with background sampling; it adds the local
+  torrent through `Core::add`, drives `Core::sample` with a bounded 60 s
+  deadline, requires `Seeding` with `finished` and full progress plus a
+  matching `CoreEvent::TorrentCompleted`, verifies both files with
+  `wait_for_pattern_file` and SHA-256 digests, prints `scenario: PASS`, and
+  always shuts down/joins core (engine), seeder, and test server before the
+  workspace is removed. Output sanitizes control characters in torrent names;
+  scenario errors map to stable stage/kind tokens rather than raw backend
+  text. Added `crates/swarm-cli/tests/scenario.rs`.
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-cli/` (`Cargo.toml`,
+  `src/main.rs`, `tests/scenario.rs`), `docs/architecture.md`, `CHANGELOG.md`,
+  `TASK.md`, `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0):
+  - `cargo fmt --all -- --check` -> clean.
+  - `cargo clippy -p swarm-cli --all-targets --all-features -j 2 -- -D
+    warnings` -> exit 0.
+  - `cargo test -p swarm-cli --all-features -j 2` -> 8 passed, 0 failed:
+    5 unit tests (help/usage parsing, add source/option parsing, hash and
+    limits parsing, control-character sanitization, parent-directory path
+    rejection) and 3 integration tests running the compiled binary
+    (`scenario` completes the loopback torrent and verifies both files and
+    `scenario: PASS`; `--help` and unknown-command exit code 2; `limits`
+    updates persist across separate `swarm-cli --state` invocations and
+    `list` reports empty). Manual `target/debug/swarm-cli.exe scenario` ->
+    exit 0 with `scenario: PASS`, both verified SHA-256 lines, and no
+    leftover `swarm-cli-*` temp directory.
+  - Pre-commit hook passed on 4dc0f5c (fmt check, repository scans:
+    `hygiene: OK (169 files scanned)`, `secrets: OK (256 files scanned)`,
+    clippy `swarm-cli`, Prettier).
+- Not verified / Needs human verification:
+  - **Due Phase 1 CI (this branch push):** Linux and macOS execution of the
+    CLI scenario and commands runs in the CI matrix; local verification was
+    Windows-only.
+  - Interactive use against public swarms/magnets/URLs and manual terminal
+    exploration of `add`/`pause`/`resume`/`force-start`/`stats` beyond the
+    local `limits`/`list` smoke checks are for human verification; `scenario`
+    covers the full local add → download → complete → verify path.
+- Sources: `TASK.md` T1.5; `AGENT.md` §2/§3/§5; `docs/architecture.md`;
+  `crates/swarm-cli/src/main.rs`; `crates/swarm-cli/tests/scenario.rs`;
+  `crates/swarm-engine/src/testing.rs`; `crates/swarm-engine/tests/download.rs`;
+  `crates/swarm-core/src/core.rs`.
+- Commit: 4dc0f5c (this docs update is committed separately).
+- Next: Full `just check` on the workspace, push `phase/1-headless-core`, and
+  monitor the remote CI matrix.

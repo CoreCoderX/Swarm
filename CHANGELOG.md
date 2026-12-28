@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   startup reconciliation (prune/adopt/restore in persisted order), and ordered
   idempotent shutdown that persists queue order before shutting the engine
   down.
+- Terminal harness `crates/swarm-cli` (`swarm-cli` binary): `add`, `list`,
+  `stats`, `pause`, `resume`, `force-start`, and `limits` commands over a
+  persistent state directory, plus the loopback `scenario` command that adds a
+  deterministic local torrent through the full core and verifies completion,
+  the completion event, downloaded bytes, and SHA-256 digests before cleaning
+  up its temporary workspace.
 
 ### Changed
 

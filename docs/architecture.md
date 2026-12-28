@@ -1,9 +1,10 @@
 # Swarm architecture
 
-> Status: Phase 1 (headless core) in progress; T1.1 domain model, T1.2 engine
-> adapter, T1.3 store, and T1.4 core services are implemented. Sections marked
-> _(planned)_ describe the target agreed in `TASK.md` §3 and are implemented
-> in later phases. Anything not marked planned exists in the repository today.
+> Status: Phase 1 (headless core) implementation complete; T1.1 domain model,
+> T1.2 engine adapter, T1.3 store, T1.4 core services, and T1.5 CLI harness
+> are implemented. Sections marked _(planned)_ describe the target agreed in
+> `TASK.md` §3 and are implemented in later phases. Anything not marked
+> planned exists in the repository today.
 
 ## 1. Principles
 
@@ -21,22 +22,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                       | Phase 0 state                                                                   |
-| --------------------- | ---- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio | present: T1.1                                                                   |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                      | present: T1.2                                                                   |
-| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                             | contract in ADR-0005                                                            |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                            | evaluated in ADR-0004                                                           |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter    | present: T1.3                                                                   |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, startup/shutdown orchestration     | present: T1.4                                                                   |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                               | present: `AppError`, `EventEnvelope`, sample contract                           |
-| `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                                             | absent                                                                          |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                        | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2 |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                | present: typed IPC module, generated bindings, sample self-test card, Vitest    |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                                                    | tooling + `truncateText`; shapes from T0.6                                      |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                              | present                                                                         |
-| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                   | absent                                                                          |
-| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                           | present: `platform-android` (T0.3); player plugins later                        |
+| Path                  | Kind | Responsibility                                                                                                              | Phase 0 state                                                                   |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio        | present: T1.1                                                                   |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                             | present: T1.2                                                                   |
+| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                                    | contract in ADR-0005                                                            |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                                   | evaluated in ADR-0004                                                           |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter           | present: T1.3                                                                   |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, startup/shutdown orchestration            | present: T1.4                                                                   |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                      | present: `AppError`, `EventEnvelope`, sample contract                           |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario` | present: T1.5                                                                   |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                               | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2 |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                       | present: typed IPC module, generated bindings, sample self-test card, Vitest    |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                                                           | tooling + `truncateText`; shapes from T0.6                                      |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                     | present                                                                         |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                          | absent                                                                          |
+| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                  | present: `platform-android` (T0.3); player plugins later                        |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -213,3 +214,33 @@ recorded in ADR-0002 and ADR-0004.
   execution (notifications, opening folders, spawning the configured program)
   belongs to the platform shell (T6.1/T7.1), and persistent per-torrent
   overrides/seeding UI belong to T3.3.
+
+## 9. CLI harness (T1.5)
+
+- `crates/swarm-cli` is a binary harness that wires `LibrqbitEngine`,
+  `SqliteStore`, `SystemClock`, and `Core` together for integration/e2e tests
+  and debugging without a UI. Normal commands (`add`, `list`, `stats`,
+  `pause`, `resume`, `force-start`, `limits`) operate on a persistent state
+  directory (`--state <DIR>`, default `<system temp>/swarm-cli`) containing
+  `swarm.sqlite3`, `downloads/`, and engine persistence under `engine/`.
+  `add` accepts a `.torrent` path, magnet link, or HTTP(S) URL, plus
+  `--folder` and `--force-start`; `limits` reads or updates queue limits
+  (`--max-downloads`, `--max-seeds`) and normal speed limits (`--download-bps`,
+  `--upload-bps`). Every command starts the core (restoring persisted state),
+  executes one operation, and shuts down in core teardown order.
+- `swarm-cli scenario` is the scripted CI acceptance scenario: it builds a
+  deterministic two-file torrent from pattern data, serves its tracker over
+  loopback (`TestServer`), seeds it in-process (`TestSeeder`), starts a
+  loopback-only engine with a fresh SQLite store in that workspace and
+  `Core` (background sampling enabled), adds the local torrent through
+  `Core::add`, waits with a bounded 60 s deadline for `Seeding` with full
+  progress and a matching `CoreEvent::TorrentCompleted`, verifies both
+  downloaded files against the deterministic pattern and SHA-256 digests, and
+  prints a `scenario: PASS` marker. Its RAII temporary workspace is removed on
+  exit; engine, seeder, and test server are shut down and joined before
+  cleanup. Output never echoes unsanitized torrent names (control characters
+  are replaced) and scenario errors map to stable stage/kind tokens only.
+- `crates/swarm-cli/tests/scenario.rs` runs the compiled binary for the
+  loopback scenario, `--help`/usage exit codes, and persistence of `limits`
+  across separate invocations, with unit tests in `src/main.rs` covering
+  argument parsing, path validation, and display sanitization.
