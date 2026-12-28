@@ -1,0 +1,103 @@
+# Developer workflows for Swarm. Run `just --list` for an overview.
+# Every Cargo command that builds or runs code passes `-j 2` (AGENT.md §16).
+# `just check` with no argument targets the whole workspace (CI); pass a package
+# name locally, e.g. `just check xtask`, to keep builds narrow.
+
+# Windows runners have PowerShell but not a POSIX sh on PATH; use PowerShell for
+# recipes on Windows and the default sh everywhere else.
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+
+# Install JavaScript dependencies from the lockfile and enable the git hooks.
+setup:
+    pnpm install --frozen-lockfile
+    git config core.hooksPath .githooks
+
+# Check Rust formatting without modifying files.
+fmt-check:
+    cargo fmt --all -- --check
+
+# Format Rust code.
+fmt:
+    cargo fmt --all
+
+# Run Clippy with warnings denied for one package (default: whole workspace).
+lint-rust pkg="":
+    cargo clippy {{ if pkg == "" { "--workspace" } else { "-p " + pkg } }} --all-targets --all-features -j 2 -- -D warnings
+
+# Run Rust tests for one package (default: whole workspace).
+test-rust pkg="":
+    cargo test {{ if pkg == "" { "--workspace" } else { "-p " + pkg } }} --all-features -j 2
+
+# Fail on forbidden markers, stubs, and ignored/skipped tests.
+hygiene:
+    cargo run -p xtask -j 2 -- hygiene
+
+# Fail on high-signal credential patterns.
+secrets:
+    cargo run -p xtask -j 2 -- secrets
+
+# Regenerate the TypeScript IPC bindings from the Rust command/type contract.
+bindings:
+    cargo run -p swarm-app --bin export_bindings -j 2 -- --write
+
+# Fail when the committed TypeScript IPC bindings are stale.
+bindings-check:
+    cargo run -p swarm-app --bin export_bindings -j 2 -- --check
+
+# Check dependency licenses, bans, advisories, and sources.
+deny:
+    cargo deny check
+
+# Check RustSec advisories against Cargo.lock.
+audit:
+    cargo audit
+
+# Check formatting of the JS/TS/Svelte/docs tree without writing files.
+ui-format-check:
+    pnpm format:check
+
+# Format the JS/TS/Svelte/docs tree.
+ui-format:
+    pnpm format
+
+# Run ESLint with zero warnings allowed.
+ui-lint:
+    pnpm lint
+
+# Type-check the TypeScript and Svelte workspaces.
+ui-typecheck:
+    pnpm typecheck
+
+# Run UI unit tests.
+ui-test:
+    pnpm test
+
+# Build the static SPA embedded by the Tauri shell.
+ui-build:
+    pnpm --dir apps/app/ui build
+
+# Run the desktop app with UI hot reload (Tauri dev).
+dev:
+    pnpm --dir apps/app exec tauri dev
+
+# Build the desktop app and its installers (Tauri build).
+build:
+    pnpm --dir apps/app exec tauri build
+
+# Regenerate the gitignored Android project under apps/app/src-tauri/gen/android.
+# Run this once after a clean clone (requires ANDROID_HOME, NDK_HOME and JAVA_HOME).
+android-init:
+    pnpm --dir apps/app exec tauri android init --ci
+
+# Build an Android APK for one ABI (default: x86_64 emulator, debug).
+# Pass debug="false" for a release build; see docs/adr/0003 for signing notes.
+android target="x86_64" debug="true":
+    pnpm --dir apps/app exec tauri android build{{ if debug == "true" { " --debug" } else { "" } }} --target {{ target }} --apk
+
+# Run Rust tests for one package (default: whole workspace) plus UI tests.
+test pkg="": (test-rust pkg) ui-test
+
+# Run every quality gate. Pass a package name locally (`just check xtask`) to
+# keep Cargo builds narrow; with no argument the whole workspace is checked, as
+# CI does on each OS.
+check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets deny audit ui-format-check ui-lint ui-typecheck ui-test ui-build

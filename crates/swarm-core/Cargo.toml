@@ -1,0 +1,34 @@
+[package]
+name = "swarm-core"
+description = "Application services for Swarm: queue, scheduler, seeding goals, completion actions, events, and orchestration."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = []
+# Exposes the deterministic manual clock for integration tests and harnesses.
+testing = []
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+swarm-domain = { path = "../swarm-domain", version = "0.1.0" }
+swarm-engine = { path = "../swarm-engine", version = "0.1.0" }
+swarm-store = { path = "../swarm-store", version = "0.1.0" }
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+
+[dev-dependencies]
+async-trait = "0.1"
+proptest = "1"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

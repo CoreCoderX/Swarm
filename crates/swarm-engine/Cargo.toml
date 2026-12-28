@@ -1,0 +1,34 @@
+[package]
+name = "swarm-engine"
+description = "TorrentEngine abstraction and the embedded librqbit adapter for Swarm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = []
+# Enables the in-process seeding, loopback tracker, torrent creation and
+# deterministic data helpers used by integration tests and the CLI scenario.
+testing = ["dep:sha2"]
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls", "http-api-client"] }
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "stream"] }
+sha2 = { version = "0.11", optional = true }
+swarm-domain = { path = "../swarm-domain", version = "0.1.0" }
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,1074 @@
+# PROGRESS.md
+
+Append-only log of work on Swarm. Newest entries go at the bottom; never edit or
+delete older entries. Format follows `AGENT.md` §0.5.
+
+## 2026-12-27 12:36 — T0.1 Repo, tooling, CI — Needs human verification
+
+- Last job done: Created the Cargo workspace (`xtask`, `apps/app/src-tauri`),
+  pnpm workspace (`packages/ui`, `apps/app/ui`), Rust 1.99.0 toolchain pin with
+  MSRV 1.95, workspace lint policy plus `clippy.toml`, `deny.toml`, `xtask`
+  (`hygiene` + `secrets` scanners with 16 tests), `justfile` (20 recipes, `-j 2`
+  on every Cargo build/test/run, PowerShell `windows-shell` on Windows),
+  `.githooks/pre-commit`, `docs/adr/0001-foundations-and-tooling.md`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, Tauri 2.13.1 shell
+  `swarm-app` with strict CSP and `core:default` capability, SvelteKit 3 static
+  SPA, `@swarm/ui` package with 7 passing unit tests, CI workflow with a
+  Windows/macOS/Ubuntu `check` matrix and an MSRV job (SHA-pinned actions,
+  `contents: read`), and the repo meta files (LICENSE GPL-3.0-or-later,
+  README, CONTRIBUTING, SECURITY, CHANGELOG, CODEOWNERS, PR template, ADR
+  template). Recorded H1/H3/H4 decisions from the owner in `TASK.md`.
+- Files: `.github/workflows/ci.yml`, `justfile`, `.githooks/pre-commit`,
+  `Cargo.toml`, `deny.toml`, `clippy.toml`, `rust-toolchain.toml`, `xtask/`,
+  `apps/app/src-tauri/`, `apps/app/ui/`, `packages/ui/`, `docs/`, `TASK.md`,
+  root meta files.
+- Verified: Windows 11, Rust 1.99.0, Node 22, pnpm 12.17.0.
+  - `just check xtask` → exit 0 (cargo fmt check; clippy `-D warnings`;
+    xtask 16 tests; `hygiene: OK (39 files scanned)`;
+    `secrets: OK (65 files scanned)`; `cargo deny check` → advisories/bans/
+    licenses/sources ok; `cargo audit` → 0 vulnerabilities, 379 crate deps;
+    Prettier check; ESLint 0 warnings; `svelte-check` 0 errors/0 warnings;
+    Vitest 7 passed; SvelteKit SPA build succeeded).
+  - `cargo clippy -p swarm-app --all-targets --all-features -j 2 -- -D warnings`
+    → exit 0.
+  - `pnpm --dir apps/app exec tauri build --debug --no-bundle` → exit 0,
+    built `target/debug/swarm-app.exe` with embedded UI.
+  - `RUSTUP_TOOLCHAIN=1.95.0 cargo check -p xtask --all-targets --all-features -j 2`
+    → exit 0. `cargo metadata` lists 379 locked packages; none declares
+    `rust-version` above 1.95 (highest 1.92 for tauri/tao/libappindicator-sys).
+  - Pre-commit hook (enabled via `git config core.hooksPath .githooks`): with a
+    temporary `value.unwrap()` staged in `xtask/src/lib.rs`, `cargo clippy -p
+    xtask ... -- -D warnings` exited 101 and `git commit` was blocked by the
+    hook at `pre-commit: clippy xtask` (exit 1); temp change reverted.
+  - Bad-license gate: adding `synfx-dsp = "0.5.6"` (GPL-3.0-or-later) to
+    `xtask/Cargo.toml` made `cargo deny check licenses` fail with
+    `error[rejected]: failed to satisfy license requirements` (`license is not
+    explicitly allowed`) and `licenses FAILED` (exit 4); temp change and lockfile
+    reverted. Also confirmed a compiling warning fails clippy, and an unused
+    local path crate is ignored by `[licenses.private] ignore = true` (workspace
+    crates are covered by the workspace license declaration, not cargo-deny).
+  - `just check xtask` covers the same non-Rust gates CI runs; CI calls
+    `just check` without an argument for the full workspace.
+- Not verified: GitHub Actions workflows have not run (no remote configured):
+  the Windows/macOS/Ubuntu `check` matrix and the Ubuntu `msrv` job need a push
+  to a GitHub remote (human step: push `phase/0-foundations`, confirm all four
+  jobs are green). macOS and Linux local toolchains, WebKitGTK, WKWebView, and
+  signed/bundled installers were not exercised. Android build job is deferred
+  to T0.3 when the Android project is initialised.
+- Sources: Tauri v2 prerequisites
+  (https://v2.tauri.app/start/prerequisites/), `dtolnay/rust-toolchain`
+  `action.yml`, `pnpm/setup` README, `taiki-e/install-action` `TOOLS.md`,
+  GitHub API release/tag metadata for pinned action SHAs, repository files.
+- Commit: 9af1e36 (work; this entry is committed separately).
+- Next: T0.2 engine evaluation spike.
+
+## 2026-12-27 15:16 — T0.2 Engine evaluation spike — Needs human verification
+
+- Last job done: Built the throwaway, unshipped harness crate `spikes/engine`
+  (own `[workspace]`, GPL-3.0-or-later, `librqbit = "=9.1.0"` with
+  `default-features = false`, features `rust-tls` + `http-api-client`) with five
+  scenarios (`local`, `scale`, `persist`, `public`, `seed`), ran them on the
+  release binary, cross-compiled the engine for `aarch64-linux-android`, and
+  recorded the verdict in `docs/adr/0002-engine-evaluation.md` (Accepted):
+  **Go on librqbit 9.1.0** embedded, never enabling `http-api`; `rust-tls`
+  mandatory; Android API 24; default `TcpOnly`/`TcpAndUtp` (no `UtpOnly` on
+  Windows until the unreleased `librqbit-utp` PR #4 ships); public-swarm
+  listeners raise `max_pending_incoming_handshake_checks` to 4096 and retry
+  peers added by address with fresh injection/attempt (failed outgoing peers
+  retry only on a 10 s-min ×6 exponential backoff, 24 h cap). The ADR gap
+  matrix answers every "?" in TASK.md §5 with Y/N/Partial, evidence, ladder
+  step and effort estimate. Also fixed `.githooks/pre-commit` to lint
+  standalone-workspace crates via their own `--manifest-path` (the hook only
+  knew root workspace members and failed on `engine-spike`).
+- Files: `spikes/engine/{Cargo.toml,Cargo.lock,README.md,src/{main,util,local,scale,persist,public}.rs}`,
+  `docs/adr/0002-engine-evaluation.md`, `.githooks/pre-commit`, `TASK.md`
+  (Status Board T0.2 → `Needs human verification`).
+- Verified: Windows 11, Rust 1.99.0, librqbit 9.1.0, NDK 28.2.13676358.
+  - `just check` (whole workspace) → exit 0 (fmt; clippy `-D warnings`; tests;
+    `hygiene: OK (46 files scanned)`; `secrets: OK (76 files scanned)`;
+    `cargo deny check`; `cargo audit`; Prettier; ESLint; `svelte-check`;
+    Vitest; SPA build). `cargo fmt --manifest-path spikes/engine/Cargo.toml --
+    --check` → exit 0; `cargo clippy --manifest-path spikes/engine/Cargo.toml
+    --all-targets --all-features -j 2 -- -D warnings` → exit 0; release rebuild
+    + `local` scenario → exit 0 after the clippy cleanup; Prettier check on
+    ADR-0002 and `spikes/engine/README.md` → exit 0.
+  - `local` (60.8 s, exit 0): URL/magnet add and SHA-256 verification,
+    pause/resume + per-torrent limit (512 KiB/s, 5,060 ms), global limit change
+    256 KiB/s → 1 MiB/s, file selection (`only_files`/`update_only_files`),
+    blocklist (0 peers, tracker still contacted), bind device (Windows error
+    recorded), IPv6 loopback, live uTP, dead-peer uTP (`UtpOnly` fails,
+    `TcpAndUtp` recovers in 876 ms), delete, piece order (45/48 common pieces
+    before rare half → sequential, rarest-first false), streaming (TTFB 5 ms,
+    seek 254 ms, 32 MiB window in order, tail piece last → tail priority false).
+  - `scale` (9.6 s): 500 torrents — generate 563 ms, add paused 1,664 ms,
+    unpause all 1,003 ms, stop 1,012 ms, restore `session_new` 1,199 ms; working
+    set +24.1 MB live (48 KB/torrent), +26.5 MB restored; list calls
+    0.24–1.04 ms; persisted state 171,904 B.
+  - `persist` (26.4 s): fastresume restart read 493 KB in 15 ms vs 537 MB in
+    619 ms with fastresume off; hard-killed leecher resumed with no re-hash
+    (startup read 821 KB, 29 ops) and at most the ~10.4 MiB unflushed bitfield
+    window re-downloaded; final SHA-256 matched.
+  - `public` run #3 (386.8 s, exit 0): Debian 13.8.0 netinst ISO 794,820,608 B,
+    SHA-256 matched; magnet preview 3,682 ms (614 peers, 157 IPv6); download
+    244,104 ms at 3.26 MB/s (TCP v4 437 successes, TCP v6 86); seeding to the
+    local leecher: attempt 1 timed out at 0 B (peer dead after 3 handshake
+    errors), attempt 2 completed in 7,044 ms, upload delta 794,820,608 B;
+    persisted 61,505 B; working set 39 MiB. Runs #1 and #2 are recorded in the
+    ADR for transparency (run #1 303.6 s at 2.62 MB/s; run #2 241.5 s but seed
+    timed out at 0 B with the default cap).
+  - `seed` (restores the persisted public download): plain 7,031 ms; 600
+    silent loopback connections with the default cap 256 → timeout at 0 B
+    (peer dead, `connection_attempts: 1`); same flood with cap 4096 → 7,226 ms;
+    SHA-256 matched in the two successful runs.
+  - Cross-compile `--target aarch64-linux-android` (API 24, NDK clang) → exit 0
+    in 427.4 s; 20,353,424 B ELF64 AArch64 PIE, SHA-256
+    `b70f55b3…450ee1`. API 21 link fails (undefined `getifaddrs`,
+    `freeifaddrs`, `stderr`, `pwritev`); `default-tls` fails in `openssl-sys`
+    0.9.119 (no OpenSSL), `rust-tls` builds with `aws-lc-sys 0.48.0`.
+  - Cleanup: deleted `spikes/engine/out/`, `spikes/engine/target/` (2,502.2 MB)
+    and the root `target/` (3,982.4 MB) after the gates passed — 6,484.6 MB
+    reclaimed; reports/logs were transcribed into ADR-0002 before deletion.
+- Not verified: GitHub Actions CI matrix (no remote configured — human step:
+  push `phase/0-foundations` and confirm green); Linux/macOS runtime; UPnP
+  against a real router; live SOCKS5 proxy; LSD, PEX, watch folder, tracker
+  options, v2/hybrid/web seeds (source-verified only); force-recheck workaround
+  end-to-end (T1.2 test); running the engine on Android (T0.3); the failed
+  first seed attempt in public run #3 is inferred, not proven, to be handshake
+  starvation because pending-check counts are not exposed.
+- Sources: `TASK.md` §3.4/§5/§6 T0.2; `AGENT.md` §0.2, §8, §12, §16; librqbit
+  9.1.0 and sibling crate sources in the local cargo registry (citations in
+  ADR-0002); `https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/`
+  (`debian-13.8.0-amd64-netinst.iso.torrent`, `SHA256SUMS`); GitHub
+  `ikatson/rqbit` and `ikatson/librqbit-utp` PRs and issues (checked
+  2026-12-27); Tauri 2 Google Play guide (Android 7.0 / API 24).
+- Commit: 17c29a7 (work; this entry is committed separately).
+- Next: T0.3 Tauri mobile spike (ADR-0003).
+
+## 2026-12-28 00:58 — T0.3 Tauri mobile spike — Needs human verification
+
+- Last job done: Built the Tauri 2 Android hello-torrent spike and recorded
+  ADR-0003. Added the workspace plugin `tauri-plugin-platform-android` (Rust
+  `plugin::Builder` + Kotlin `PlatformPlugin`, `SwarmForegroundService` of type
+  `dataSync`, `SwarmForegroundState` snapshot, `SwarmNotifications` channel and
+  Pause/Resume/Stop actions, manifest/resources), the throwaway `hello.rs`
+  engine/poller (librqbit 9.1.0 session over app-specific external storage
+  `<getExternalFilesDir>/swarm/{downloads,session,hello-state.json,hello-status.json}`,
+  rate limit, persisted state, launch extras) and the Svelte hello page
+  (`src/lib/ipc.ts`, `+page.svelte`). Extended `spikes/engine` with the `serve`
+  seeder/tracker scenario and `justfile` with `android-init`/`android`.
+  Recorded the ringbuf advisory analysis (RUSTSEC-2026-0293) in `deny.toml` and
+  `.cargo/audit.toml`, added `.tauri` to hygiene/secrets/gitignore and a
+  version to the plugin path dependency (cargo-deny wildcard).
+- Files: `plugins/platform-android/**`, `apps/app/src-tauri/src/{lib.rs,hello.rs}`,
+  `apps/app/src-tauri/Cargo.toml`,
+  `apps/app/ui/{package.json,src/lib/ipc.ts,src/routes/+page.svelte}`,
+  `spikes/engine/{src/serve.rs,src/main.rs,src/util.rs,README.md}`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `justfile`, `Cargo.toml`,
+  `Cargo.lock`, `pnpm-lock.yaml`, `deny.toml`, `.cargo/audit.toml`,
+  `.gitignore`, `xtask/src/{hygiene.rs,secrets.rs}`, `xtask/tests/hygiene.rs`,
+  `TASK.md`.
+- Verified: `just check` exit 0 (fmt, clippy `-D warnings`, Rust tests
+  swarm-app 4 / plugin 6 / xtask 9+7, hygiene 65 files, secrets 102 files,
+  cargo deny advisories/bans/licenses/sources ok, cargo audit with one allowed
+  unmaintained warning, prettier, eslint, svelte-check 0 errors/0 warnings,
+  7 UI tests, SPA build). Android: debug x86_64 APK built (249.3 MB universal,
+  targetSdk 37, minSdk 24) and installed on AVD `Medium_Phone_API_36.1`
+  (Android 16 / API 36): cold-start HTTP torrent add + 64 MiB download with
+  matching SHA-256; notification Pause/Resume/Stop via real taps; screen-off
+  survival (progress 28.8 -> 38.8 MB in 10 s, `isForeground=true`,
+  foregroundId 4201, `dataSync`); `kill -9` at 90.2% and cold relaunch
+  restored from fastresume to seeding (SHA matched; seeder 68,583,424 B
+  uploaded = 102.2%); Wi-Fi-only pause on LTE and resume on Wi-Fi; cleartext
+  proof (APK rebuilt with `usesCleartextTraffic=false` still fetched
+  `http://10.0.2.2` torrent/tracker and downloaded all 64 MiB; seeder
+  67,108,864 B = 1.0x, announces 82). Memory PSS: 118,251 KiB UI-only stopped;
+  125,920 KiB background/screen-off active download; 134,108 KiB seeding;
+  170,586-179,764 KiB foreground/stalled runs. Battery window (46.1 s,
+  simulated unplugged, screen off, active 1 MiB/s): emulator computed drain
+  0 mAh (unusable), app UID 0.00119 mAh, CPU 5.01 s, 36 notification
+  wakelocks 7.80 s, Wi-Fi 37.98 MB rx / 451 KB tx; a 62 s stalled run showed
+  49 wakelocks 9.88 s. The 6 h `dataSync` timeout was not waited out.
+  Cleanup after gates (reclaimed 15,401 MB): deleted `spikes/engine/out`
+  (192.0 MB), `spikes/engine/target` (1,386.5 MB), root `target`
+  (12,554.8 MB), gitignored `gen/android` (1,248.9 MB), plugin `.tauri` and
+  `build` (0.9 MB), and temporary logs/screens/measurement directories
+  (~18.1 MB); the Android emulator was killed and Gradle daemons stopped.
+- Not verified: physical Android device (none attached; run the same APK and
+  flow on hardware); `ACCESS_LOCAL_NETWORK` runtime grant/deny on Android 17 /
+  API 37 (no system image; state normalised to `unknown` on API 36); real 6 h
+  `dataSync` timeout and deep-Doze behaviour (45 s window stayed
+  `mState=INACTIVE`); real battery drain; iOS (not built per H3; foreground-only
+  feasibility and App Store risk documented in ADR-0003); a second download
+  against the same seeder stalled at 4 MiB in one measurement run and was not
+  reproduced in the clean run (re-check in T1.2 with an in-process seeder);
+  Android build emits one `unused_must_use` warning from Tauri's mobile entry
+  wrapper (documented in ADR-0003, T7.1 follow-up). Human: confirm the
+  RUSTSEC-2026-0293 reachability-based ignore in `deny.toml`.
+- Sources: ADR-0003 (Android FGS timeout/types and local-network docs, Apple
+  guideline 2.5.4, background task docs, TorrentFreak 2009, librqbit /
+  librqbit-utp / tauri-macros source paths); TASK.md T0.3; AGENT.md §0, §3.2,
+  §12, §16.
+- Commit: f352b27 (work; this entry is committed separately).
+- Next: T0.4 Playback capability spike (ADR-0004).
+
+## 2026-12-28 01:55 - T0.4 Playback capability spike - Needs human verification
+- Last job done: Built the 32-clip matrix generator (`tools/make_matrix.py`;
+  ffmpeg N-121583, 2 s, 160x90, 12 MP4 + 12 MKV codec rows, 2 WebM rows, 2
+  multi-audio rows, 4 embedded-subtitle rows, external `en.vtt` on 3 rows;
+  1,497,220 bytes), the auto-run browser harness, a standalone loopback Range
+  server with token prefix/Host check/206/416 and result collection, a
+  WebView2 WinForms host, a Gradle Java spike app with `WebViewActivity` and
+  `Media3Activity`, and a Rust libmpv C-API probe. Recorded ADR-0004: v1 ships
+  WebView Tier 1 on desktop plus libmpv as Windows Tier 2 (multi-audio,
+  embedded subtitles, codec gaps; embedding check deferred to T5.4), Media3
+  1.11.2 as Android's only in-app player, Tier 1 + "open externally" with no
+  Tier 2 on macOS/Linux in v1, and "open externally" as the fallback per cell.
+- Files: `spikes/playback/{README.md,tools/**,harness/**,server/**,
+  webview2/**,android/**,libmpv/**}`, `docs/adr/0004-playback-capabilities.md`,
+  `.gitignore`, `TASK.md`.
+- Verified: `just check` exit 0 (fmt-check, clippy `-D warnings`, workspace
+  tests, hygiene, secrets, cargo deny, cargo audit, prettier, eslint,
+  svelte-check, UI tests, SPA build); standalone `server` and `libmpv` crates
+  each pass `cargo fmt --check`, `cargo clippy --all-targets --all-features
+  -j 2 -- -D warnings`; server `cargo test -j 2` 4/4. Server manual checks: 206
+  `Content-Range: bytes 0-99/35216`, 416, 404 bad token, harness/subs 200.
+  WebView2 159.0.4402.78: 32/32 played, pixel 144/144, >=5 vfc frames, decoded
+  audio+video bytes > 0 (AC-3 audio 21,504 B on all 8 rows), external VTT
+  cues=2 on 3 rows, embedded `textTracks` empty, `audioTracks` unsupported.
+  Android 16 emulator WebView 134.0.6998.135: 32/32 video, 24/32 audio; 8 AC-3
+  rows audio bytes 0; external cues=2; embedded textTracks empty; no
+  audioTracks. Media3 1.11.2: 32/32 READY and played >=500 ms; 8 AC-3 rows
+  audio track unsupported; MKV multi-audio switch to Opus (ja) advanced
+  595->1240 ms; MP4 multi-audio switch blocked by unsupported AC-3; embedded
+  MP4 `mov_text`, MKV SubRip and ASS selectable via override; WebM embedded
+  WebVTT exposed no text group; external VTT selectable. libmpv
+  v0.42.0-269-gafd386480 (client API 2.7, null VO/AO): 32/32 loaded and played,
+  all audio/subtitle tracks enumerated with codecs/languages/titles. Playwright
+  WebKit 1.66.1 (supplementary only, not WKWebView/WebKitGTK): 11/32 played
+  (MP4 H.264/HEVC/VP9, MP4 multi-audio, MP4 embedded), 7 AV1 rows failed with
+  MediaError 3, 14 rows timed out waiting for metadata. A first commit attempt
+  was rejected by the pre-commit hook (`collapsible_if` in `libmpv`); fixed,
+  reformatted and re-run clean, then committed. Cleanup: stopped server,
+  emulator and Gradle, deleted `spikes/playback/out` (1.7 MB), `server/target`
+  (14.3 MB), `libmpv/target` (3.1 MB), Android `build`/`.gradle` (12.9 MB),
+  `webview2/bin|obj` (2.5 MB), `gen/android` (0.3 MB), root `target` (19.1 MB),
+  temp `swarm-t04*` (285.4 MB) and Playwright browsers (186.0 MB): 525.2 MB
+  measured; root `target` was recreated by the gates.
+- Not verified: real WKWebView (macOS) and WebKitGTK (Linux): run the harness
+  in a real host and record results (Playwright WebKit is not a substitute);
+  physical Android device and API 37 system image (emulator used, no AC-3
+  decoder and software codecs); on-screen libmpv embedding (probe used
+  `vo=null`/`ao=null`) and libmpv audio/subtitle switching via properties
+  (only enumeration and external `sub-add` verified); WebView2 playback on
+  machines without the HEVC/VP9/AV1/Web Media Store extensions; long-GOP
+  seeking, 4K/HDR, and ASS styling. Human steps are in
+  `spikes/playback/README.md`; update ADR-0004 Tables A/B after runs.
+- Sources: ADR-0004; TASK.md T0.4 and section 3.5; WebM container guidelines
+  and FAQ, webm-discuss 2013-07-17 thread; Media3 1.11.2 Maven POM/AAR and
+  `javap` signatures; crates.io `tauri-plugin-libmpv` 0.3.2; shinchiro
+  mpv-winbuild-cmake 20261210 dev archive.
+- Commit: 0cd9125 (work; this entry is committed separately).
+- Next: T0.5 Prowlarr contract spike (ADR-0005).
+
+## 2026-12-28 02:13 - T0.5 Prowlarr contract spike - Needs human verification
+- Last job done: No Docker/Podman, WSL distro or admin rights on this host, so
+  the T0.5 Docker run was replaced by the official Prowlarr 3.2.1.5871 Windows
+  core build (GitHub zip 119,633,232 B, SHA-256 4C95884A...C71D9, .NET 10.0.16)
+  on loopback 127.0.0.1:9696 with a fresh data dir, plus the local Torznab stub
+  `spikes/prowlarr/torznab_stub.py` on 127.0.0.1:47900 (4 synthetic releases,
+  healthy/failing/slow personalities, valid 299 B torrent, infohash
+  e518da0db3c42d45b23fcac724077c37b2b1278b). Wrote `spikes/prowlarr/capture.py`,
+  which added 3 Torznab indexers (ids 1-3) to a fresh Prowlarr and recorded 32
+  requests into `fixtures/prowlarr/` (27 files: 24 JSON response bodies,
+  `download.torrent`, 1 XML 429 body, `capture.json`; 6 metadata-only empty-body
+  cases), scrubbing both API keys, proxy `link` values and host paths. Captured
+  healthy status/indexers/search (4 results, categories, paging, empty), health,
+  indexerstatus, proxy .torrent download (200 application/x-bittorrent, 299 B,
+  infohash matches search, header-auth variant 200, no-key 401), 401 empty
+  bodies, unknown-route 404, RFC 7807 validation 400, indexer-test 400, slow
+  indexer timeout (13.97 s, 200 partial results), failing indexer swallowed
+  (200 partial results), all-failing 200 [], all-blocked 400 and health error
+  "All indexers are unavailable due to failures", proxy 404/500 JSON, proxy
+  429 XML + Retry-After, and indexer test failure embedding the upstream URL
+  with the key scrubbed. Recorded ADR-0005: hand-written minimal Prowlarr v1
+  client over reqwest(rustls)+serde (no OpenAPI exists; schema is 6.5 MB of
+  658 indexer definitions), `X-Api-Key` header for API and proxy download
+  (apikey query stripped), `indexerIds=-2` for all torrent indexers (-1 is
+  Usenet), typed model, error taxonomy (Unreachable, Unauthorized, Timeout,
+  AllIndexersUnavailable, PartialIndexerFailure, IndexerBackoff,
+  DownloadRejected, InvalidRequest, NotFound, UnexpectedStatus/InvalidResponse),
+  timeouts/retries/cancellation rules, SSRF notes, and T4.2 wiremock/contract
+  test plan. Added unverified Docker equivalent `spikes/prowlarr/compose.yaml`
+  pinned to lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174 (tag checked via
+  Docker Hub API; image never pulled). Added `__pycache__/` and `*.pyc` to
+  `.gitignore` and amended the work commit to drop stray `.pyc` files.
+- Files: `docs/adr/0005-prowlarr-contract.md`, `fixtures/prowlarr/**`,
+  `spikes/prowlarr/{README.md,capture.py,torznab_stub.py,compose.yaml}`,
+  `.gitignore`, `TASK.md`.
+- Verified: `capture.py` was run from fresh Prowlarr data dirs three times;
+  the first two exposed script bugs (scrubbed `downloadUrl` reused for the real
+  proxy fetch; failed indexer-test capture blocking provider 1 before the
+  download captures), both fixed, and the third run exited 0. Two earlier
+  exploratory probe runs also matched the recorded statuses, bodies and
+  infohash. Manifest parses (25 JSON files valid), proxy torrent
+  SHA-256 99742027800027648209d15f269a3460f43dd9cec35ec2f1e09cf2bf495f0ca5,
+  bencode infohash equals search `infoHash`; stub upstream bytes identical;
+  download with `X-Api-Key` header and no `apikey` query returned the same 299
+  bytes; no raw keys (`swarm-t05-local-test-key`, `local-torznab-key`) or
+  username in `fixtures/prowlarr`; pre-commit hook passed fmt, hygiene,
+  secrets, prettier on work commit. Prowlarr and stub stopped, temp
+  `%TEMP%/swarm-t05` deleted (418,427,521 B = 399.0 MB reclaimed).
+- Not verified: Docker/compose run (no Docker on host) and live Docker test;
+  repeated `categories` query keys (same ASP.NET Core List<int> binder as
+  verified repeated `indexerIds`, not captured); upstream-500 proxy download
+  body (seen during probing as 500 RSS XML "Download failed", not in fixtures);
+  Prowlarr versions other than 3.2.1.5871; HTTPS/reverse-proxy/urlBase setups;
+  T4.2 contract tests are planned, not yet written (Phase 4). Human step:
+  optionally run `docker compose -f spikes/prowlarr/compose.yaml up -d` on a
+  Docker host and re-run capture.py to confirm parity.
+- Sources: ADR-0005; fixtures/prowlarr/capture.json; Prowlarr develop source
+  (SearchController.cs, SearchResource.cs, ReleaseSearchService.cs,
+  NewznabController.cs, DownloadMappingService.cs, TorznabRssParser.cs,
+  NewznabCapabilitiesProvider.cs, IndexerCapabilitiesCategories.cs,
+  HealthController.cs, IndexerStatusController.cs, IndexerStatusCheck.cs,
+  IndexerCheck.cs); Prowlarr release page; Docker Hub tags API for
+  linuxserver/prowlarr.
+- Commit: 1f7e69d (work; this entry is committed separately).
+- Next: T0.6 M3E feasibility spike (ADR-0006).
+
+## 2026-12-28 02:50 - T0.6 M3E feasibility spike - Needs human verification
+- Last job done: Ported the needed androidx.graphics.shapes 1.1.0 subset
+  (RoundedPolygon, Rounding, measure, feature mapping, DoubleMapper, Morph,
+  MaterialShapes recipes, SVG path serializer) to strict TypeScript in
+  packages/ui/src/lib/shapes/ and exported it from @swarm/ui. Generated the
+  golden fixture fixtures/m3e/reference.json (223,014 bytes) from the real
+  Kotlin library via JDK 21 + the published AAR (classes.jar sha256
+  3277C8A0...D0D2E) and committed the generator; a clean recompile reproduced
+  the fixture byte-for-byte (sha256 6705406A...45CB3E). Built the Svelte 5
+  prototype harness in spikes/m3e/harness (loader: SVG path, Canvas 2D, CSS
+  clip-path: path(); wavy progress: SVG path + clipPath, Canvas 2D; reduced
+  motion static alternatives; auto benchmark POSTing payloads to
+  spikes/m3e/bench_server.py), plus spikes/m3e/cdp_bench.py for throttled
+  headless Chrome and spikes/m3e/README.md. Measured 7 payloads in
+  spikes/m3e/results/ (5 valid, 2 excluded exploratory emulator runs kept for
+  transparency). ADR-0006 selects the TypeScript port and Canvas 2D primary
+  rendering with SVG static reduced-motion paths and rejects WASM and CSS
+  clip-path.
+- Files: fixtures/m3e/reference.json; spikes/m3e/**;
+  packages/ui/src/lib/shapes/**; packages/ui/src/lib/index.ts;
+  packages/ui/tsconfig.json; pnpm-workspace.yaml; pnpm-lock.yaml;
+  docs/adr/0006-m3e-shapes.md; .gitignore; .prettierignore; TASK.md.
+- Verified: pnpm --filter @swarm/ui test -> 2 files, 36 tests passed
+  (9 shapes + 8 morphs vs Kotlin reference; tolerance 1e-5; 1e-6 fails at
+  1.11e-6 worst deviation); pnpm lint, pnpm format:check, pnpm typecheck,
+  pnpm test -> all exit 0; pnpm --filter @swarm/m3e-harness build -> 82.9 kB
+  JS (30.4 kB gz) + 2.5 kB CSS; Chrome 159 412x915 @2.625 software-raster
+  60 Hz runs: 60.0 fps at CPU 1x and 6x for all scenarios (combined-svg
+  59.76 fps at 6x, 1 interval >25 ms), 14.6-23.2 fps at CPU 20x with Canvas
+  5.5-6.1 ms render avg vs SVG 9.7-10.3 ms and clip-path 8.6 ms; unthrottled
+  headless Chrome 143.4-143.6 fps, render avg 0.09-0.31 ms. Android emulator
+  (AVD Medium_Phone_API_36.1, Android 16, 4 vCPU, 4 GB, SwiftShader software
+  GPU, WebView 134.0.6998.135, 411x914 CSS @2.625, 60 Hz, settle 5 s / warmup
+  1.5 s / measure 4 s): loader-svg 56.75 fps, loader-canvas 55.02,
+  loader-clip-path 55.0, wavy-svg 50.75, wavy-canvas 55.0 (no interval
+  >50 ms), combined-svg 45.56; JS render avg 0.27-0.65 ms. Android mid-run
+  screenshot showed the Canvas loader drawing a morphed shape. Reduced motion:
+  Chrome --force-prefers-reduced-motion --dump-dom showed
+  data-reduced-motion="static" and all components data-renderer="static";
+  normal page showed animated svg/canvas/clip-path; screenshots of both modes
+  inspected. Bench server stopped, emulator stopped, temp %TEMP%/swarm-t06 and
+  repo build outputs (harness/dist, playback android build/.gradle) deleted:
+  115,879,787 bytes (110.5 MiB) reclaimed.
+- Not verified: sustained 60 fps (or 30 fps fallback trigger) on a physical
+  low-end Android device (emulator uses SwiftShader software rendering and
+  reached only 51-57 fps single-component, 45.6 fps combined); WebView2,
+  WKWebView and WebKitGTK rendering; prefers-reduced-motion on Android WebView;
+  determinate loading indicator prototype (engine has circle -> softBurst
+  morph; Compose pre-rotates circle 18 degrees, left to T2.2); wavy progress
+  geometry is a sine-band approximation, not pixel-parity with Compose. Human
+  steps are in spikes/m3e/README.md and ADR-0006: build the harness, run
+  bench_server.py, adb reverse tcp:47951 tcp:47951, open
+  /?bench=1&label=low-end-<device>&measure=10000&warmup=2000&settle=5000 on
+  the phone, accept fps >= 58 with p95 <= 17.5 ms and zero >50 ms intervals or
+  apply the documented 30 fps fallback, toggle Android reduce motion and
+  confirm static SoftBurst/flat bar.
+- Sources: ADR-0006; spikes/m3e/README.md; fixtures/m3e/reference.json;
+  androidx.graphics:graphics-shapes-android:1.1.0 AAR + sources jar
+  (Google Maven), kotlin-stdlib 2.0.21, collection-jvm 1.5.0; MaterialShapes.kt
+  and LoadingIndicator.kt on androidx-main (fetched 2026-12-28); TASK.md T0.6
+  and section 4 research notes; results payloads listed in ADR-0006.
+- Commit: 480f8e7 (work; this entry is committed separately).
+- Next: T0.7 IPC contract and codegen (ADR-0007).
+
+## 2026-12-28 03:35 - T0.7 IPC contract and codegen - Needs human verification
+- Last job done: Evaluated `tauri-specta` 2.0.0-rc.30 and selected it over a
+  `specta`/`ts-rs` custom build step (ADR-0007). Added the pure contract crate
+  `crates/swarm-ipc` (`AppError` `{ code, message_key, details }` with sorted
+  string tokens and `CODE_*`/message-key constants, `EventEnvelope<T>`
+  `{ protocolVersion, seq, emittedAtMs, payload }`, `IPC_PROTOCOL_VERSION = 1`,
+  sample request/response/snapshot/delta DTOs, deterministic `sample_roundtrip`
+  validation). Migrated all 13 hello commands to one Tauri Specta
+  `builder()` with `collect_commands!`, removed `HelloError` (typed `AppError`
+  envelopes with `error.hello.*` keys and token-only details; `last_error` and
+  `lifecycle_error` are `Option<AppError>`), and added the
+  `ipc_sample_roundtrip` command streaming snapshot seq 1 + delta seq 2 over a
+  per-call `Channel<EventEnvelope<SampleStreamEvent>>`. Added the
+  `export_bindings` binary (`--write`/`--check`, temp-file byte compare) with
+  `just bindings` / `just bindings-check`, both `bindings-check` inside
+  `just check`. Replaced the hand-written `apps/app/ui/src/lib/ipc.ts` with
+  `apps/app/ui/src/lib/ipc/`: generated `bindings.ts` (25,299 bytes, 14
+  commands, committed), `errors.ts` (envelope normalization, `ipc_unavailable`
+  fallback, English message catalog), `projection.ts` (snapshot replaces;
+  delta only when current and `seq == lastSeq + 1`; rejections mark stale;
+  fresh channel starts from the empty projection), `index.ts` (normalized
+  wrappers and `runSampleRoundtrip` with one fresh-channel retry), plus Vitest
+  tests. Added the "IPC contract self-test" card to the hello page and Vitest
+  (`apps/app/ui/vitest.config.ts`, `src/test-setup.ts`). Excluded generated
+  bindings from Prettier/ESLint and passed `--no-warn-ignored` in the
+  pre-commit ESLint step so staging the generated file does not fail the hook.
+- Files: `crates/swarm-ipc/**`; `apps/app/src-tauri/{Cargo.toml,src/ipc.rs,
+  src/hello.rs,src/lib.rs,src/bin/export_bindings.rs,tests/ipc_roundtrip.rs}`;
+  `apps/app/ui/src/lib/ipc/**`; `apps/app/ui/src/routes/+page.svelte`;
+  `apps/app/ui/{package.json,tsconfig.json,vitest.config.ts,src/test-setup.ts}`;
+  `plugins/platform-android/{Cargo.toml,src/model.rs}`; `Cargo.toml`;
+  `Cargo.lock`; `pnpm-lock.yaml`; `justfile`; `eslint.config.js`;
+  `.prettierignore`; `.githooks/pre-commit`;
+  `docs/adr/0007-ipc-contract-and-codegen.md`; `docs/architecture.md`;
+  `CHANGELOG.md`; `README.md`.
+- Verified: `just check` (whole workspace, Rust 1.99.0) exit 0: `cargo fmt
+  --check`; workspace clippy; tests (swarm-ipc 9, swarm-app 5 lib + 2
+  integration `tests/ipc_roundtrip.rs`, platform-android 6, xtask hygiene 9 +
+  secrets 7; 0 failed/ignored); `bindings-check`; `xtask hygiene` OK (123 files);
+  `xtask secrets` OK (207 files); `cargo deny` advisories/bans/licenses/sources
+  ok with only the two pre-existing allowed warnings (`field-offset` yanked,
+  `chrono` unmaintained RUSTSEC-2026-0543); `cargo audit` exit 0 with the same
+  two allowed warnings; Prettier check; ESLint 0 warnings; `svelte-check
+  --fail-on-warnings` 0 errors/0 warnings; Vitest `@swarm/app` 2 files/16 tests
+  and `@swarm/ui` 2 files/36 tests; `vite build` static SPA. `cargo +1.95.0
+  check --workspace --all-targets --all-features --locked -j 2` exit 0
+  (Finished in 5m 20s), confirming the pinned prerelease crates on the
+  declared MSRV. Stale-binding gate verified manually: appending `// stale` to
+  `bindings.ts` made `just bindings-check` exit 1 with `... is stale; run
+  \`just bindings\` and commit the result`; restoring it exited 0. The
+  mock-runtime test asserts typed response, snapshot/delta envelopes and order,
+  and exact error JSON; UI Vitest drives the generated command via `mockIPC`
+  and the real `Channel`. Pre-commit hook (fmt, hygiene, secrets, changed-package
+  clippy, Prettier, ESLint) passed on the work commit.
+- Not verified: the round-trip inside a live Tauri WebView (Windows WebView2,
+  macOS WKWebView, Linux WebKitGTK, Android WebView); automated coverage uses
+  Tauri's mock runtime, `mockIPC` and the real `Channel`, plus `vite build`.
+  GitHub Actions matrix not run (no remote configured; the same `just check`
+  runs locally). The 2-4 Hz stats coalescing cadence belongs to the Phase 1
+  engine stream. Human steps: with the repo remote configured, run `just
+  bindings-check` (or `just check`) and confirm CI passes on all three desktop
+  OSes; run `just dev` (or an Android build via `just android`) and press "Run
+  sample command" on the hello page; expect projection `current`, label
+  `swarm`, counter `7`, last sequence `2`, attempts `1`, envelopes `2`.
+- Sources: `docs/adr/0007-ipc-contract-and-codegen.md`; crates.io API metadata
+  for `tauri-specta` (newest `2.0.0-rc.30`, max stable `1.0.2`, MIT); local
+  cargo registry sources for `tauri-specta` 2.0.0-rc.30, `tauri-specta-macros`
+  2.0.0-rc.30, `tauri-specta-pin` 0.1.1, `specta` 2.0.0-rc.29,
+  `specta-typescript` 0.0.16, `specta-serde` 0.0.16; Tauri 2.13.1 mock-runtime
+  and channel sources; `@tauri-apps/api` 2.13.0 `Channel` and `mocks` APIs;
+  `TASK.md` T0.7, D9 and section 3.3; `AGENT.md` sections 4, 7, 9, 11, 12.
+- Commit: 6888c6b (work; this entry is committed separately).
+- Next: Phase 0 gate report; await human approval before Phase 1 (T1.1).
+
+## 2026-12-28 10:50 - Phase 0 gate follow-up: remote CI green, advisory proof, RC pins, unverified register - Needs human verification
+- Last job done: Added the `origin` remote
+  (`https://github.com/CoreCoderX/Swarm.git`; the repository existed empty)
+  and pushed `phase/0-foundations`. CI run `52226363955` (head `a0706a6`)
+  passed `check (windows-latest)` and `msrv (1.95.0)` but failed
+  `tests/ipc_roundtrip.rs` on `ubuntu-latest` and `macos-latest`: the mock
+  request used `http://tauri.localhost`, which only matches the local origin
+  on Windows/Android; Unix resolves the local origin as `tauri://localhost`,
+  so Tauri's ACL rejected the command with
+  `ipc_sample_roundtrip not allowed. Plugin not found`. Fixed `invoke()` in
+  `apps/app/src-tauri/tests/ipc_roundtrip.rs` to select the local origin with
+  `cfg!(any(windows, target_os = "android"))` (Tauri's documented test
+  pattern) in `7773201`. Re-verified from source that RUSTSEC-2026-0293 is
+  **unreachable** and recorded the evidence in ADR-0003 (and cross-references
+  in `deny.toml` / `.cargo/audit.toml`) in `297e822`; the project owner
+  accepted the exact `tauri-specta` `2.0.0-rc.30` / `specta` `2.0.0-rc.29` RC
+  pins and ADR-0007 records that acceptance. Pushed both commits; CI run
+  `52229604947` (head `297e822`) is **green: all four jobs passed**
+  (`check` on ubuntu-latest, macos-latest, windows-latest; `msrv (1.95.0)`).
+- Files: `apps/app/src-tauri/tests/ipc_roundtrip.rs`;
+  `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/adr/0007-ipc-contract-and-codegen.md`; `deny.toml`;
+  `.cargo/audit.toml`; `PROGRESS.md`.
+- Verified: `cargo test -p swarm-app --test ipc_roundtrip -j 2` -> 2 passed
+  on Windows after the origin fix; `cargo fmt --all -- --check` exit 0;
+  pre-commit hook passed on `7773201` and `297e822`. GitHub Actions run
+  `52229604947` (head `297e822`) -> success on all four jobs (clean clone
+  `just check` on Ubuntu, macOS, Windows and Rust 1.95.0 MSRV check).
+  RUSTSEC-2026-0293 source verification: advisory affects `ringbuf < 0.5.2`
+  `Consumer::skip`/`clear` only when an element `Drop` panics before
+  `advance_read_index`; `cargo tree -i ringbuf --locked` shows only
+  `ringbuf v0.4.8 <- librqbit-utp v0.7.0 <- librqbit v9.1.0 <- swarm-app`;
+  `librqbit-utp-0.7.0` only instantiates `SharedRb<Heap<u8>>`
+  (`src/stream_tx.rs:129`), never calls `clear()`, and only calls `skip()`
+  via `UserTx::truncate_front` (`src/stream_tx.rs:83`) from
+  `stream_dispatch.rs:1000-1001`; `u8` has no `Drop` impl so the panicking
+  drop cannot occur. The ignore stays with T9.1 re-checking on updates.
+- Not verified (register; all remain `Needs human verification` in
+  `TASK.md`):
+  - **Due before Phase 0 merge / repository settings (human):** branch
+    protection requiring CI and the "intentionally bad PR is blocked" check
+    on GitHub (local `cargo deny` license rejection and pre-commit clippy
+    rejection were verified in T0.1, but no bad PR was opened on GitHub).
+  - **Due Phase 1 (T1.2):** engine runtime on Linux/macOS (CI will run the
+    new T1.2 tests there; T0.2 ran on Windows only); force-recheck workaround
+    end-to-end (forget keep-files + re-add); shutdown-during-download resume
+    without full re-hash; second-download stall re-check with an in-process
+    seeder.
+  - **Due Phase 2 (T2.2 / T2.3):** live Tauri WebView IPC round-trip
+    (WebView2, WKWebView, WebKitGTK, Android WebView) and the 2-4 Hz stream
+    cadence in the real app; sustained 60 fps (or 30 fps fallback) on a
+    physical low-end Android device, WebView2/WKWebView/WebKitGTK M3E
+    rendering, Android WebView reduced motion, determinate loading
+    indicator, wavy-progress pixel parity.
+  - **Due Phase 3 (T3.4 / T3.6):** real-router UPnP, live SOCKS5 proxy,
+    LSD/PEX/watch-folder runtime verification, v2/hybrid/web seeds,
+    protocol encryption/interface-binding gaps from ADR-0002.
+  - **Due Phase 4 (T4.2 / T4.4):** Prowlarr Docker/compose rerun, repeated
+    `categories` query keys, upstream-500 proxy download body, Prowlarr
+    versions other than 3.2.1.5871, HTTPS/reverse-proxy/`urlBase` setups.
+  - **Due Phase 5 (T5.1-T5.4):** real WKWebView and WebKitGTK playback,
+    physical Android device and API 37 system image, on-screen libmpv
+    embedding plus audio/subtitle switching, WebView2 codecs without
+    HEVC/VP9/AV1/Web Media extensions, long-GOP seeking, 4K/HDR, ASS
+    styling, physical-device streaming tail-piece behavior.
+  - **Due Phase 6 (T6.2-T6.4):** signed/bundled desktop installers and
+    signed updates on clean Windows/macOS/Linux machines.
+  - **Due Phase 7 (T7.1 / T7.3):** physical Android device run of the
+    Tauri mobile spike flow (screen-off foreground service, process-kill
+    resume), `ACCESS_LOCAL_NETWORK` grant/deny on Android 17/API 37, real
+    6 h `dataSync` timeout, deep-Doze and battery-drain measurements, the
+    Tauri mobile `unused_must_use` warning, Android Keystore `SecretStore`,
+    and the **Android build job in CI** (T0.1 bullet, deferred in ADR-0001
+    to T0.3 but not yet added to `.github/workflows/ci.yml`; emulator smoke
+    tests are T7.3).
+  - **Due Phase 9 (T9.1 / T9.2 / T9.3):** re-check RUSTSEC-2026-0293 and
+    the `tauri-specta` RC pins on dependency updates, screen-reader and
+    accessibility audits, and the 72-hour soak/chaos runs.
+- Sources: GitHub Actions API runs `52226363955` and `52229604947` plus
+  their job logs; `ringbuf-0.4.8/src/traits/consumer.rs:227-252`,
+  `librqbit-utp-0.7.0/src/stream_tx.rs:82-131`,
+  `librqbit-utp-0.7.0/src/stream_dispatch.rs:995-1001`; local advisory-db
+  `RUSTSEC-2026-0293.md`; `cargo tree -i ringbuf --locked`; project owner
+  instructions in the Phase 0 gate follow-up.
+- Commit: 7773201 (test fix) and 297e822 (advisory evidence + RC pin
+  acceptance); this entry is committed separately.
+- Next: Phase 1 (T1.1-T1.5) on `phase/1-headless-core` branched from
+  `phase/0-foundations`; librqbit is "go" per ADR-0002.
+
+## 2026-12-28 11:16 — T1.1 Domain model — Done
+- Last job done: added `crates/swarm-domain` (pure, no IO/tokio) with canonical
+  `AppError` + stable codes/message keys (re-exported by `swarm-ipc`, specta
+  behind the domain `specta` feature so generated bindings are unchanged),
+  `InfoHash` (40-hex or 32-base32 parse, lowercase hex display/serde),
+  `TorrentId` (non-zero u64), `FileIndex`, `Bytes`, `Rate`, `Percent`
+  (basis points 0..=10000), `Ratio` (hundredths, integer comparisons),
+  `TorrentState`, redacted `Secret<T>`, strict v1 `MagnetLink` parser
+  (xt/dn/tr only, caps, no credentials/v2/unknown schemes), and pure
+  `sanitize_path` / injected-probe `ensure_within_root` /
+  `resolve_download_target` (absolute, drive/UNC/backslash, colons, `.`/`..`,
+  NUL/control, `<>"|?*`, trailing dot/space, reserved Windows device names
+  incl. extensions, 255-byte components, 32-component depth, 4096-byte total,
+  symlink traversal, lexical containment).
+- Files: `Cargo.toml`; `crates/swarm-domain/` (`src/{lib,error,ids,value,
+  torrent,secret,magnet,path}.rs`, `proptest-regressions/magnet.txt`);
+  `crates/swarm-ipc/` (error module removed, re-export from domain);
+  `docs/architecture.md`; `TASK.md`; `PROGRESS.md`.
+- Verified: `cargo test -p swarm-domain -p swarm-ipc -j 2` -> swarm-domain 37
+  passed (proptest suites: magnet canonical round-trip, arbitrary text/NUL
+  rejection, safe path components stay contained, `..` always rejected,
+  arbitrary strings never panic) and swarm-ipc 6 passed;
+  `cargo clippy -p swarm-domain -p swarm-ipc --all-targets --all-features
+  -j 2 -- -D warnings` -> exit 0; `cargo run -p swarm-app --bin
+  export_bindings -j 2 -- --check` -> exit 0 (bindings unchanged);
+  pre-commit hook passed on 39364e3.
+- Not verified: non-Windows runtime behavior of `resolve_download_target`
+  (pure tests are platform-independent; Linux/macOS CI runs them); no live
+  symlink creation test because creating symlinks on Windows needs extra
+  privileges (symlink handling is covered with the injected probe).
+- Sources: `TASK.md` T1.1; `AGENT.md` §3.2/§5.2; `crates/swarm-ipc/src/
+  {lib,error,sample}.rs`; `url` 2.5.9 `form_urlencoded`; librqbit 9.1.0
+  `librqbit-core/src/{hash_id,magnet}.rs` for wire encodings.
+- Commit: 39364e3 (this docs update is committed separately).
+- Next: T1.2 Engine adapter (`swarm-engine`).
+
+## 2026-12-28 14:26 - T1.2 Engine adapter - Done
+
+- Last job done: added `crates/swarm-engine` implementing `TorrentEngine` over
+  embedded librqbit 9.1.0 (`rust-tls`, `http-api-client`; never `http-api`):
+  validated `EngineConfig` (`download_root`, optional JSON persistence dir,
+  listener address/mode with `TcpOnly`/`TcpAndUtp`, DHT/trackers/LSD/UPnP
+  switches, raised pending-handshake cap, global rate limits), `AddOptions`
+  and `FileSelection`; add from `.torrent` bytes, magnet links (list-only
+  metadata preview with timeout, tracker augmentation, info-hash match, then
+  normal add with seen peers), and HTTP(S) URLs (bounded streaming download,
+  size cap, redirect limit, connect/total timeouts); `MetadataResolved`
+  events; initial and updated file selection; idempotent pause/resume;
+  remove with or without files; force recheck via delete-keep-files + re-add
+  with `overwrite: true`; stats, peer snapshots, trackers, global rate limit
+  updates, `open_stream` returning a public `TorrentStream`
+  (`AsyncRead + AsyncSeek`), and idempotent graceful shutdown. All public
+  types are domain or engine types, librqbit failures become typed
+  `EngineError` values mapped to canonical `AppError` tokens, unsafe paths
+  (traversal, separators, reserved device names, symlinks, invalid encodings,
+  duplicate names) are rejected before files are written, embedded trackers
+  are validated like caller trackers, and only this crate imports librqbit.
+  Added the `testing` feature harness (loopback HTTP tracker/file server,
+  in-process seeder, torrent creation and raw crafted-torrent builders,
+  deterministic pattern files, SHA-256 verification, fastresume bitfield
+  inspection, bounded polling helpers). Removed the T0.3 hello spike
+  (`hello.rs`, 13 hello commands, hello UI page/wrappers/error keys,
+  hello-specific bindings); kept `Platform::init()`, `ipc_sample_roundtrip`,
+  the sample self-test card, and regenerated `bindings.ts`; shell runtime
+  dependencies narrowed to Tauri/Specta/swarm-ipc/platform plugin with
+  `serde_json` dev-only.
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-domain/src/lib.rs`,
+  `crates/swarm-engine/` (`Cargo.toml`, `src/{lib,config,error,types,stream,
+  engine,testing}.rs`, `tests/common/mod.rs`, `tests/{download,lifecycle,
+  persistence,safety}.rs`), `apps/app/src-tauri/{Cargo.toml,src/{lib,ipc}.rs}`
+  (`hello.rs` deleted), `apps/app/ui/src/lib/ipc/{bindings,errors,index,
+  index.test}.ts`, `apps/app/ui/src/routes/+page.svelte`,
+  `docs/architecture.md`, `docs/adr/0002-engine-evaluation.md`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `CHANGELOG.md`, `TASK.md`,
+  `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0, Node 22, pnpm):
+  - `cargo test -p swarm-engine --all-features -j 2 --no-fail-fast` -> 20
+    unit tests, 6 `download`, 4 `lifecycle`, 2 `persistence`, 3 `safety`
+    passed (35 total). Coverage: loopback in-process seeder + leecher
+    completes a 3-file torrent over a local tracker with metadata event,
+    SHA-256 per file, announce count, trackers and duplicate rejection;
+    magnet add resolves metadata and completes with SHA-256; URL add fetches
+    `.torrent` over HTTP and completes with SHA-256; initial selection and
+    `set_file_selection` materialize only selected files (derived from
+    metadata, not assumed order) then all files; `open_stream` reads, seeks,
+    rejects out-of-range file; throttled progress, stats/ratio, live TCP peer
+    visibility, paused peers empty, pause/resume/pause-during-seed idempotency,
+    rate-limit validation and update; add-paused; remove keep-files/re-add/
+    remove-delete; missing-torrent and invalid-request typed errors;
+    cancelled-after-shutdown operations; crafted malicious torrents rejected
+    (traversal, reserved device names, symlink attr, invalid UTF-8, duplicate
+    names) via file and URL with downloads root left empty; force recheck
+    repairs a 192 KiB zeroed prefix of a 640 KiB download and verifies
+    SHA-256; graceful shutdown of a throttled 48 MiB download (after `.bitv`
+    flush, >= 16 pieces persisted) restores from persistence without re-add,
+    reports progress >= persisted bits and completes with SHA-256.
+  - `cargo test -p swarm-engine -j 2` (default features) -> 19 unit tests,
+    integration targets gated by `testing` ran 0 tests; exit 0.
+  - `cargo clippy -p swarm-engine --all-targets --all-features -j 2 --
+    -D warnings` and the default-features variant -> exit 0.
+  - `cargo test -p swarm-app --all-features -j 2` -> 2 `ipc_roundtrip`
+    passed; `cargo clippy -p swarm-app --all-targets --all-features -j 2 --
+    -D warnings` -> exit 0; `export_bindings --write` then `--check` -> exit 0.
+  - `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (apps UI
+    16 passed, packages/ui 36 passed), `pnpm --dir apps/app/ui build` -> all
+    exit 0.
+  - `cargo run -p xtask -j 2 -- hygiene` -> OK (143 files); `secrets` -> OK
+    (228 files); pre-commit hook passed on 6b60fff (fmt, scans, clippy for
+    swarm-app/swarm-domain/swarm-engine, Prettier, ESLint).
+- Not verified:
+  - Linux/macOS execution of the loopback engine tests (CI runs the same
+    suite there; local runs were Windows only).
+  - No kernel read-counter measurement of the fastresume restart; the test
+    proves `.bitv` persistence and restored progress >= persisted pieces and
+    relies on librqbit's `validate_fastresume`
+    (`torrent_state/initializing.rs:86-199`, samples <= 64 claimed pieces and
+    skips `FileOps::initial_check` when valid). `Session::stop()` does not
+    force-flush the bitfield (`FLUSH_BITV_EVERY_BYTES` = 16 MiB in
+    `torrent_state/live/mod.rs:173`), so a graceful stop can require
+    re-downloading up to 15 MiB of unflushed pieces, never a full re-hash.
+  - No Android cross-compile or device run of `swarm-engine` in this task;
+    librqbit feature pinning follows ADR-0002 and T7.1 covers device checks.
+  - The T0.3 4 MiB stall was not reproduced: repeated and 48 MiB in-process
+    seeder runs completed; recorded as a follow-up re-check in CI.
+- Sources: `TASK.md` T1.2; `AGENT.md` §3.2/§4/§5.2/§12; ADR-0002;
+  librqbit 9.1.0 registry source `src/{session.rs,session_persistence/json.rs,
+  torrent_state/mod.rs,torrent_state/initializing.rs,torrent_state/live/mod.rs,
+  api.rs,limits.rs,bitv_factory.rs}`; `librqbit-core-9.1.0/src/
+  torrent_metainfo.rs`; `crates/swarm-engine/tests/*`.
+- Commit: 6b60fff (this docs update is committed separately).
+- Next: T1.3 Store (`swarm-store`).
+
+## 2026-12-28 15:01 - T1.3 Store - Done
+- Last job done: added `crates/swarm-store` with the async, object-safe
+  `Store` repository trait and `SqliteStore` over bundled SQLite (`rusqlite`
+  0.44.0, `fallible_uint`): every query runs in
+  `tokio::task::spawn_blocking` over a mutex-guarded connection locked only
+  inside the blocking closure, file databases use WAL, `synchronous = FULL`,
+  `foreign_keys = ON`, `secure_delete = ON`, and a 5 s busy timeout, and all
+  `*_ms` timestamps are caller-supplied (never the system clock). Forward-only
+  migrations through `PRAGMA user_version` (schema v1: `torrents`, `settings`,
+  `search_history`, `playback_positions`; v2 adds `queue_position` backfilled
+  by `(added_at_ms, info_hash)`, queue index, `labels` with NOCASE unique
+  names, and `torrent_labels`), each migration plus version bump in one
+  transaction. Opening validates the SQLite header and `PRAGMA
+  integrity_check` before migrating; corrupt databases and orphaned
+  sidecars are renamed to a free `<name>.corrupt[.N]` sibling (sidecars moved
+  first with rollback on failure, originals never deleted) before creating a
+  fresh database, reported via `OpenReport { recovery: Option<Recovery> }` and
+  logged with only a reason token; newer schemas fail with `SchemaTooNew`
+  untouched. Repository semantics: torrents validated (name, absolute UTF-8
+  output folder, timestamps fit i64) and appended at `MAX(queue_position)+1`;
+  `set_queue_order` requires the exact stored set once (atomic otherwise,
+  rule `mismatch`); labels trimmed/bounded/case-insensitive-deduped with
+  canonical reuse, orphan pruning, canonical sorted return, case-insensitive
+  delete, `LabelSummary` counts; settings keys lower-case dotted segments with
+  alphanumeric edges and secret-like names (`secret(s)`, `password(s)`,
+  `passwd`, `apikey`, `credential(s)`, `token(s)`, `api.key`, `private.key`)
+  rejected as `secret_material`, values must be valid JSON <= 64 KiB; search
+  history trimmed, control-free, <= 512 chars, deduped by query, capped at
+  100 entries (new query always kept), deletable and clearable; playback
+  positions require an existing torrent, reject `position_ms > duration_ms`
+  when duration is known, cascade on torrent removal, and support per-file
+  list/remove. Added `SecretStore` (store/load/delete; missing load is
+  `Ok(None)`, delete is idempotent), validated `SecretKey` (`[a-z0-9._-]`,
+  alphanumeric segment edges, 1..=128 chars), `validate_secret_value`
+  (non-empty, <= 2,048 UTF-8 bytes, no NUL), and `DesktopSecretStore` on
+  Windows/macOS/Linux wired directly to `keyring-core` plus
+  `windows-native-keyring-store` (Credential Manager),
+  `apple-native-keyring-store` (`keychain`), and
+  `zbus-secret-service-keyring-store` 2.0.0 (Secret Service over
+  `secret-service` 6.0.0 / `zbus` 6.9.0). Keychain calls run on the blocking
+  pool; keyring errors map to redacted `SecretError` tokens without backend
+  text. No Android implementation, stub, or plaintext fallback exists (T7.1).
+  `StoreError`/`SecretError`/`SecretKeyError` carry only stable tokens, never
+  raw SQLite/OS/keychain text, paths, rows, or secret values. Fixed a
+  pre-existing `cargo-deny` wildcard finding by pinning `swarm-domain`'s
+  version in `crates/swarm-ipc/Cargo.toml`. Recorded the schema, recovery,
+  and keychain choices (including the RUSTSEC-2026-0724-driven move from the
+  `keyring` 4.2 `v1` facade to `keyring-core` + zbus 6 stores) in ADR-0008.
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-ipc/Cargo.toml`,
+  `crates/swarm-store/` (`Cargo.toml`, `src/{lib,error,model,store,migrations,
+  sqlite,secret,desktop}.rs`, `tests/{store,secrets}.rs`),
+  `docs/architecture.md`, `docs/adr/0008-store-schema-and-desktop-secrets.md`,
+  `CHANGELOG.md`, `TASK.md`, `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0):
+  - `cargo clippy -p swarm-store --all-targets --all-features -j 2 --
+    -D warnings` -> exit 0.
+  - `cargo test -p swarm-store --all-features -j 2` -> 18 unit tests
+    (migration contiguity, fresh migrate, forward migration from v0 and v1
+    with seeded v1 rows preserved and deterministic queue backfill, newer
+    schema rejected untouched, failed migration rollback, model validation,
+    key validation, secret-value redaction, desktop service validation,
+    keyring error redaction, invalid secret rejected before keychain access,
+    Windows live keychain round-trip), 12 `store` integration tests (torrent
+    CRUD and atomic queue reorder, input validation, label canonicalization
+    and pruning, settings JSON/secret-key rejection, search history
+    dedupe/prune/clear, playback validation and cascade, reopen persistence
+    and 16 concurrent writers through `Arc<dyn Store>`, garbage-database
+    recovery with sidecar quarantine and original-byte preservation, corrupt
+    pages behind a valid header recovered as `IntegrityFailure`, orphaned WAL
+    quarantined, newer schema byte-for-byte untouched, invalid paths), and 1
+    `secrets` integration test (global tracing capture plus canary scan of
+    every file in the data directory, logs, and errors; confirms secret-like
+    setting keys rejected and secrets redacted) -> 31 passed, 0 failed.
+  - `cargo deny check` -> exit 0 (advisories, bans, licenses, sources; only
+    pre-existing duplicate/unmatched-license warnings). `cargo audit` -> exit
+    0 (only the pre-existing `chrono` unmaintained and `field-offset` yanked
+    warnings). The initial run flagged RUSTSEC-2026-0724 on `zbus` 5.19.1 from
+    `keyring` 4.2's `v1` facade; switching to `keyring-core` + platform
+    stores resolved to `zbus` 6.9.0 and `secret-service` 6.0.0 with no
+    advisory ignore.
+  - `cargo run -p xtask -j 2 -- hygiene` -> OK (154 files); `secrets` -> OK
+    (239 files); pre-commit hook passed on 149072b (fmt check, scans, clippy
+    swarm-store, Prettier).
+- Not verified / Needs human verification:
+  - **Due Phase 3 (T3.4):** live desktop keychain round-trip on Linux
+    (requires a desktop Secret Service session; headless CI runners have
+    none) and on macOS Keychain (local tests ran on Windows only, where the
+    live round-trip test passed); real Prowlarr API key save/load through the
+    settings UI. Linux/macOS compilation and execution of `swarm-store`
+    (including the zbus 6 store wiring) is covered by the CI matrix, not by
+    this local Windows run.
+  - Android Keystore `SecretStore` is intentionally absent (T7.1 scope) and
+    no plaintext fallback exists.
+- Sources: `TASK.md` T1.3; `AGENT.md` §0.5/§3.2/§4/§5.2/§12; ADR-0008;
+  `rusqlite-0.44.0/src/types/{from_sql,to_sql}.rs`; registry sources
+  `keyring-4.2.0/src/v1.rs`, `keyring-core-1.1.1/src/{lib,api,error}.rs`,
+  `zbus-secret-service-keyring-store-2.0.0/src/store.rs`;
+  https://rustsec.org/advisories/RUSTSEC-2026-0724; crates.io API metadata for
+  `keyring`, `keyring-core`, `zbus`, and `zbus-secret-service-keyring-store`;
+  `crates/swarm-store/src/migrations.rs` tests; `crates/swarm-store/tests/*`.
+- Commit: 149072b (this docs update is committed separately).
+- Next: T1.4 Core services (`swarm-core`).
+
+## 2026-12-28 15:37 — T1.4 Core services — Done
+
+- Last job done: Added `crates/swarm-core` with pure rule modules and the
+  `Core` actor. `queue.rs`: `QueueManager` with stable `Vec` order, separate
+  download/seed slot classes, force-start exemption from limits, over-limit
+  release from the highest queue position, download→seed reclassification
+  without an engine pause, exact-permutation `reorder`, and invalid `reconcile`
+  protection; proptest plus unit cases verify limits are never exceeded,
+  order stays stable, and force-start is honored. `scheduler.rs`: validated
+  weekly `DaySet` + `SpeedSchedule` local-time windows (half-open, midnight
+  wrap using yesterday's selected day, `start == end` full day) and
+  `SpeedSettings` selection. `clock.rs`: injected `Clock` (`now_ms`,
+  `local_time`) with `SystemClock` (jiff system timezone) and `ManualClock`
+  under `cfg(any(test, feature = "testing"))`. `goals.rs`: ratio (integer
+  hundredths) and seeded-time goals, `SeedTimer` accumulating only while
+  seeding, pause or remove actions. `actions.rs`: validated `CompletionActions`
+  (`notify` on by default, `open_folder` off, optional argument-vector
+  `run_program` off by default with bounds/control-character validation and no
+  shell interpolation). `settings.rs`: `SettingsService` over `Store` with
+  four versioned camelCase JSON sections (`settings.{queue,speed,seeding,
+  completion}.v1`), validation before persistence, and per-section default
+  fallback that logs only the section key on invalid stored JSON.
+  `events.rs`: `TorrentSnapshot`, `TorrentStatsSnapshot`, `RemovalReason`, and
+  `CoreEvent` (`TorrentAdded`, `TorrentStateChanged`, `TorrentCompleted`,
+  `TorrentRemoved`, `StatsUpdated`, `SpeedLimitsChanged`). `core.rs`: `Core`
+  actor with bounded mpsc commands (64) + oneshot replies, bounded broadcast
+  events (64), `CoreOptions` sample interval (default 250 ms, zero rejected,
+  `None` for manual `sample`), startup settings load + store/engine
+  reconciliation (prune stale rows, adopt unknown engine torrents, pause
+  engine-active restored torrents, resume in persisted order, apply limits),
+  add with store-failure engine rollback, pause/resume/force-start/remove/
+  reorder with validation, runtime seed-goal overrides, sticky failure
+  recovery on explicit resume/force-start, immediate state events, coalesced
+  ≤ 4 Hz stats batches suppressing unchanged snapshots, completion emitted
+  once before goal-driven removal, goal removal keeping files, and idempotent
+  ordered shutdown (cancel token, join sampler, persist queue order, then shut
+  down engine; store errors still propagate after engine shutdown).
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-core/` (`Cargo.toml`,
+  `src/{lib,clock,error,queue,scheduler,goals,actions,settings,events,core,
+  core_tests}.rs`), `docs/architecture.md`,
+  `docs/adr/0009-core-queue-actor-events-and-actions.md`, `CHANGELOG.md`,
+  `TASK.md`, `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0):
+  - `cargo fmt --all -- --check` -> clean.
+  - `cargo clippy -p swarm-core --all-targets --all-features -j 2 -- -D
+    warnings` -> exit 0.
+  - `cargo test -p swarm-core --all-features -j 2` -> 45 passed, 0 failed
+    (clock, queue incl. proptest, scheduler windows and serde, goals,
+    actions, settings fallback/validation/persistence, and core actor tests
+    with fake engine/store + `ManualClock`: queue add/pause/resume/force-start
+    limits, reorder validation/persistence/restart, completion once + ratio
+    pause, seeded-time excluding paused time, goal removal keeping files and
+    event order, 4 Hz coalescing with immediate transitions, background
+    sampling + ordered/idempotent shutdown, zero interval/list failure
+    rejection, startup prune/adopt/restore, schedule boundaries via injected
+    local time, settings persistence/rollback, add rollback, stats failure
+    recovery, remove slot release, shutdown failure ordering).
+  - `cargo deny check` -> exit 0 (advisories, bans, licenses, sources; only
+    pre-existing duplicate/unmatched-license warnings). `cargo run -p xtask -j
+    2 -- hygiene` -> OK (166 files); `secrets` -> OK (252 files);
+    pre-commit hook passed on d4e56b6 (fmt check, scans, clippy swarm-core,
+    Prettier).
+- Not verified / Needs human verification:
+  - **Due Phase 1 CI (this branch push):** Linux and macOS compilation/tests
+    of `swarm-core` (including jiff system timezone resolution) run in the CI
+    matrix; local verification was Windows-only.
+  - **Due Phase 3/6 (T3.3, T3.4, T6.1, T7.1):** native execution of completion
+    actions (desktop notification, opening the file manager, spawning the
+    configured argument-vector program; Android equivalents) is implemented by
+    the platform shell, not in headless `swarm-core`. Persistent per-torrent
+    seed-goal overrides and the settings/queue IPC wiring are T3.3/T3.4.
+- Sources: `TASK.md` T1.4; `AGENT.md` §2.6/§2.7, §3, §5.2.8; ADR-0009;
+  `crates/swarm-core/src/*`; `crates/swarm-engine/src/{engine,types,config}.rs`;
+  `crates/swarm-store/src/{store,model}.rs`; `justfile`; `.githooks/pre-commit`.
+- Commit: d4e56b6 (this docs update is committed separately).
+- Next: T1.5 CLI harness (`swarm-cli`).
+
+## 2026-12-28 15:48 — T1.5 CLI harness — Done
+
+- Last job done: Added `crates/swarm-cli` (`swarm-cli` binary, manual
+  argument parser, no clap, no `unwrap`/`expect`/`panic` in binary code) and
+  registered it as a workspace member. Global `--state <DIR>` (default
+  `<system temp>/swarm-cli`, relative paths resolved against the current
+  directory, parent-directory components rejected) selects a state directory
+  holding `swarm.sqlite3`, `downloads/`, and engine persistence in `engine/`.
+  Commands: `add <path|magnet|url> [--folder <DIR>] [--force-start]`, `list`,
+  `stats` (samples once), `pause <HASH>`, `resume <HASH>`, `force-start
+  <HASH>`, and `limits [--max-downloads N] [--max-seeds N] [--download-bps N]
+  [--upload-bps N]` (reads or updates queue limits and normal speed limits
+  via `Core::set_queue_limits`/`Core::set_speed_settings`), plus `--help`/
+  `-h` and exit code 2 for usage errors. Every normal command starts the core
+  (restoring persisted state), executes one operation, and shuts down in core
+  teardown order; startup failures after the engine starts shut the engine
+  down explicitly. `scenario` is the CI acceptance scenario: RAII temp
+  workspace, deterministic pattern files (`alpha.bin` 300 KiB and
+  `nested/beta.bin` 420 KiB), `create_torrent_bytes`, loopback `TestServer`
+  tracker with the in-process `TestSeeder`, loopback-only `LibrqbitEngine`
+  (DHT/LSD/UPnP off, TCP loopback ephemeral), file-backed `SqliteStore`,
+  `SystemClock`, and `Core` with background sampling; it adds the local
+  torrent through `Core::add`, drives `Core::sample` with a bounded 60 s
+  deadline, requires `Seeding` with `finished` and full progress plus a
+  matching `CoreEvent::TorrentCompleted`, verifies both files with
+  `wait_for_pattern_file` and SHA-256 digests, prints `scenario: PASS`, and
+  always shuts down/joins core (engine), seeder, and test server before the
+  workspace is removed. Output sanitizes control characters in torrent names;
+  scenario errors map to stable stage/kind tokens rather than raw backend
+  text. Added `crates/swarm-cli/tests/scenario.rs`.
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-cli/` (`Cargo.toml`,
+  `src/main.rs`, `tests/scenario.rs`), `docs/architecture.md`, `CHANGELOG.md`,
+  `TASK.md`, `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0):
+  - `cargo fmt --all -- --check` -> clean.
+  - `cargo clippy -p swarm-cli --all-targets --all-features -j 2 -- -D
+    warnings` -> exit 0.
+  - `cargo test -p swarm-cli --all-features -j 2` -> 8 passed, 0 failed:
+    5 unit tests (help/usage parsing, add source/option parsing, hash and
+    limits parsing, control-character sanitization, parent-directory path
+    rejection) and 3 integration tests running the compiled binary
+    (`scenario` completes the loopback torrent and verifies both files and
+    `scenario: PASS`; `--help` and unknown-command exit code 2; `limits`
+    updates persist across separate `swarm-cli --state` invocations and
+    `list` reports empty). Manual `target/debug/swarm-cli.exe scenario` ->
+    exit 0 with `scenario: PASS`, both verified SHA-256 lines, and no
+    leftover `swarm-cli-*` temp directory.
+  - Pre-commit hook passed on 4dc0f5c (fmt check, repository scans:
+    `hygiene: OK (169 files scanned)`, `secrets: OK (256 files scanned)`,
+    clippy `swarm-cli`, Prettier).
+- Not verified / Needs human verification:
+  - **Due Phase 1 CI (this branch push):** Linux and macOS execution of the
+    CLI scenario and commands runs in the CI matrix; local verification was
+    Windows-only.
+  - Interactive use against public swarms/magnets/URLs and manual terminal
+    exploration of `add`/`pause`/`resume`/`force-start`/`stats` beyond the
+    local `limits`/`list` smoke checks are for human verification; `scenario`
+    covers the full local add → download → complete → verify path.
+- Sources: `TASK.md` T1.5; `AGENT.md` §2/§3/§5; `docs/architecture.md`;
+  `crates/swarm-cli/src/main.rs`; `crates/swarm-cli/tests/scenario.rs`;
+  `crates/swarm-engine/src/testing.rs`; `crates/swarm-engine/tests/download.rs`;
+  `crates/swarm-core/src/core.rs`.
+- Commit: 4dc0f5c (this docs update is committed separately).
+- Next: Full `just check` on the workspace, push `phase/1-headless-core`, and
+  monitor the remote CI matrix.
+
+## 2026-12-28 17:57 — Phase 1 gate report: full local `just check`, CI fixes, remote matrix green — Done
+
+- Last job done: Ran the full workspace `just check` on Windows at `f2ce684`
+  (Phase 1 through T1.5) -> exit 0. Pushed `phase/1-headless-core`; GitHub
+  Actions run `52275649301` (head `f2ce684`) passed macOS and MSRV 1.95.0 but
+  failed Ubuntu Clippy (unused keychain-test imports) and Windows
+  `graceful_shutdown_resumes_download_from_fastresume` (the midpoint helper
+  sampled initial verification progress). Fixed both in `3d26a5b`:
+  `crates/swarm-store/src/desktop.rs` gates `AtomicU64`, `Ordering`,
+  `SystemTime`, and `UNIX_EPOCH` test imports to Windows/macOS;
+  `crates/swarm-engine/src/testing.rs` makes `wait_for_progress` ignore
+  `TorrentState::Checking` snapshots (except `Failed`) so first-check bytes are
+  not treated as download progress. Pushed `3d26a5b`; run `52278090462`
+  (head `3d26a5b`) is green on all four jobs.
+- Files: `PROGRESS.md`, `crates/swarm-store/src/desktop.rs`,
+  `crates/swarm-engine/src/testing.rs`.
+- Verified:
+  - Local full gate (`just check`, Windows 11, Rust 1.99.0, `f2ce684`) ->
+    exit 0: fmt; workspace Clippy `-D warnings`; 187 Rust tests passed, 0
+    failed/ignored (swarm-app 2, swarm-cli 8, swarm-core 45, swarm-domain 37,
+    swarm-engine 36, swarm-ipc 6, swarm-store 31, platform-android 6, xtask 16);
+    `bindings-check`; `hygiene: OK (169 files scanned)`; `secrets: OK (256
+    files scanned)`; `cargo deny check` advisories/bans/licenses/sources ok
+    with the pre-existing duplicate/unmatched-license and yanked warnings;
+    `cargo audit` scanned 609 dependencies with 2 allowed warnings
+    (`chrono` RUSTSEC-2026-0543 unmaintained, `field-offset` yanked); Prettier;
+    ESLint 0 warnings; svelte-check 0 errors/0 warnings; Vitest 16 (app) + 36
+    (ui) passed; Vite static SPA build succeeded.
+  - Narrow re-verification after the CI fixes (`3d26a5b`):
+    `cargo clippy -p swarm-store -p swarm-engine --all-targets --all-features
+    -j 2 -- -D warnings` -> exit 0; `cargo test -p swarm-store -p swarm-engine
+    --all-features -j 2` -> 67 passed, 0 failed (store 31, engine 36);
+    focused `persistence` target -> 3 passed; pre-commit hook passed on
+    `3d26a5b` (fmt, hygiene 169, secrets 256, Clippy both crates, Prettier).
+  - Remote CI: run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52275649301` (head
+    `f2ce684`) -> `check (macos-latest)` and `msrv (1.95.0)` success,
+    `check (ubuntu-latest)` and `check (windows-latest)` failure (fixed by
+    `3d26a5b`). Final run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52278090462` (head
+    `3d26a5b`) -> **all four jobs success**: `check (ubuntu-latest)`,
+    `check (macos-latest)`, `check (windows-latest)` (all ran the full
+    `just check`), and `msrv (1.95.0)`.
+  - Note: the local full `just check` was run at `f2ce684`; `3d26a5b` changed
+    only the two CI-failing test/helper sites and was re-verified narrowly
+    locally plus by the full remote matrix on all four jobs. This docs-only
+    gate entry is committed after `3d26a5b`.
+- Not verified / Needs human verification:
+  - **Due Phase 1 gate (human):** review and approve Phase 1; branch
+    `phase/1-headless-core` is not merged into `main`.
+  - **Due Phase 3 (T3.4):** live Linux Secret Service round-trip needs a
+    desktop Secret Service session; Windows and macOS live keychain tests
+    passed (macOS in the CI matrix). Android Keystore is T7.1.
+  - **Due Phase 3 (T3.4/T3.6):** interactive CLI use against public
+    swarms/magnets/URLs and manual terminal exploration of
+    `add`/`pause`/`resume`/`force-start`/`stats`; the loopback `scenario`
+    covers full completion and verification automatically.
+  - **Manual engine follow-ups (non-blocking for T1.2 loopback acceptance):**
+    force-recheck workaround end-to-end, direct kernel read-counter proof that
+    a graceful restart avoids a full re-hash (test verifies `.bitv` persistence
+    and restored progress), and re-checking the T0.3 second-download stall with
+    the in-process seeder.
+- Sources: `TASK.md` T1.1-T1.5/§9; `AGENT.md` §0.3/§0.5/§12; GitHub Actions
+  API runs `52275649301` and `52278090462` and job logs; local
+  `%TEMP%\swarm-full-check.log`; `justfile`; `.github/workflows/ci.yml`;
+  `crates/swarm-store/src/desktop.rs`; `crates/swarm-engine/src/testing.rs`.
+- Commit: `3d26a5b` (final code/CI-fix commit; local full gate at `f2ce684`;
+  this entry is committed separately).
+- Next: Human approval of the Phase 1 gate; do not merge into `main` before
+  approval. After approval, start Phase 2 at T2.1.
+
+## 2026-12-28 19:39 — Phase 1 gate follow-up: Android CI build job added and verified — Done
+- Last job done: The owner asked for evidence of the missing Android build job
+  before approving Phase 1. `.github/workflows/ci.yml` was the only workflow,
+  had no path filters, and defined only the desktop `check` matrix and `msrv`
+  job; there was no Android reference anywhere in workflows even though T0.1
+  requires an Android build job and the T0.3/T7.1 follow-up was recorded as
+  deferred/unverified. Added an `android (x86_64 debug APK)` job on
+  `ubuntu-latest`: JDK 21 Temurin (`actions/setup-java` v6.3.0),
+  `android-actions/setup-android` v4.0.4 installing `platform-tools`,
+  `platforms;android-37.0`, `build-tools;36.1.0`, and `ndk;28.2.13676358`,
+  `NDK_HOME`/`ANDROID_NDK_HOME` exported, Rust 1.99.0 with target
+  `x86_64-linux-android`, pnpm/Node 22, `just` 1.60.0, then `just android-init`,
+  `just android x86_64`, and a non-empty check of the emitted debug APK
+  `apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`
+  (the Tauri CLI emits the universal debug APK even with `--target x86_64`; it
+  contains only the requested x86_64 library). Updated
+  `docs/architecture.md` and ADR-0001 to describe the job accurately. Work
+  commit `2562f37`.
+- Files: `.github/workflows/ci.yml`, `docs/architecture.md`,
+  `docs/adr/0001-foundations-and-tooling.md`, `TASK.md`, `PROGRESS.md`.
+- Verified:
+  - Local Android init: `just android-init` ran with `ANDROID_HOME` /
+    `ANDROID_SDK_ROOT`, `NDK_HOME`, `ANDROID_NDK_HOME` and
+    `JAVA_HOME=C:\Users\sivap\.jdks\ms-21.0.11`; generated the gitignored
+    Android project under `apps/app/src-tauri/gen/android`.
+  - Local Android build: `just android x86_64` produced a 152,636,664-byte
+    debug APK at `apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`
+    (log ended with `Finished 1 APK at:`); the background wrapper process did
+    not exit after the APK was written and was terminated, so the local
+    recipe's exit status is not claimed. The clean remote CI job is the full
+    exit-status verification.
+  - Remote CI run `52310499423`
+    (`https://github.com/CoreCoderX/Swarm/actions/runs/52310499423`, head
+    `2562f37`) -> **success on all five jobs**: `android (x86_64 debug APK)`
+    (job `161779596841`; clean checkout ran `just android-init`,
+    `just android x86_64`, and the APK check), `check (ubuntu-latest)`,
+    `check (macos-latest)`, `check (windows-latest)`, and `msrv (1.95.0)`.
+  - Prettier check on the three changed markdown/workflow files -> clean;
+    pre-commit hook (fmt, hygiene, secrets, prettier) passed on `2562f37`.
+  - Local verification includes the existing Phase 1 gate results: full
+    Windows `just check` at `f2ce684` (187 Rust tests; bindings; hygiene 169;
+    secrets 256; deny/audit allowed warnings only; UI Prettier/ESLint/
+    svelte-check/Vitest 16+36/SPA build) and green CI runs `52278090462`
+    (head `3d26a5b`) and `52302158839` (head `ff211ec`).
+- Not verified / Needs human verification:
+  - Android emulator/device install, launch, and smoke tests remain T7.3;
+    release signing remains T7.4. The new job proves a clean APK build only.
+  - The remaining Phase 1 `Needs human verification` items remain open in the
+    prior register (live Linux Secret Service round-trip in T3.4; interactive
+    public-swarm CLI use; T1.2 manual force-recheck/no-full-rehash/second-
+    download follow-ups; broader Phase 0 human items).
+- Sources: `.github/workflows/ci.yml`; `justfile`; `docs/adr/0001-foundations-and-tooling.md`;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`; `TASK.md`
+  T0.1/T7.3; `AGENT.md` §0.3/§0.5/§12/§14; GitHub Actions run
+  `52310499423` and job `161779596841`; local `%TEMP%\swarm-android-local.log`;
+  local generated `apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/output-metadata.json`.
+- Commit: `2562f37` (CI job); docs/status-board update committed separately.
+- Next: Push the docs commit, open a pull request from `phase/1-headless-core`
+  into `main`, confirm all PR checks are green, merge, then create the Phase 2
+  branch and start T2.1.

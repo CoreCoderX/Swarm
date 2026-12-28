@@ -1,0 +1,24 @@
+{
+  "name": "@swarm/m3e-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "description": "T0.6 throwaway harness for the M3E morphing loader and wavy progress prototypes.",
+  "scripts": {
+    "dev": "vite --port 47950 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 47950 --strictPort",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "dependencies": {
+    "@swarm/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
+  }
+}

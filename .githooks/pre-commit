@@ -1,0 +1,73 @@
+#!/bin/sh
+# Local pre-commit gate. Enable with `just setup` (sets core.hooksPath).
+# Runs formatting, repository scans, Clippy on changed Rust packages, and
+# Prettier/ESLint on staged frontend files. Never bypass with --no-verify.
+set -eu
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+echo "pre-commit: cargo fmt --check"
+cargo fmt --all -- --check
+
+echo "pre-commit: repository scans"
+cargo run -q -p xtask -j 2 -- hygiene
+cargo run -q -p xtask -j 2 -- secrets
+
+# Clippy only for packages that own staged Rust files (shared-machine budget).
+# Packages in the root workspace use `-p`; standalone workspaces (e.g. the
+# spikes/engine harness) must be linted through their own manifest.
+packages=""
+manifests=""
+staged_rs="$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs' || true)"
+for file in $staged_rs; do
+    dir="$(dirname "$file")"
+    while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+        manifest="$dir/Cargo.toml"
+        if [ -f "$manifest" ] && grep -q '^\[package\]' "$manifest"; then
+            if grep -q '^\[workspace\]' "$manifest"; then
+                case " $manifests " in
+                    *" $manifest "*) ;;
+                    *) manifests="$manifests $manifest" ;;
+                esac
+            else
+                name="$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)"
+                if [ -n "$name" ]; then
+                    case " $packages " in
+                        *" $name "*) ;;
+                        *) packages="$packages $name" ;;
+                    esac
+                fi
+            fi
+            break
+        fi
+        dir="$(dirname "$dir")"
+    done
+done
+
+for package in $packages; do
+    echo "pre-commit: clippy $package"
+    cargo clippy -p "$package" --all-targets --all-features -j 2 -- -D warnings
+done
+
+for manifest in $manifests; do
+    echo "pre-commit: clippy $manifest"
+    cargo clippy --manifest-path "$manifest" --all-targets --all-features -j 2 -- -D warnings
+done
+
+# Prettier on staged files; --ignore-unknown skips binary and unknown types.
+if git diff --cached --name-only --diff-filter=ACMR | grep -q .; then
+    echo "pre-commit: prettier"
+    git diff --cached --name-only --diff-filter=ACMR -z |
+        xargs -0 pnpm exec prettier --check --ignore-unknown
+fi
+
+# ESLint on staged frontend sources.
+lintable="$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.js' '*.mjs' '*.cjs' '*.svelte' || true)"
+if [ -n "$lintable" ]; then
+    echo "pre-commit: eslint"
+    # --no-warn-ignored keeps intentionally ignored generated files (for
+    # example apps/app/ui/src/lib/ipc/bindings.ts) from failing the hook when
+    # they are staged alongside lintable sources.
+    printf '%s\n' "$lintable" | tr '\n' '\0' | xargs -0 pnpm exec eslint --max-warnings=0 --no-warn-ignored
+fi

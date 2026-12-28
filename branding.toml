@@ -1,0 +1,11 @@
+# Single source of truth for product branding (TASK.md §1, D11).
+# H2 (final name, bundle ID, icon) is still open: the working codename "Swarm"
+# and the provisional identifiers below stay until a human decides.
+
+[product]
+name = "Swarm"
+slug = "swarm"
+bundle_id = "dev.swarm.client"
+repository = ""
+description = "Open-source, ad-free BitTorrent client with optional Prowlarr search and streaming."
+license = "GPL-3.0-or-later"

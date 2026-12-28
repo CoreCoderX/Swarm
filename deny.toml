@@ -1,0 +1,66 @@
+# cargo-deny configuration for Swarm. Run with `just deny` (or `cargo deny check`).
+# Schema reference: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# RUSTSEC-2026-0293: ringbuf 0.4.8 double free / use-after-free if an element's
+# Drop panics inside Consumer::skip/clear. librqbit 9.1.0 depends on
+# librqbit-utp 0.7.0 unconditionally, and librqbit-utp 0.7.0 requires
+# ringbuf ^0.4.7 (fixed release 0.5.2 is semver-incompatible). Reachability
+# re-verified from source on 2026-12-28 (evidence in ADR-0003): cargo tree
+# resolves ringbuf only under librqbit-utp -> librqbit -> swarm-app; the only
+# buffer is SharedRb<Heap<u8>> (librqbit-utp src/stream_tx.rs:129); clear() is
+# never called and the only affected call is skip() via truncate_front()
+# (src/stream_tx.rs:83); u8 has no Drop impl, so the panicking-Drop trigger
+# cannot occur. Re-evaluate when librqbit-utp updates ringbuf (T9.1).
+ignore = ["RUSTSEC-2026-0293"]
+
+[licenses]
+# Permissive and weak-copyleft licenses compatible with GPL-3.0-or-later (H1).
+# Strong copyleft licenses other than the project's own are not allowed here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+    "MPL-2.0",
+    "NCSA",
+    "OpenSSL",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "0BSD",
+]
+confidence-threshold = 0.9
+exceptions = []
+
+[licenses.private]
+# Workspace crates are unpublished; their license is declared in Cargo.toml.
+ignore = true
+registries = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "simplest-path"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

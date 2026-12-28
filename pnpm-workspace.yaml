@@ -1,0 +1,5 @@
+packages:
+  - packages/*
+  - apps/*
+  - apps/*/ui
+  - spikes/m3e/harness

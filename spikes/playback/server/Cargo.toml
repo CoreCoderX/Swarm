@@ -1,0 +1,9 @@
+[package]
+name = "playback-spike-server"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Throwaway T0.4 loopback HTTP Range server and harness host (not shipped)."
+
+[workspace]

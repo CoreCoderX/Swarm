@@ -1,0 +1,140 @@
+[
+  {
+    "guid": "http://127.0.0.1:47900/details/swarm-legal-test-show",
+    "age": 3,
+    "ageHours": 73.90475226475,
+    "ageMinutes": 4434.285135891667,
+    "size": 805306368,
+    "files": 1,
+    "grabs": 44,
+    "indexerId": 1,
+    "indexer": "Swarm Local Torznab",
+    "title": "Swarm Legal Test Show S01E01 1080p WEB-DL",
+    "sortTitle": "swarm legal test show s01e01 1080p web dl",
+    "imdbId": 0,
+    "tmdbId": 0,
+    "tvdbId": 424242,
+    "tvMazeId": 0,
+    "publishDate": "2026-12-24T18:45:00Z",
+    "commentUrl": "http://127.0.0.1:47900/details/swarm-legal-test-show",
+    "downloadUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Show+S01E01+1080p+WEB-DL",
+    "infoUrl": "http://127.0.0.1:47900/details/swarm-legal-test-show",
+    "indexerFlags": [],
+    "categories": [
+      {
+        "id": 5040,
+        "name": "TV/HD",
+        "subCategories": []
+      },
+      {
+        "id": 105040,
+        "subCategories": []
+      }
+    ],
+    "magnetUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Show+S01E01+1080p+WEB-DL",
+    "infoHash": "83dd88db9839ee6ce9e0a97e02e69d9190dc8dfb",
+    "seeders": 18,
+    "leechers": 3,
+    "protocol": "torrent",
+    "fileName": "Swarm Legal Test Show S01E01 1080p WEB-DL.torrent"
+  },
+  {
+    "guid": "http://127.0.0.1:47900/details/swarm-legal-test-anime",
+    "age": 4,
+    "ageHours": 113.40475233897222,
+    "ageMinutes": 6804.285140341667,
+    "size": 402653184,
+    "files": 1,
+    "grabs": 2,
+    "indexerId": 1,
+    "indexer": "Swarm Local Torznab",
+    "title": "Swarm Legal Test Anime S02E03 1080p 日本語",
+    "sortTitle": "swarm legal test anime s02e03 1080p 日本語",
+    "imdbId": 0,
+    "tmdbId": 0,
+    "tvdbId": 424243,
+    "tvMazeId": 0,
+    "publishDate": "2026-12-23T03:15:00Z",
+    "commentUrl": "http://127.0.0.1:47900/details/swarm-legal-test-anime",
+    "downloadUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Anime+S02E03+1080p+%E6%97%A5%E6%9C%AC%E8%AA%9E",
+    "infoUrl": "http://127.0.0.1:47900/details/swarm-legal-test-anime",
+    "indexerFlags": [],
+    "categories": [
+      {
+        "id": 5070,
+        "name": "TV/Anime",
+        "subCategories": []
+      },
+      {
+        "id": 105070,
+        "subCategories": []
+      },
+      {
+        "id": 5000,
+        "name": "TV",
+        "subCategories": [
+          {
+            "id": 5010,
+            "name": "TV/WEB-DL",
+            "subCategories": []
+          },
+          {
+            "id": 5020,
+            "name": "TV/Foreign",
+            "subCategories": []
+          },
+          {
+            "id": 5030,
+            "name": "TV/SD",
+            "subCategories": []
+          },
+          {
+            "id": 5040,
+            "name": "TV/HD",
+            "subCategories": []
+          },
+          {
+            "id": 5045,
+            "name": "TV/UHD",
+            "subCategories": []
+          },
+          {
+            "id": 5050,
+            "name": "TV/Other",
+            "subCategories": []
+          },
+          {
+            "id": 5060,
+            "name": "TV/Sport",
+            "subCategories": []
+          },
+          {
+            "id": 5070,
+            "name": "TV/Anime",
+            "subCategories": []
+          },
+          {
+            "id": 5080,
+            "name": "TV/Documentary",
+            "subCategories": []
+          },
+          {
+            "id": 5090,
+            "name": "TV/x265",
+            "subCategories": []
+          }
+        ]
+      },
+      {
+        "id": 105000,
+        "subCategories": []
+      }
+    ],
+    "magnetUrl": "http://127.0.0.1:9696/1/download?apikey=SCRUBBED_API_KEY&link=SCRUBBED_LINK&file=Swarm+Legal+Test+Anime+S02E03+1080p+%E6%97%A5%E6%9C%AC%E8%AA%9E",
+    "infoHash": "149834d2979b544e7f319e014c1b90a56faac98f",
+    "seeders": 3,
+    "leechers": 0,
+    "protocol": "torrent",
+    "fileName": "Swarm Legal Test Anime S02E03 1080p 日本語.torrent"
+  }
+]

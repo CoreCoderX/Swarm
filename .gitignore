@@ -1,0 +1,68 @@
+# Build output
+/target/
+target/
+**/target/
+*.tsbuildinfo
+
+# Node
+node_modules/
+.pnpm-store/
+coverage/
+playwright-report/
+test-results/
+.vite/
+
+# SvelteKit
+.svelte-kit/
+build/
+/dist/
+apps/app/ui/build/
+apps/app/ui/.svelte-kit/
+
+# Tauri / Android / mobile build output
+apps/app/src-tauri/gen/
+apps/app/src-tauri/target/
+plugins/*/android/.tauri/
+plugins/*/android/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+local.properties
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.jks
+*.keystore
+
+# Logs and temporary artefacts
+*.log
+*.tmp
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# Spike scratch output (kept out of the repo; results live in ADRs)
+/spikes/**/out/
+/spikes/**/dist/
+/spikes/**/target/
+/spikes/**/bin/
+/spikes/**/obj/
+/spikes/**/.gradle/
+__pycache__/
+*.pyc

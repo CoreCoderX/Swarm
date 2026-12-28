@@ -1,0 +1,252 @@
+# Swarm architecture
+
+> Status: Phase 1 (headless core) implementation complete; T1.1 domain model,
+> T1.2 engine adapter, T1.3 store, T1.4 core services, and T1.5 CLI harness
+> are implemented. Sections marked _(planned)_ describe the target agreed in
+> `TASK.md` §3 and are implemented in later phases. Anything not marked
+> planned exists in the repository today.
+
+## 1. Principles
+
+- **Rust owns all logic.** The Svelte UI renders state and dispatches intents;
+  parsing, validation, queue/limit rules, state machines, retries, and persistence
+  live in Rust (`AGENT.md` §2.1, D1).
+- **Four seams, no more:** `TorrentEngine`, `SearchProvider`, `PlayerBackend`, and
+  `Store`/`SecretStore` (`TASK.md` §3.2). Third-party types stay inside the crate
+  that owns the dependency.
+- **Single source of truth:** Rust DTOs are the source for generated TypeScript
+  bindings (D9, ADR-0007).
+- **Fail closed on privacy and security:** no telemetry, no network calls the user
+  did not trigger, loopback-only stream server with per-session tokens
+  (`AGENT.md` §5).
+
+## 2. Crate and package map
+
+| Path                  | Kind | Responsibility                                                                                                              | Phase 0 state                                                                   |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio        | present: T1.1                                                                   |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter; `testing` feature harness for loopback tests                             | present: T1.2                                                                   |
+| `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                                    | contract in ADR-0005                                                            |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                                   | evaluated in ADR-0004                                                           |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter           | present: T1.3                                                                   |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, startup/shutdown orchestration            | present: T1.4                                                                   |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                      | present: `AppError`, `EventEnvelope`, sample contract                           |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario` | present: T1.5                                                                   |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                               | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2 |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                       | present: typed IPC module, generated bindings, sample self-test card, Vitest    |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, components                                                           | tooling + `truncateText`; shapes from T0.6                                      |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                     | present                                                                         |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                          | absent                                                                          |
+| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                  | present: `platform-android` (T0.3); player plugins later                        |
+
+Dependency direction (enforced by review and `cargo-deny`; automated module-graph
+check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
+Nothing depends upward. `crates/swarm-ipc` depends only on `serde` and `specta`
+(no Tauri, no platform code); `apps/app/src-tauri` depends on `swarm-ipc` and
+`tauri-plugin-platform-android`. `crates/swarm-engine` is the only crate that
+imports `librqbit`; its public API is expressed in `swarm-domain` types and its
+own types, and backend failures become typed `EngineError` tokens. Command
+metadata is read from
+`#[tauri::command]` functions in `apps/app/src-tauri` and rendered into
+`apps/app/ui/src/lib/ipc/bindings.ts` by `apps/app/src-tauri/src/bin/export_bindings.rs`.
+
+## 3. Tooling and quality gates
+
+- Pinned toolchain: Rust 1.99.0 (`rust-toolchain.toml`), edition 2024, MSRV 1.95.
+- `xtask hygiene` fails on forbidden markers (`AGENT.md` §0.2) and skipped or
+  ignored tests; `xtask secrets` fails on high-signal credential patterns.
+- Clippy runs with `-D warnings`; production code denies `unwrap`/`expect`/`panic`/
+  `todo`/`unimplemented`/`dbg!`/prints/panicking indexing/string slicing.
+- `cargo-deny` checks licenses against `deny.toml`, wildcard bans, and
+  crates.io-only sources; `cargo-audit` checks RustSec advisories.
+- UI: Prettier, ESLint (flat config; `eslint-plugin-svelte`), TypeScript strict
+  mode, Vitest (including the IPC module's mock-IPC tests).
+- IPC bindings: `just bindings` regenerates
+  `apps/app/ui/src/lib/ipc/bindings.ts` with `tauri-specta` 2.0.0-rc.30;
+  `just bindings-check` fails when the committed file is stale and is part of
+  `just check`, which CI runs on Linux, macOS and Windows. The generated file
+  is committed, excluded from Prettier/ESLint (raw generator output), checked
+  by `svelte-check`, exercised by Vitest, and scanned by `xtask hygiene`.
+- Android: the CI `android` job on `ubuntu-latest` runs `just android-init` and
+  `just android x86_64` from a clean checkout (JDK 21, Android SDK platform
+  37.0, build-tools 36.1.0, NDK 28.2.13676358, Rust target
+  `x86_64-linux-android`) and checks that the debug APK produced by the Tauri
+  CLI (`app-universal-debug.apk`, containing the `x86_64` library) exists and
+  is non-empty. Emulator smoke tests remain T7.3.
+
+## 4. Data flow and IPC contract (ADR-0007)
+
+- **Layers:** `crates/swarm-ipc` defines the wire types and pure contract
+  logic (`EventEnvelope<T>`, `IPC_PROTOCOL_VERSION`, sample DTOs) and
+  re-exports the canonical `AppError` envelope defined in `crates/swarm-domain`.
+  `apps/app/src-tauri/src/ipc.rs` owns the single `builder()` command list and
+  forwards commands; `apps/app/src-tauri/src/bin/export_bindings.rs` writes or
+  checks the generated TypeScript. In the UI,
+  `apps/app/ui/src/lib/ipc/` is the only module allowed to call Tauri:
+  `bindings.ts` (generated), `index.ts` (normalized command wrappers and
+  sample stream helper), `errors.ts` (envelope normalization and message
+  catalog), and `projection.ts` (snapshot + delta reducer). Components import
+  only from `#lib/ipc/index.ts`.
+- **Commands** (UI → Rust): typed request/response, validated in Rust, return
+  `Result<T, AppError>` with the exact wire envelope
+  `{ "code": string, "message_key": string, "details": { [key: string]: string } }`
+  (`message_key` is snake_case as specified in TASK.md T0.7; payload DTO fields
+  are camelCase). `code` is a stable `snake_case` identifier; `message_key` is
+  an i18n key localized by the UI's English catalog (Rust never sends prose);
+  `details` is always present and holds only short machine tokens (field/rule
+  names, limits, operation/context tokens), never raw error text or secrets.
+  Unknown codes/keys fall back to `error.ipc.internal`; non-envelope
+  rejections from the framework or transport are normalized by the UI to
+  `ipc_unavailable` (`error.ipc.unavailable`).
+- **Events** (Rust → UI): streaming commands take a per-call
+  `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
+  domain streams. The envelope is
+  `{ "protocolVersion": number, "seq": number, "emittedAtMs": number, "payload": T }`.
+  `protocolVersion` equals `IPC_PROTOCOL_VERSION` (currently `1`, also exported
+  to TypeScript); `seq` starts at `1` on each channel and increases by one per
+  message; `emittedAtMs` is informational Unix epoch milliseconds; `payload` is
+  a domain enum tagged with `"type"` in `snake_case`. Future engine streams
+  coalesce stats snapshots and deltas at ≤ 2–4 Hz, emit state transitions
+  immediately, and never emit per-piece or per-packet events (TASK.md §3.3).
+- **Snapshot + delta rules:** the first message is a snapshot (`seq = 1`) that
+  replaces the projection. A delta applies only while the projection is
+  current and its `seq` is exactly `lastSeq + 1`. A snapshot with a higher
+  `seq` replaces the projection and clears staleness. Wrong protocol version,
+  malformed envelope/payload, unknown payload variant, delta before a
+  snapshot, duplicates/out-of-order envelopes and sequence gaps are rejected:
+  the last accepted projection stays intact, the projection is marked stale,
+  and the UI requests a fresh snapshot (a new channel starts at `seq = 1` from
+  the empty projection). The sample command `ipc_sample_roundtrip` and
+  `runSampleRoundtrip` demonstrate this end to end, including one automatic
+  resubscribe when a stream ends stale.
+- **State ownership:** Rust owns truth; the UI keeps a read-only projection
+  built from snapshots + deltas and recovers from missed events by requesting a
+  fresh snapshot. The sample self-test card on the shell page runs the
+  generated command and displays the projected state; the throwaway hello
+  screen was removed in T1.2.
+- **Versioning:** `IPC_PROTOCOL_VERSION` is bumped only for breaking changes to
+  envelopes, commands, arguments, constants, types, event variants or error
+  code meanings. Additive changes (new commands, optional fields, event
+  variants, error codes) keep the version; consumers ignore unknown fields and
+  treat unknown variants as stale.
+
+## 5. Torrent lifecycle and playback sessions _(partly planned)_
+
+`crates/swarm-engine` (T1.2) owns the engine adapter behind `TorrentEngine`:
+session configuration, add from `.torrent`/magnet/URL, metadata-resolved events,
+file selection, pause/resume/remove, the force-recheck forget-and-re-add
+workaround, stats, peers, trackers, global rate limits, on-demand streams, and
+graceful shutdown with fastresume persistence. Added torrents are keyed by
+domain `InfoHash`; librqbit failures are mapped to typed `EngineError` values
+and its types never appear in public signatures. Queueing, seeding goals,
+scheduling, labels and path rules, completion actions, and orchestration belong
+to `swarm-core` (T1.4, section 8). Playback session state machines belong to
+`swarm-stream`/`swarm-core` (planned, Phase 5); engine and playback findings are
+recorded in ADR-0002 and ADR-0004.
+
+## 6. Platform notes
+
+- Desktop: Windows, macOS, Linux (Tauri 2).
+- Mobile: Android first; iOS is not in v1 (H3, 2026-12-27).
+- Prowlarr is user-run; no managed sidecar in v1 (H4, 2026-12-27).
+
+## 7. Persistence and secrets (T1.3, ADR-0008)
+
+- `crates/swarm-store` owns the `Store` and `SecretStore` seams. `Store` is an
+  async, object-safe repository trait (`Arc<dyn Store>` in `swarm-core`)
+  covering torrent metadata, queue order, labels, JSON settings, search
+  history, and playback positions; callers supply all `*_ms` timestamps so the
+  store never reads the system clock.
+- `SqliteStore` runs bundled SQLite (`rusqlite` 0.44) on Tokio's blocking
+  pool over one mutex-guarded connection. File databases use WAL,
+  `synchronous = FULL`, foreign keys, `secure_delete`, and a 5 s busy timeout;
+  multi-row changes such as queue reordering and label replacement are single
+  transactions.
+- Schema migrations are forward-only and versioned through
+  `PRAGMA user_version` (currently 2: torrents with queue position, settings,
+  search history, playback positions, labels and torrent-label links, all
+  `STRICT`). Each migration runs atomically with its version bump; databases
+  from a newer build fail with `SchemaTooNew` and are not modified.
+- Opening checks the SQLite header and `PRAGMA integrity_check` before
+  migrating. Unusable databases and orphaned WAL/SHM/journal sidecars are
+  renamed to a free `<name>.corrupt[.N]` sibling (never overwritten) and a
+  fresh database is created; `OpenReport` reports the outcome and the log
+  entry carries only the reason token.
+- Secrets never live in SQLite. `SecretStore` stores API keys in the desktop OS
+  keychain through `keyring-core` plus `windows-native-keyring-store`,
+  `apple-native-keyring-store`, and `zbus-secret-service-keyring-store` 2
+  (zbus 6.9 on Linux); all calls run on the blocking pool, errors are redacted
+  tokens, and setting keys that name secret material are rejected. There is no
+  Android implementation or plaintext fallback here; T7.1 adds Android
+  Keystore behind the same trait.
+
+## 8. Core services (T1.4, ADR-0009)
+
+- `crates/swarm-core` sits between the engine and store seams and depends on
+  `swarm-domain`, `swarm-engine`, and `swarm-store`; no third-party engine or
+  store type appears in its public API. Pure modules own the rules:
+  `QueueManager` (two independent slot classes for downloads and seeds, stable
+  queue order, force-start bypassing limits, download→seed reclassification,
+  exact-permutation reorder, over-limit release from the highest queue position),
+  `SpeedSchedule` (validated weekly local-time windows, half-open with
+  midnight wrap and full-day windows), `SeedGoal`/`SeedTimer` (ratio in integer
+  hundredths, accumulated seeded time excluding paused time, pause or remove
+  keeping files), `CompletionActions` (notify, open folder, optional
+  argument-vector program off by default), and `SettingsService` (four
+  versioned JSON sections with per-section default fallback and validation
+  before persistence).
+- `Core` is a handle to one actor task that exclusively owns queue state,
+  torrent runtimes, settings, and coalescing buffers. Commands use a bounded
+  `mpsc` channel (capacity 64) with oneshot replies; events use a bounded
+  `broadcast` channel (capacity 64). Time and local weekday/minute come from
+  the injected `Clock` (`SystemClock` via `jiff`, `ManualClock` under
+  `testing`).
+- Events: state transitions, completion, removal, and speed-limit changes are
+  emitted immediately; `StatsUpdated` batches all managed torrents at most once
+  per 250 ms (≤ 4 Hz) and suppresses unchanged snapshots. `TorrentCompleted`
+  carries the configured completion actions for the platform shell to execute
+  and fires once per torrent, before a goal-driven `TorrentRemoved` in the same
+  sample.
+- Startup: load settings, reconcile store rows with engine torrents (prune
+  stale rows and adopt unknown engine torrents, reported in `StartupReport`),
+  rebuild the queue in persisted order, pause engine-active restored torrents
+  so the queue is the only authority, apply effective speed limits, then
+  reconcile queue and goals. Background sampling runs on a cancellable task
+  (default 250 ms; disabled in options or driven manually via `sample`).
+- Shutdown: idempotent, serialized `Core::shutdown` cancels the token, joins
+  the sampling task, persists queue order, and only then shuts the engine down;
+  a store failure is still reported after the engine has been shut down.
+- Completion actions are configuration plus a typed event here; native
+  execution (notifications, opening folders, spawning the configured program)
+  belongs to the platform shell (T6.1/T7.1), and persistent per-torrent
+  overrides/seeding UI belong to T3.3.
+
+## 9. CLI harness (T1.5)
+
+- `crates/swarm-cli` is a binary harness that wires `LibrqbitEngine`,
+  `SqliteStore`, `SystemClock`, and `Core` together for integration/e2e tests
+  and debugging without a UI. Normal commands (`add`, `list`, `stats`,
+  `pause`, `resume`, `force-start`, `limits`) operate on a persistent state
+  directory (`--state <DIR>`, default `<system temp>/swarm-cli`) containing
+  `swarm.sqlite3`, `downloads/`, and engine persistence under `engine/`.
+  `add` accepts a `.torrent` path, magnet link, or HTTP(S) URL, plus
+  `--folder` and `--force-start`; `limits` reads or updates queue limits
+  (`--max-downloads`, `--max-seeds`) and normal speed limits (`--download-bps`,
+  `--upload-bps`). Every command starts the core (restoring persisted state),
+  executes one operation, and shuts down in core teardown order.
+- `swarm-cli scenario` is the scripted CI acceptance scenario: it builds a
+  deterministic two-file torrent from pattern data, serves its tracker over
+  loopback (`TestServer`), seeds it in-process (`TestSeeder`), starts a
+  loopback-only engine with a fresh SQLite store in that workspace and
+  `Core` (background sampling enabled), adds the local torrent through
+  `Core::add`, waits with a bounded 60 s deadline for `Seeding` with full
+  progress and a matching `CoreEvent::TorrentCompleted`, verifies both
+  downloaded files against the deterministic pattern and SHA-256 digests, and
+  prints a `scenario: PASS` marker. Its RAII temporary workspace is removed on
+  exit; engine, seeder, and test server are shut down and joined before
+  cleanup. Output never echoes unsanitized torrent names (control characters
+  are replaced) and scenario errors map to stable stage/kind tokens only.
+- `crates/swarm-cli/tests/scenario.rs` runs the compiled binary for the
+  loopback scenario, `--help`/usage exit codes, and persistence of `limits`
+  across separate invocations, with unit tests in `src/main.rs` covering
+  argument parsing, path validation, and display sanitization.

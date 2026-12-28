@@ -1,0 +1,45 @@
+//! Swarm's IPC contract: the wire types shared by the Rust core and the UI.
+//!
+//! Rust is the single source of truth (`TASK.md` D9). The TypeScript bindings in
+//! `apps/app/ui/src/lib/ipc/bindings.ts` are generated from these types and
+//! from the `#[tauri::command]` signatures in `apps/app/src-tauri/src/ipc.rs`
+//! by `tauri-specta`; `just bindings-check` fails when they are stale.
+//!
+//! The contract has four parts, documented in `docs/architecture.md` §4 and
+//! ADR-0007:
+//!
+//! 1. **Error envelope** - every fallible command returns `Result<T, AppError>`;
+//!    [`AppError`] is `{ code, message_key, details }` on the wire.
+//! 2. **Event envelope** - streaming commands take a
+//!    `tauri::ipc::Channel<EventEnvelope<Event>>`; [`EventEnvelope`] carries
+//!    `{ protocol_version, seq, emitted_at_ms, payload }`.
+//! 3. **Snapshot + delta rules** - the first message on a channel is a
+//!    snapshot that replaces UI state; later deltas apply in sequence or the
+//!    UI requests a fresh snapshot.
+//! 4. **Versioning** - [`IPC_PROTOCOL_VERSION`] is exported to TypeScript and
+//!    bumped for breaking wire changes; additive changes keep the version.
+
+#![forbid(unsafe_code)]
+
+mod event;
+pub mod sample;
+
+pub use event::EventEnvelope;
+pub use sample::{
+    SAMPLE_DELTA_SEQ, SAMPLE_MAX_INCREMENT, SAMPLE_MAX_LABEL_CHARS, SAMPLE_SNAPSHOT_SEQ,
+    SampleDelta, SampleRequest, SampleResponse, SampleSnapshot, SampleStreamEvent,
+    sample_roundtrip,
+};
+pub use swarm_domain::{
+    AppError, CODE_INTERNAL, CODE_INVALID_REQUEST, CODE_IPC_UNAVAILABLE, MESSAGE_INTERNAL,
+    MESSAGE_INVALID_REQUEST, MESSAGE_IPC_UNAVAILABLE,
+};
+
+/// Wire protocol version carried by every [`EventEnvelope`].
+///
+/// Bumped only for breaking changes to the envelope, a command signature, an
+/// event payload, or the meaning of an existing error code. Additive changes
+/// (new commands, new optional fields, new event variants, new error codes)
+/// keep the version; consumers must ignore unknown fields and unknown event
+/// variants. See `docs/architecture.md` §4 for the full policy.
+pub const IPC_PROTOCOL_VERSION: u32 = 1;

@@ -1,0 +1,29 @@
+[package]
+name = "swarm-domain"
+description = "Pure domain types, identifiers, value objects, errors, and validators for Swarm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+# Enables `specta::Type` derives so IPC bindings can be generated from the
+# canonical error envelope defined here without making the pure domain crate
+# depend on specta by default.
+specta = ["dep:specta"]
+
+[dependencies]
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"], optional = true }
+thiserror = "2"
+url = "2"
+
+[dev-dependencies]
+proptest = "1"
+serde_json = "1"
+
+[lints]
+workspace = true

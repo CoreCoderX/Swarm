@@ -1,0 +1,19 @@
+{
+  "name": "@swarm/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "description": "Swarm's Material 3 Expressive design system: tokens, shapes, motion, and components.",
+  "exports": {
+    ".": "./src/lib/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
