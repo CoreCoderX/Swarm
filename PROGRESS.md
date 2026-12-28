@@ -1072,3 +1072,29 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: Push the docs commit, open a pull request from `phase/1-headless-core`
   into `main`, confirm all PR checks are green, merge, then create the Phase 2
   branch and start T2.1.
+## 2026-12-28 19:56 — Phase 2 start: Phase 1 merged through PR #1 — Done
+- Last job done: Recorded remote branch cleanup and merged Phase 1 into `main`
+  through a pull request as required. `origin` had no `main` branch
+  (default was `phase/0-foundations`); pushed local `main` at `e9a90d7`,
+  set the repository default branch to `main`, then opened PR #1
+  (`https://github.com/CoreCoderX/Swarm/pull/1`) from `phase/1-headless-core`
+  (head `9d060c3`). All five PR checks in run `52312460591` passed
+  (`android (x86_64 debug APK)` job `161786205722`,
+  `check (ubuntu-latest)` job `161786206240`, `check (macos-latest)` job
+  `161786206317`, `check (windows-latest)` job `161786206082`,
+  `msrv (1.95.0)` job `161786206349`; push run `52312266611` also green).
+  Merged with a merge commit `b1ea757` (no direct push to `main`), fast-forwarded
+  local `main`, and created `phase/2-ui-shell-and-design-system` from it.
+  Started T2.1.
+- Files: `PROGRESS.md`, `TASK.md`.
+- Verified: PR #1 merge API returned `merged=True` with
+  `sha=b1ea757279cf4a387ff69381de61481e4743be38`; `git log` on local
+  `main` fast-forwarded to `b1ea757`; new branch created from that commit.
+  GitHub check-runs for `9d060c3`: 10/10 completed success (push + PR runs).
+- Not verified: nothing new; prior Phase 0/1 human-verification items remain as
+  recorded in earlier entries.
+- Sources: GitHub REST pulls/1, merge endpoint, actions runs `52312460591`
+  and `52312266611`; `TASK.md` §0.1/§0.7; `AGENT.md` §7.
+- Commit: `b1ea757` (merge commit on `main`); this entry committed on the
+  Phase 2 branch.
+- Next: T2.1 `@swarm/ui` foundations.
