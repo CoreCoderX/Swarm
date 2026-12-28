@@ -70,8 +70,9 @@ metadata is read from
 - Android: the CI `android` job on `ubuntu-latest` runs `just android-init` and
   `just android x86_64` from a clean checkout (JDK 21, Android SDK platform
   37.0, build-tools 36.1.0, NDK 28.2.13676358, Rust target
-  `x86_64-linux-android`) and checks that the x86_64 debug APK was produced.
-  Emulator smoke tests remain T7.3.
+  `x86_64-linux-android`) and checks that the debug APK produced by the Tauri
+  CLI (`app-universal-debug.apk`, containing the `x86_64` library) exists and
+  is non-empty. Emulator smoke tests remain T7.3.
 
 ## 4. Data flow and IPC contract (ADR-0007)
 

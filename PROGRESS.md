@@ -1011,3 +1011,64 @@ delete older entries. Format follows `AGENT.md` §0.5.
   this entry is committed separately).
 - Next: Human approval of the Phase 1 gate; do not merge into `main` before
   approval. After approval, start Phase 2 at T2.1.
+
+## 2026-12-28 19:39 — Phase 1 gate follow-up: Android CI build job added and verified — Done
+- Last job done: The owner asked for evidence of the missing Android build job
+  before approving Phase 1. `.github/workflows/ci.yml` was the only workflow,
+  had no path filters, and defined only the desktop `check` matrix and `msrv`
+  job; there was no Android reference anywhere in workflows even though T0.1
+  requires an Android build job and the T0.3/T7.1 follow-up was recorded as
+  deferred/unverified. Added an `android (x86_64 debug APK)` job on
+  `ubuntu-latest`: JDK 21 Temurin (`actions/setup-java` v6.3.0),
+  `android-actions/setup-android` v4.0.4 installing `platform-tools`,
+  `platforms;android-37.0`, `build-tools;36.1.0`, and `ndk;28.2.13676358`,
+  `NDK_HOME`/`ANDROID_NDK_HOME` exported, Rust 1.99.0 with target
+  `x86_64-linux-android`, pnpm/Node 22, `just` 1.60.0, then `just android-init`,
+  `just android x86_64`, and a non-empty check of the emitted debug APK
+  `apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`
+  (the Tauri CLI emits the universal debug APK even with `--target x86_64`; it
+  contains only the requested x86_64 library). Updated
+  `docs/architecture.md` and ADR-0001 to describe the job accurately. Work
+  commit `2562f37`.
+- Files: `.github/workflows/ci.yml`, `docs/architecture.md`,
+  `docs/adr/0001-foundations-and-tooling.md`, `TASK.md`, `PROGRESS.md`.
+- Verified:
+  - Local Android init: `just android-init` ran with `ANDROID_HOME` /
+    `ANDROID_SDK_ROOT`, `NDK_HOME`, `ANDROID_NDK_HOME` and
+    `JAVA_HOME=C:\Users\sivap\.jdks\ms-21.0.11`; generated the gitignored
+    Android project under `apps/app/src-tauri/gen/android`.
+  - Local Android build: `just android x86_64` produced a 152,636,664-byte
+    debug APK at `apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`
+    (log ended with `Finished 1 APK at:`); the background wrapper process did
+    not exit after the APK was written and was terminated, so the local
+    recipe's exit status is not claimed. The clean remote CI job is the full
+    exit-status verification.
+  - Remote CI run `52310499423`
+    (`https://github.com/CoreCoderX/Swarm/actions/runs/52310499423`, head
+    `2562f37`) -> **success on all five jobs**: `android (x86_64 debug APK)`
+    (job `161779596841`; clean checkout ran `just android-init`,
+    `just android x86_64`, and the APK check), `check (ubuntu-latest)`,
+    `check (macos-latest)`, `check (windows-latest)`, and `msrv (1.95.0)`.
+  - Prettier check on the three changed markdown/workflow files -> clean;
+    pre-commit hook (fmt, hygiene, secrets, prettier) passed on `2562f37`.
+  - Local verification includes the existing Phase 1 gate results: full
+    Windows `just check` at `f2ce684` (187 Rust tests; bindings; hygiene 169;
+    secrets 256; deny/audit allowed warnings only; UI Prettier/ESLint/
+    svelte-check/Vitest 16+36/SPA build) and green CI runs `52278090462`
+    (head `3d26a5b`) and `52302158839` (head `ff211ec`).
+- Not verified / Needs human verification:
+  - Android emulator/device install, launch, and smoke tests remain T7.3;
+    release signing remains T7.4. The new job proves a clean APK build only.
+  - The remaining Phase 1 `Needs human verification` items remain open in the
+    prior register (live Linux Secret Service round-trip in T3.4; interactive
+    public-swarm CLI use; T1.2 manual force-recheck/no-full-rehash/second-
+    download follow-ups; broader Phase 0 human items).
+- Sources: `.github/workflows/ci.yml`; `justfile`; `docs/adr/0001-foundations-and-tooling.md`;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`; `TASK.md`
+  T0.1/T7.3; `AGENT.md` §0.3/§0.5/§12/§14; GitHub Actions run
+  `52310499423` and job `161779596841`; local `%TEMP%\swarm-android-local.log`;
+  local generated `apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/output-metadata.json`.
+- Commit: `2562f37` (CI job); docs/status-board update committed separately.
+- Next: Push the docs commit, open a pull request from `phase/1-headless-core`
+  into `main`, confirm all PR checks are green, merge, then create the Phase 2
+  branch and start T2.1.

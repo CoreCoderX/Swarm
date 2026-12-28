@@ -174,5 +174,7 @@ Cargo's default job count.
   `android-actions/setup-android` v4.0.4 installing platform 37.0, build-tools
   36.1.0, and NDK 28.2.13676358, `dtolnay/rust-toolchain` with
   `x86_64-linux-android`, and runs `just android-init` plus
-  `just android x86_64`; it asserts the debug APK exists and is non-empty.
-  Emulator smoke tests and release signing stay in T7.3/T7.4.
+  `just android x86_64`; it asserts the debug APK emitted by the Tauri CLI
+  (`app-universal-debug.apk`, which packages only the requested `x86_64`
+  library) exists and is non-empty. Emulator smoke tests and release signing
+  stay in T7.3/T7.4.

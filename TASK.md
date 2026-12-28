@@ -470,8 +470,8 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 
 | Phase gate | Human approval |
 |---|---|
-| Phase 0 | Pending |
-| Phase 1 | Pending |
+| Phase 0 | Approved |
+| Phase 1 | Approved (2026-12-28; Android CI run 52310499423 green) |
 | Phase 2 | Pending |
 | Phase 3 | Pending |
 | Phase 4 | Pending |
