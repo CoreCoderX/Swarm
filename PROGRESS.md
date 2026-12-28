@@ -797,3 +797,80 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `crates/swarm-store/src/migrations.rs` tests; `crates/swarm-store/tests/*`.
 - Commit: 149072b (this docs update is committed separately).
 - Next: T1.4 Core services (`swarm-core`).
+
+## 2026-12-28 15:37 — T1.4 Core services — Done
+
+- Last job done: Added `crates/swarm-core` with pure rule modules and the
+  `Core` actor. `queue.rs`: `QueueManager` with stable `Vec` order, separate
+  download/seed slot classes, force-start exemption from limits, over-limit
+  release from the highest queue position, download→seed reclassification
+  without an engine pause, exact-permutation `reorder`, and invalid `reconcile`
+  protection; proptest plus unit cases verify limits are never exceeded,
+  order stays stable, and force-start is honored. `scheduler.rs`: validated
+  weekly `DaySet` + `SpeedSchedule` local-time windows (half-open, midnight
+  wrap using yesterday's selected day, `start == end` full day) and
+  `SpeedSettings` selection. `clock.rs`: injected `Clock` (`now_ms`,
+  `local_time`) with `SystemClock` (jiff system timezone) and `ManualClock`
+  under `cfg(any(test, feature = "testing"))`. `goals.rs`: ratio (integer
+  hundredths) and seeded-time goals, `SeedTimer` accumulating only while
+  seeding, pause or remove actions. `actions.rs`: validated `CompletionActions`
+  (`notify` on by default, `open_folder` off, optional argument-vector
+  `run_program` off by default with bounds/control-character validation and no
+  shell interpolation). `settings.rs`: `SettingsService` over `Store` with
+  four versioned camelCase JSON sections (`settings.{queue,speed,seeding,
+  completion}.v1`), validation before persistence, and per-section default
+  fallback that logs only the section key on invalid stored JSON.
+  `events.rs`: `TorrentSnapshot`, `TorrentStatsSnapshot`, `RemovalReason`, and
+  `CoreEvent` (`TorrentAdded`, `TorrentStateChanged`, `TorrentCompleted`,
+  `TorrentRemoved`, `StatsUpdated`, `SpeedLimitsChanged`). `core.rs`: `Core`
+  actor with bounded mpsc commands (64) + oneshot replies, bounded broadcast
+  events (64), `CoreOptions` sample interval (default 250 ms, zero rejected,
+  `None` for manual `sample`), startup settings load + store/engine
+  reconciliation (prune stale rows, adopt unknown engine torrents, pause
+  engine-active restored torrents, resume in persisted order, apply limits),
+  add with store-failure engine rollback, pause/resume/force-start/remove/
+  reorder with validation, runtime seed-goal overrides, sticky failure
+  recovery on explicit resume/force-start, immediate state events, coalesced
+  ≤ 4 Hz stats batches suppressing unchanged snapshots, completion emitted
+  once before goal-driven removal, goal removal keeping files, and idempotent
+  ordered shutdown (cancel token, join sampler, persist queue order, then shut
+  down engine; store errors still propagate after engine shutdown).
+- Files: `Cargo.toml`, `Cargo.lock`, `crates/swarm-core/` (`Cargo.toml`,
+  `src/{lib,clock,error,queue,scheduler,goals,actions,settings,events,core,
+  core_tests}.rs`), `docs/architecture.md`,
+  `docs/adr/0009-core-queue-actor-events-and-actions.md`, `CHANGELOG.md`,
+  `TASK.md`, `PROGRESS.md`.
+- Verified (Windows 11, Rust 1.99.0):
+  - `cargo fmt --all -- --check` -> clean.
+  - `cargo clippy -p swarm-core --all-targets --all-features -j 2 -- -D
+    warnings` -> exit 0.
+  - `cargo test -p swarm-core --all-features -j 2` -> 45 passed, 0 failed
+    (clock, queue incl. proptest, scheduler windows and serde, goals,
+    actions, settings fallback/validation/persistence, and core actor tests
+    with fake engine/store + `ManualClock`: queue add/pause/resume/force-start
+    limits, reorder validation/persistence/restart, completion once + ratio
+    pause, seeded-time excluding paused time, goal removal keeping files and
+    event order, 4 Hz coalescing with immediate transitions, background
+    sampling + ordered/idempotent shutdown, zero interval/list failure
+    rejection, startup prune/adopt/restore, schedule boundaries via injected
+    local time, settings persistence/rollback, add rollback, stats failure
+    recovery, remove slot release, shutdown failure ordering).
+  - `cargo deny check` -> exit 0 (advisories, bans, licenses, sources; only
+    pre-existing duplicate/unmatched-license warnings). `cargo run -p xtask -j
+    2 -- hygiene` -> OK (166 files); `secrets` -> OK (252 files);
+    pre-commit hook passed on d4e56b6 (fmt check, scans, clippy swarm-core,
+    Prettier).
+- Not verified / Needs human verification:
+  - **Due Phase 1 CI (this branch push):** Linux and macOS compilation/tests
+    of `swarm-core` (including jiff system timezone resolution) run in the CI
+    matrix; local verification was Windows-only.
+  - **Due Phase 3/6 (T3.3, T3.4, T6.1, T7.1):** native execution of completion
+    actions (desktop notification, opening the file manager, spawning the
+    configured argument-vector program; Android equivalents) is implemented by
+    the platform shell, not in headless `swarm-core`. Persistent per-torrent
+    seed-goal overrides and the settings/queue IPC wiring are T3.3/T3.4.
+- Sources: `TASK.md` T1.4; `AGENT.md` §2.6/§2.7, §3, §5.2.8; ADR-0009;
+  `crates/swarm-core/src/*`; `crates/swarm-engine/src/{engine,types,config}.rs`;
+  `crates/swarm-store/src/{store,model}.rs`; `justfile`; `.githooks/pre-commit`.
+- Commit: d4e56b6 (this docs update is committed separately).
+- Next: T1.5 CLI harness (`swarm-cli`).

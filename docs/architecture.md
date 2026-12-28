@@ -1,9 +1,9 @@
 # Swarm architecture
 
 > Status: Phase 1 (headless core) in progress; T1.1 domain model, T1.2 engine
-> adapter, and T1.3 store are implemented. Sections marked _(planned)_ describe
-> the target agreed in `TASK.md` §3 and are implemented in later phases.
-> Anything not marked planned exists in the repository today.
+> adapter, T1.3 store, and T1.4 core services are implemented. Sections marked
+> _(planned)_ describe the target agreed in `TASK.md` §3 and are implemented
+> in later phases. Anything not marked planned exists in the repository today.
 
 ## 1. Principles
 
@@ -28,7 +28,7 @@
 | `crates/swarm-search` | lib  | `SearchProvider` trait + Prowlarr/Torznab clients _(planned, T4.1/T4.5)_                                             | contract in ADR-0005                                                            |
 | `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                            | evaluated in ADR-0004                                                           |
 | `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter    | present: T1.3                                                                   |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, orchestration, event bus _(planned, T1.4)_                                                 | absent                                                                          |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, startup/shutdown orchestration     | present: T1.4                                                                   |
 | `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                               | present: `AppError`, `EventEnvelope`, sample contract                           |
 | `crates/swarm-cli`    | bin  | Dev/headless harness over `swarm-core` _(planned, T1.5)_                                                             | absent                                                                          |
 | `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, command forwarding, binding export                                        | present: sample command + `export_bindings` (T0.7); hello spike removed in T1.2 |
@@ -133,7 +133,7 @@ graceful shutdown with fastresume persistence. Added torrents are keyed by
 domain `InfoHash`; librqbit failures are mapped to typed `EngineError` values
 and its types never appear in public signatures. Queueing, seeding goals,
 scheduling, labels and path rules, completion actions, and orchestration belong
-to `swarm-core` (planned, T1.4). Playback session state machines belong to
+to `swarm-core` (T1.4, section 8). Playback session state machines belong to
 `swarm-stream`/`swarm-core` (planned, Phase 5); engine and playback findings are
 recorded in ADR-0002 and ADR-0004.
 
@@ -172,3 +172,44 @@ recorded in ADR-0002 and ADR-0004.
   tokens, and setting keys that name secret material are rejected. There is no
   Android implementation or plaintext fallback here; T7.1 adds Android
   Keystore behind the same trait.
+
+## 8. Core services (T1.4, ADR-0009)
+
+- `crates/swarm-core` sits between the engine and store seams and depends on
+  `swarm-domain`, `swarm-engine`, and `swarm-store`; no third-party engine or
+  store type appears in its public API. Pure modules own the rules:
+  `QueueManager` (two independent slot classes for downloads and seeds, stable
+  queue order, force-start bypassing limits, download→seed reclassification,
+  exact-permutation reorder, over-limit release from the highest queue position),
+  `SpeedSchedule` (validated weekly local-time windows, half-open with
+  midnight wrap and full-day windows), `SeedGoal`/`SeedTimer` (ratio in integer
+  hundredths, accumulated seeded time excluding paused time, pause or remove
+  keeping files), `CompletionActions` (notify, open folder, optional
+  argument-vector program off by default), and `SettingsService` (four
+  versioned JSON sections with per-section default fallback and validation
+  before persistence).
+- `Core` is a handle to one actor task that exclusively owns queue state,
+  torrent runtimes, settings, and coalescing buffers. Commands use a bounded
+  `mpsc` channel (capacity 64) with oneshot replies; events use a bounded
+  `broadcast` channel (capacity 64). Time and local weekday/minute come from
+  the injected `Clock` (`SystemClock` via `jiff`, `ManualClock` under
+  `testing`).
+- Events: state transitions, completion, removal, and speed-limit changes are
+  emitted immediately; `StatsUpdated` batches all managed torrents at most once
+  per 250 ms (≤ 4 Hz) and suppresses unchanged snapshots. `TorrentCompleted`
+  carries the configured completion actions for the platform shell to execute
+  and fires once per torrent, before a goal-driven `TorrentRemoved` in the same
+  sample.
+- Startup: load settings, reconcile store rows with engine torrents (prune
+  stale rows and adopt unknown engine torrents, reported in `StartupReport`),
+  rebuild the queue in persisted order, pause engine-active restored torrents
+  so the queue is the only authority, apply effective speed limits, then
+  reconcile queue and goals. Background sampling runs on a cancellable task
+  (default 250 ms; disabled in options or driven manually via `sample`).
+- Shutdown: idempotent, serialized `Core::shutdown` cancels the token, joins
+  the sampling task, persists queue order, and only then shuts the engine down;
+  a store failure is still reported after the engine has been shut down.
+- Completion actions are configuration plus a typed event here; native
+  execution (notifications, opening folders, spawning the configured program)
+  belongs to the platform shell (T6.1/T7.1), and persistent per-torrent
+  overrides/seeding UI belong to T3.3.

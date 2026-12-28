@@ -432,7 +432,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T1.1 | Done |
 | T1.2 | Done |
 | T1.3 | Done |
-| T1.4 | Not started |
+| T1.4 | Done |
 | T1.5 | Not started |
 | T2.1 | Not started |
 | T2.2 | Not started |

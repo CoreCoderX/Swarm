@@ -37,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Secret Service); secrets are rejected from settings keys and never written
   to SQLite, logs, or error values. Android Keystore support is deferred to
   T7.1 with no stub or plaintext fallback.
+- Core services in `crates/swarm-core` (ADR-0009): property-tested queue
+  manager with separate download/seed active limits, stable order, and
+  force-start; local-time alternate-speed schedule with midnight wrap and
+  full-day windows applied through engine rate limits; ratio and seeded-time
+  goals that pause or remove (keeping files) with paused time excluded;
+  validated completion actions (notification, open folder, optional
+  argument-vector program off by default) emitted once as
+  `CoreEvent::TorrentCompleted`; four versioned settings sections persisted
+  over `Store` with validation and per-section default fallback; a `Core`
+  actor with bounded command and event channels, injectable `Clock`, 4 Hz
+  coalesced `StatsUpdated` batches alongside immediate state-change events,
+  startup reconciliation (prune/adopt/restore in persisted order), and ordered
+  idempotent shutdown that persists queue order before shutting the engine
+  down.
 
 ### Changed
 
