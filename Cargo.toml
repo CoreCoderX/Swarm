@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/swarm-core",
     "crates/swarm-domain",
     "crates/swarm-engine",
     "crates/swarm-ipc",

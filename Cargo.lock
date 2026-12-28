@@ -4669,6 +4669,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "swarm-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "jiff 0.2.46",
+ "proptest",
+ "serde",
+ "serde_json",
+ "swarm-domain",
+ "swarm-engine",
+ "swarm-store",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "swarm-domain"
 version = "0.1.0"
 dependencies = [
