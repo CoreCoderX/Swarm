@@ -1098,3 +1098,38 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: `b1ea757` (merge commit on `main`); this entry committed on the
   Phase 2 branch.
 - Next: T2.1 `@swarm/ui` foundations.
+## 2026-12-28 20:24 — T2.1 @swarm/ui foundations (theme, motion, icons, gallery scaffold) — In progress
+- Last job done: Generated M3 Expressive design tokens for `@swarm/ui`
+  from one jade seed (`#006c4c`) with `@material/material-color-utilities`
+  `SchemeExpressive` (light/dark/AMOLED color roles, M3 type scale with
+  self-hosted `@fontsource-variable/roboto-flex`, shape scale, elevation,
+  state layers, density tokens) and spring motion tokens sampled from
+  `ExpressiveMotionTokens` specs to CSS `linear()` + settle durations
+  (`packages/ui/scripts/generate-tokens.mjs`, checked by `tokens:check`).
+  Added self-hosted Material Symbols Rounded subset (35 icons,
+  `Icon.svelte`), base styles/focus rings/reduced-motion safety net,
+  `MorphPathBuilder`, root ESLint rules `swarm/no-hardcoded-design-values`
+  and the `@tauri-apps/*` import boundary, and a `/gallery` foundations
+  scaffold with i18n catalog, Playwright + axe suite, committed visual
+  baselines and a production bundle check (`scripts/check-production-bundle.mjs`).
+  Added ADR-0008, architecture/CHANGELOG notes, `ui-tokens-check` and
+  `ui-e2e` recipes and a `gallery` CI job.
+- Files: `packages/ui/**`, `apps/app/ui/src/lib/{tokens,motion,icons,styles,i18n,gallery}`,
+  `apps/app/ui/src/routes/gallery`, `apps/app/ui/e2e`, `eslint.config.js`,
+  `justfile`, `.github/workflows/ci.yml`, `docs/adr/0008-m3e-design-system-foundations.md`.
+- Verified: `pnpm --filter @swarm/ui test` 4 files / 54 tests passed;
+  `pnpm --filter @swarm/ui typecheck` 0 errors; `pnpm --filter @swarm/app
+  typecheck` 0 errors; `pnpm exec eslint . --max-warnings=0` passed;
+  `tokens:check` OK; `pnpm --filter @swarm/app build` passed with
+  `production-bundle: OK (16 files checked)`; Playwright gallery suite
+  6/6 passed with bundled Chromium (axe 3 combos + 3 visual baselines
+  committed under `apps/app/ui/e2e/gallery.spec.ts-snapshots`).
+- Not verified: remote CI for this branch not run yet; Windows-rendered
+  visual baselines may need regeneration on `ubuntu-latest` CI; component
+  specimens arrive in T2.2.
+- Sources: `packages/ui/scripts/generate-tokens.mjs`;
+  `node_modules/@material/material-color-utilities` API; ADR-0006; ADR-0008;
+  AGENT.md §4/§10/§11.
+- Commit: this entry committed with the T2.1 foundation slice.
+- Next: T2.1 gallery foundations complete; start T2.2 core components and add
+  every component specimen to the gallery.

@@ -29,6 +29,7 @@ export {
 } from "./materialShapes.js";
 export { LengthMeasurer, MeasuredCubic, MeasuredPolygon, type Measurer } from "./measure.js";
 export { Morph } from "./morph.js";
+export { MorphPathBuilder } from "./pathBuilder.js";
 export {
   RoundedPolygon,
   UNROUNDED,

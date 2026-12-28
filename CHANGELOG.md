@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Phase 2 design system foundations in `@swarm/ui`: HCT color roles generated
+  from one seed via Material Color Utilities (light, dark, AMOLED), M3
+  Expressive type scale with self-hosted Roboto Flex, shape scale and T0.6
+  morph library, elevation/state-layer tokens, spring-based spatial/effects
+  motion tokens sampled to CSS `linear()`, self-hosted Material Symbols Rounded
+  subset, and a `tokens:check` staleness gate.
+- Lint enforcement for token-only colors/radii
+  (`swarm/no-hardcoded-design-values`) and the `@tauri-apps/*` import boundary.
+- Component gallery route (`/gallery`) with Playwright + axe accessibility and
+  visual-regression suites and committed baselines.
+
 - Repository foundations: Cargo and pnpm workspaces, pinned Rust toolchain,
   `just` workflows, lint configuration, dependency policy (`cargo-deny`), CI
   matrix, and contributor/security documentation.
