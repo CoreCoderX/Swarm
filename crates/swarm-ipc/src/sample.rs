@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{AppError, CODE_INVALID_REQUEST, MESSAGE_INVALID_REQUEST};
+use crate::{AppError, CODE_INVALID_REQUEST, MESSAGE_INVALID_REQUEST};
 use crate::{EventEnvelope, IPC_PROTOCOL_VERSION};
 
 /// Maximum number of Unicode scalar values accepted in [`SampleRequest::label`].

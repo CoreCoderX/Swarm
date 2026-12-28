@@ -21,19 +21,18 @@
 
 #![forbid(unsafe_code)]
 
-mod error;
 mod event;
 pub mod sample;
 
-pub use error::{
-    AppError, CODE_INTERNAL, CODE_INVALID_REQUEST, CODE_IPC_UNAVAILABLE, MESSAGE_INTERNAL,
-    MESSAGE_INVALID_REQUEST, MESSAGE_IPC_UNAVAILABLE,
-};
 pub use event::EventEnvelope;
 pub use sample::{
     SAMPLE_DELTA_SEQ, SAMPLE_MAX_INCREMENT, SAMPLE_MAX_LABEL_CHARS, SAMPLE_SNAPSHOT_SEQ,
     SampleDelta, SampleRequest, SampleResponse, SampleSnapshot, SampleStreamEvent,
     sample_roundtrip,
+};
+pub use swarm_domain::{
+    AppError, CODE_INTERNAL, CODE_INVALID_REQUEST, CODE_IPC_UNAVAILABLE, MESSAGE_INTERNAL,
+    MESSAGE_INVALID_REQUEST, MESSAGE_IPC_UNAVAILABLE,
 };
 
 /// Wire protocol version carried by every [`EventEnvelope`].

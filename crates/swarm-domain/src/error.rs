@@ -1,4 +1,8 @@
 //! Error envelope shared by every fallible command.
+//!
+//! The canonical definition lives here so engine, store, core, and IPC code
+//! use the same stable codes and wire shape; `swarm-ipc` re-exports it for the
+//! Tauri command boundary.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,6 +30,42 @@ pub const MESSAGE_INTERNAL: &str = "error.ipc.internal";
 /// Message key for [`CODE_IPC_UNAVAILABLE`].
 pub const MESSAGE_IPC_UNAVAILABLE: &str = "error.ipc.unavailable";
 
+/// Stable code for a request that names a torrent the core does not manage.
+pub const CODE_TORRENT_NOT_FOUND: &str = "torrent_not_found";
+
+/// Message key for [`CODE_TORRENT_NOT_FOUND`].
+pub const MESSAGE_TORRENT_NOT_FOUND: &str = "error.core.torrent_not_found";
+
+/// Stable code for a request whose torrent already exists in the core.
+pub const CODE_TORRENT_EXISTS: &str = "torrent_exists";
+
+/// Message key for [`CODE_TORRENT_EXISTS`].
+pub const MESSAGE_TORRENT_EXISTS: &str = "error.core.torrent_exists";
+
+/// Stable code for a rejected magnet link.
+pub const CODE_INVALID_MAGNET: &str = "invalid_magnet";
+
+/// Message key for [`CODE_INVALID_MAGNET`].
+pub const MESSAGE_INVALID_MAGNET: &str = "error.domain.invalid_magnet";
+
+/// Stable code for a rejected torrent file path.
+pub const CODE_UNSAFE_PATH: &str = "unsafe_path";
+
+/// Message key for [`CODE_UNSAFE_PATH`].
+pub const MESSAGE_UNSAFE_PATH: &str = "error.domain.unsafe_path";
+
+/// Stable code for a rejected value outside its valid domain.
+pub const CODE_INVALID_VALUE: &str = "invalid_value";
+
+/// Message key for [`CODE_INVALID_VALUE`].
+pub const MESSAGE_INVALID_VALUE: &str = "error.domain.invalid_value";
+
+/// Stable code for an engine adapter failure.
+pub const CODE_ENGINE: &str = "engine_failure";
+
+/// Message key for [`CODE_ENGINE`].
+pub const MESSAGE_ENGINE: &str = "error.engine.failure";
+
 /// The error envelope returned by every fallible command.
 ///
 /// Wire shape (JSON):
@@ -50,7 +90,8 @@ pub const MESSAGE_IPC_UNAVAILABLE: &str = "error.ipc.unavailable";
 ///   values are short machine-readable tokens (field names, rule names,
 ///   numeric limits) that the UI may interpolate; they never contain secrets,
 ///   file contents, or raw peer data.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct AppError {
     /// Stable machine-readable error code.
     pub code: String,

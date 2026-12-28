@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/swarm-ipc", "xtask", "apps/app/src-tauri", "plugins/platform-android"]
+members = [
+    "crates/swarm-domain",
+    "crates/swarm-ipc",
+    "xtask",
+    "apps/app/src-tauri",
+    "plugins/platform-android",
+]
 
 [workspace.package]
 version = "0.1.0"
