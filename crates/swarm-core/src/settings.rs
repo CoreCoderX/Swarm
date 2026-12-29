@@ -1,6 +1,6 @@
 //! Typed application settings and their persistence over the `Store` seam.
 //!
-//! Settings are persisted as four versioned JSON sections in the settings
+//! Settings are persisted as typed versioned JSON sections in the settings
 //! table. Each section is validated after loading; a missing, malformed, or
 //! out-of-range section falls back to its default with a warning that carries
 //! only the section token (never stored values). Secrets never belong here:
@@ -48,6 +48,8 @@ pub const SETTING_WATCH_KEY: &str = "settings.watch.v1";
 pub const SETTING_SEED_GOALS_KEY: &str = "settings.torrent_seed_goals.v1";
 /// Persisted settings key for per-torrent transfer limit overrides (version 1).
 pub const SETTING_TORRENT_LIMITS_KEY: &str = "settings.torrent_limits.v1";
+/// Persisted settings key for search provider settings (format version 1).
+pub const SETTING_SEARCH_KEY: &str = "settings.search.v1";
 
 /// Minimum accepted pending incoming handshake check budget.
 pub const MIN_PENDING_HANDSHAKE_CHECKS: usize = 16;
@@ -412,6 +414,81 @@ impl WatchSettings {
     }
 }
 
+/// Search provider settings persisted as `settings.search.v1`.
+///
+/// Provider API keys never live here: Prowlarr and Torznab keys are stored
+/// only in the OS keychain behind `SecretStore`. Internet Archive is enabled
+/// by default; Torrents-CSV is off by default with a third-party notice in
+/// the UI; Prowlarr and Torznab are optional and off by default.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct SearchSettings {
+    /// Whether the built-in Torrents-CSV provider is enabled.
+    pub torrents_csv_enabled: bool,
+    /// Whether the built-in Internet Archive provider is enabled.
+    pub internet_archive_enabled: bool,
+    /// Whether the optional Prowlarr provider is enabled.
+    pub prowlarr_enabled: bool,
+    /// Optional validated Prowlarr base URL.
+    pub prowlarr_url: Option<String>,
+    /// Whether the optional generic Torznab provider is enabled.
+    pub torznab_enabled: bool,
+    /// Optional validated generic Torznab endpoint URL.
+    pub torznab_url: Option<String>,
+}
+
+impl Default for SearchSettings {
+    fn default() -> Self {
+        Self {
+            torrents_csv_enabled: false,
+            internet_archive_enabled: true,
+            prowlarr_enabled: false,
+            prowlarr_url: None,
+            torznab_enabled: false,
+            torznab_url: None,
+        }
+    }
+}
+
+impl SearchSettings {
+    /// Validates configured URLs and requires a URL for every enabled keyed
+    /// provider.
+    ///
+    /// URLs must be `http(s)` with a host, without credentials, query string,
+    /// or fragment; the strict URL check also rejects embedded secret
+    /// parameters such as `?apikey=`.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        validate_search_url("prowlarr_url", self.prowlarr_url.as_deref())?;
+        validate_search_url("torznab_url", self.torznab_url.as_deref())?;
+        if self.prowlarr_enabled && self.prowlarr_url.is_none() {
+            return Err(CoreError::InvalidInput {
+                field: "prowlarr_url",
+                rule: "required",
+            });
+        }
+        if self.torznab_enabled && self.torznab_url.is_none() {
+            return Err(CoreError::InvalidInput {
+                field: "torznab_url",
+                rule: "required",
+            });
+        }
+        Ok(())
+    }
+}
+
+fn validate_search_url(field: &'static str, url: Option<&str>) -> Result<(), CoreError> {
+    let Some(url) = url else {
+        return Ok(());
+    };
+    swarm_search::validate_provider_url(field, url)
+        .map(|_| ())
+        .map_err(|error| CoreError::InvalidInput {
+            field: error.field,
+            rule: error.rule,
+        })
+}
+
 /// Complete typed application settings owned by the core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
@@ -433,6 +510,8 @@ pub struct AppSettings {
     pub ui: UiSettings,
     /// Watch-folder ingestion settings.
     pub watch: WatchSettings,
+    /// Search provider settings.
+    pub search: SearchSettings,
 }
 
 impl Default for AppSettings {
@@ -447,6 +526,7 @@ impl Default for AppSettings {
             advanced: AdvancedSettings::default(),
             ui: UiSettings::default(),
             watch: WatchSettings::default(),
+            search: SearchSettings::default(),
         }
     }
 }
@@ -462,6 +542,7 @@ impl AppSettings {
         self.paths.validate()?;
         self.advanced.validate()?;
         self.watch.validate()?;
+        self.search.validate()?;
         Ok(())
     }
 }
@@ -571,6 +652,13 @@ impl SettingsService {
             Some(_) => invalid_section("watch", WatchSettings::default()),
             None => WatchSettings::default(),
         };
+        let search_section =
+            load_section::<SearchSettings>(store, SETTING_SEARCH_KEY, "search").await?;
+        let search = match search_section {
+            Some(search) if search.validate().is_ok() => search,
+            Some(_) => invalid_section("search", SearchSettings::default()),
+            None => SearchSettings::default(),
+        };
         Ok(AppSettings {
             queue,
             speed,
@@ -581,6 +669,7 @@ impl SettingsService {
             advanced,
             ui,
             watch,
+            search,
         })
     }
 
@@ -701,6 +790,17 @@ impl SettingsService {
     ) -> Result<(), CoreError> {
         watch.validate()?;
         write_section(store, SETTING_WATCH_KEY, "watch", watch, updated_at_ms).await
+    }
+
+    /// Validates and persists the search provider settings.
+    pub async fn save_search(
+        &self,
+        store: &dyn Store,
+        search: &SearchSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        search.validate()?;
+        write_section(store, SETTING_SEARCH_KEY, "search", search, updated_at_ms).await
     }
 
     /// Loads persisted per-torrent seeding-goal overrides keyed by info hash.
@@ -866,8 +966,8 @@ mod tests {
 
     use super::{
         AppSettings, CompletionActions, CoreError, QueueLimits, SETTING_COMPLETION_KEY,
-        SETTING_QUEUE_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SeedGoal, SettingsService,
-        SpeedLimits, SpeedSettings,
+        SETTING_QUEUE_KEY, SETTING_SEARCH_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
+        SearchSettings, SeedGoal, SettingsService, SpeedLimits, SpeedSettings,
     };
     use crate::clock::{LocalTime, Weekday};
     use crate::goals::SeedGoalAction;
@@ -1091,5 +1191,161 @@ mod tests {
                 rule: "empty"
             })
         ));
+    }
+
+    #[test]
+    fn search_settings_default_to_internet_archive_only() {
+        let search = SearchSettings::default();
+        assert!(!search.torrents_csv_enabled);
+        assert!(search.internet_archive_enabled);
+        assert!(!search.prowlarr_enabled);
+        assert!(search.prowlarr_url.is_none());
+        assert!(!search.torznab_enabled);
+        assert!(search.torznab_url.is_none());
+        assert_eq!(search.validate(), Ok(()));
+    }
+
+    #[test]
+    fn search_settings_validate_urls_and_require_them_when_enabled() {
+        let valid = SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: false,
+            prowlarr_enabled: true,
+            prowlarr_url: Some("https://prowlarr.example.test".to_owned()),
+            torznab_enabled: true,
+            torznab_url: Some("http://127.0.0.1:9696/torznab".to_owned()),
+        };
+        assert_eq!(valid.validate(), Ok(()));
+
+        let missing_url = SearchSettings {
+            prowlarr_enabled: true,
+            prowlarr_url: None,
+            ..SearchSettings::default()
+        };
+        assert!(matches!(
+            missing_url.validate(),
+            Err(CoreError::InvalidInput {
+                field: "prowlarr_url",
+                rule: "required"
+            })
+        ));
+        let missing_torznab_url = SearchSettings {
+            torznab_enabled: true,
+            torznab_url: None,
+            ..SearchSettings::default()
+        };
+        assert!(matches!(
+            missing_torznab_url.validate(),
+            Err(CoreError::InvalidInput {
+                field: "torznab_url",
+                rule: "required"
+            })
+        ));
+
+        for (url, rule) in [
+            ("ftp://prowlarr.example.test", "scheme"),
+            ("https://user:pass@prowlarr.example.test", "credentials"),
+            (
+                "https://prowlarr.example.test/?apikey=secret",
+                "query_or_fragment",
+            ),
+            ("https://prowlarr.example.test/#frag", "query_or_fragment"),
+            (" https://prowlarr.example.test", "whitespace"),
+            ("not a url", "invalid"),
+        ] {
+            let bad = SearchSettings {
+                prowlarr_url: Some(url.to_owned()),
+                ..SearchSettings::default()
+            };
+            assert!(
+                matches!(
+                    bad.validate(),
+                    Err(CoreError::InvalidInput {
+                        field: "prowlarr_url",
+                        rule: matched,
+                    }) if matched == rule
+                ),
+                "URL {url:?} should fail with rule {rule}"
+            );
+        }
+        let long_url = format!("https://example.test/{}", "a".repeat(2_100));
+        let too_long = SearchSettings {
+            torznab_url: Some(long_url),
+            ..SearchSettings::default()
+        };
+        assert_eq!(
+            too_long.validate(),
+            Err(CoreError::InvalidInput {
+                field: "torznab_url",
+                rule: "too_long"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn search_settings_round_trip_and_invalid_sections_fall_back() {
+        let store = SqliteStore::open_in_memory().await.expect("store");
+        let service = SettingsService::new();
+        let search = SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: false,
+            prowlarr_enabled: true,
+            prowlarr_url: Some("https://prowlarr.example.test".to_owned()),
+            torznab_enabled: true,
+            torznab_url: Some("https://torznab.example.test/api".to_owned()),
+        };
+        service
+            .save_search(&store, &search, 10)
+            .await
+            .expect("save search");
+        let raw = store
+            .get_setting(SETTING_SEARCH_KEY)
+            .await
+            .expect("read search")
+            .expect("search persisted");
+        assert!(!raw.to_lowercase().contains("api_key"));
+        let loaded = service.load(&store).await.expect("load");
+        assert_eq!(loaded.search, search);
+
+        let invalid = r#"{"prowlarrEnabled":true,"prowlarrUrl":null}"#;
+        store
+            .set_setting(SETTING_SEARCH_KEY, invalid, 20)
+            .await
+            .expect("write invalid search");
+        let loaded = service.load(&store).await.expect("load fallback");
+        assert_eq!(loaded.search, SearchSettings::default());
+
+        let malformed = r#"{"prowlarrEnabled":"yes"}"#;
+        store
+            .set_setting(SETTING_SEARCH_KEY, malformed, 30)
+            .await
+            .expect("write malformed search");
+        let loaded = service.load(&store).await.expect("load malformed fallback");
+        assert_eq!(loaded.search, SearchSettings::default());
+    }
+
+    #[tokio::test]
+    async fn saving_invalid_search_settings_fails_without_overwriting() {
+        let store = SqliteStore::open_in_memory().await.expect("store");
+        let service = SettingsService::new();
+        let bad = SearchSettings {
+            torznab_enabled: true,
+            torznab_url: None,
+            ..SearchSettings::default()
+        };
+        assert_eq!(
+            service.save_search(&store, &bad, 1).await,
+            Err(CoreError::InvalidInput {
+                field: "torznab_url",
+                rule: "required"
+            })
+        );
+        assert!(
+            store
+                .get_setting(SETTING_SEARCH_KEY)
+                .await
+                .expect("read")
+                .is_none()
+        );
     }
 }

@@ -11,6 +11,7 @@ import {
   type AddTorrentRequestDto_Deserialize,
   type AdvancedSettingsDto,
   type CompletionActionsDto_Deserialize,
+  type ConnectionInfoDto_Serialize,
   type CoreSnapshotDto,
   type CoreStreamEvent_Serialize,
   type CreateTorrentRequestDto_Deserialize,
@@ -25,6 +26,10 @@ import {
   type PreviewRequest_Deserialize,
   type QueueLimitsDto,
   type SampleRequest,
+  type SearchProviderInfoDto_Serialize,
+  type SearchRequestDto,
+  type SearchResponseDto_Serialize,
+  type SearchSettingsDto_Deserialize,
   type SampleResponse,
   type SampleStreamEvent,
   type SeedGoalDto_Deserialize,
@@ -51,12 +56,16 @@ export type {
   AdvancedSettingsDto,
   AppError,
   CompletionActionsDto_Deserialize,
+  ConnectionInfoDto,
+  ConnectionInfoDto_Serialize,
   CoreDeltaDto_Serialize,
   CoreSnapshotDto,
   CoreStreamEvent,
   CoreStreamEvent_Serialize,
   CreateTorrentRequestDto_Deserialize,
   CreatedTorrentDto,
+  DegradedIndexerDto,
+  DegradedIndexerDto_Serialize,
   EventEnvelope,
   GlobalStatsDto,
   LabelDto,
@@ -70,6 +79,19 @@ export type {
   SampleRequest,
   SampleResponse,
   SampleStreamEvent,
+  SearchProviderCapabilitiesDto,
+  SearchProviderInfoDto,
+  SearchProviderInfoDto_Serialize,
+  SearchProviderStatusDto,
+  SearchProviderStatusDto_Serialize,
+  SearchRequestDto,
+  SearchResponseDto,
+  SearchResponseDto_Serialize,
+  SearchResultDto,
+  SearchResultDto_Serialize,
+  SearchSettingsDto,
+  SearchSettingsDto_Deserialize,
+  SearchSettingsDto_Serialize,
   SeedGoalDto,
   SeedGoalDto_Deserialize,
   SeedGoalDto_Serialize,
@@ -90,6 +112,7 @@ export type {
   UiSettingsDto,
   WatchSettingsDto,
   WatchSettingsDto_Deserialize,
+  WebSeedDto,
 } from "./bindings";
 export {
   IPC_UNAVAILABLE_CODE,
@@ -459,4 +482,65 @@ export function setAdvancedSettings(advanced: AdvancedSettingsDto): Promise<Sett
 /** Persists watch-folder settings. */
 export function setWatchSettings(watch: WatchSettingsDto_Deserialize): Promise<SettingsDto> {
   return normalized(() => commands.settingsSetWatch(watch));
+}
+
+/** Persists search provider toggles and optional URLs (never API keys). */
+export function setSearchSettings(search: SearchSettingsDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetSearch(search));
+}
+
+/**
+ * Runs an aggregate search across enabled providers. The Rust core cancels any
+ * search already in flight when a new request arrives.
+ */
+export function runSearch(request: SearchRequestDto): Promise<SearchResponseDto_Serialize> {
+  return normalized(() => commands.search(request));
+}
+
+/** Cancels the in-flight search, if any. */
+export function cancelSearch(): Promise<void> {
+  return normalized(() => commands.searchCancel()).then(() => undefined);
+}
+
+/** Resolves a validated result by provider token and opaque id, then adds it. */
+export function downloadSearchResult(
+  provider: string,
+  resultId: string,
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.searchDownload(provider, resultId));
+}
+
+/** Returns provider configuration and readiness; API keys are never included. */
+export function getSearchProviders(): Promise<SearchProviderInfoDto_Serialize[]> {
+  return normalized(() => commands.searchProviders());
+}
+
+/** Stores the Prowlarr API key in the OS secret store (write-only). */
+export function setProwlarrKey(apiKey: string): Promise<void> {
+  return normalized(() => commands.searchSetProwlarrKey(apiKey)).then(() => undefined);
+}
+
+/** Deletes the stored Prowlarr API key. */
+export function clearProwlarrKey(): Promise<void> {
+  return normalized(() => commands.searchClearProwlarrKey()).then(() => undefined);
+}
+
+/** Stores the optional Torznab API key in the OS secret store (write-only). */
+export function setTorznabKey(apiKey: string): Promise<void> {
+  return normalized(() => commands.searchSetTorznabKey(apiKey)).then(() => undefined);
+}
+
+/** Deletes the stored Torznab API key. */
+export function clearTorznabKey(): Promise<void> {
+  return normalized(() => commands.searchClearTorznabKey()).then(() => undefined);
+}
+
+/** Tests the persisted Prowlarr URL and stored API key. */
+export function testProwlarrConnection(): Promise<ConnectionInfoDto_Serialize> {
+  return normalized(() => commands.searchTestProwlarr());
+}
+
+/** Tests the persisted Torznab URL and optional stored API key. */
+export function testTorznabConnection(): Promise<ConnectionInfoDto_Serialize> {
+  return normalized(() => commands.searchTestTorznab());
 }

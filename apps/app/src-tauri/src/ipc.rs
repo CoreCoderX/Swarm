@@ -13,19 +13,25 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use specta_typescript::Typescript;
 use swarm_core::{Core, CoreEvent, FileSelection, SpeedLimits};
-use swarm_domain::{AppError, FileIndex, InfoHash, Rate};
+use swarm_domain::{AppError, FileIndex, InfoHash, Rate, Secret};
+use swarm_ipc::search::{
+    ConnectionInfoDto, SearchProviderInfoDto, SearchRequestDto, SearchResponseDto,
+    SearchSettingsDto, connection_info_to_dto, parse_provider, search_provider_info_to_dto,
+    search_request_from_dto, search_response_to_dto, search_settings_from_dto,
+};
 use swarm_ipc::torrent::{
     AddTorrentRequestDto, AdvancedSettingsDto, CompletionActionsDto, CoreDeltaDto, CoreSnapshotDto,
     CoreStreamEvent, CreateTorrentRequestDto, CreatedTorrentDto, GlobalStatsDto, LabelDto,
     NetworkSettingsDto, PathsSettingsDto, PeerDto, PieceMapDto, PreviewRequest, QueueLimitsDto,
     SeedGoalDto, SettingsDto, SpeedLimitsDto, SpeedPointDto, SpeedSettingsDto, TorrentDetailsDto,
-    TorrentDto, TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto,
+    TorrentDto, TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto, WebSeedDto,
     add_request_from_dto, advanced_from_dto, completion_from_dto, core_error,
     create_request_from_dto, created_to_dto, file_priorities_from_tokens, file_to_dto,
     global_stats_to_dto, label_to_dto, network_from_dto, parse_info_hash, parse_optional_path,
     parse_source, paths_from_dto, peer_to_dto, piece_map_to_dto, preview_to_dto,
     queue_limits_from_dto, seed_goal_from_dto, settings_to_dto, speed_point_to_dto,
     speed_settings_from_dto, torrent_dto, tracker_status_to_dto, ui_from_dto, watch_from_dto,
+    web_seed_to_dto,
 };
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, SampleRequest, SampleResponse, SampleStreamEvent,
@@ -90,6 +96,17 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             settings_set_ui,
             settings_set_advanced,
             settings_set_watch,
+            settings_set_search,
+            search,
+            search_cancel,
+            search_download,
+            search_providers,
+            search_set_prowlarr_key,
+            search_clear_prowlarr_key,
+            search_set_torznab_key,
+            search_clear_torznab_key,
+            search_test_prowlarr,
+            search_test_torznab,
         ])
         // `AppError` is the error arm of every `Result`, and the default
         // `Throw` error mode does not render error types on its own. Exporting
@@ -543,6 +560,13 @@ pub async fn torrent_details(
         .iter()
         .map(peer_to_dto)
         .collect();
+    let web_seeds: Vec<WebSeedDto> = core
+        .web_seeds(hash)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(web_seed_to_dto)
+        .collect();
     let piece_map = core.piece_map(hash).await.map_or_else(
         |_| PieceMapDto {
             piece_length: 0,
@@ -566,6 +590,7 @@ pub async fn torrent_details(
         trackers,
         tracker_statuses,
         peers,
+        web_seeds,
         piece_map,
         speed_history,
     })
@@ -979,6 +1004,201 @@ pub async fn settings_set_watch(
         .await
         .map_err(|error| core_error(&error))?;
     Ok(settings_to_dto(&settings))
+}
+
+/// Persists search provider settings (toggles and URLs, never API keys).
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_search(
+    state: State<'_, AppState>,
+    search: SearchSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_search_settings(search_settings_from_dto(search))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Runs an aggregate search across enabled providers, cancelling any search
+/// already in flight.
+///
+/// # Errors
+///
+/// Returns `search_invalid_query`, `search_cancelled`, or internal error
+/// envelopes.
+#[tauri::command]
+pub async fn search(
+    state: State<'_, AppState>,
+    request: SearchRequestDto,
+) -> Result<SearchResponseDto, AppError> {
+    let request = search_request_from_dto(request)?;
+    let response = state
+        .core()
+        .search(request)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(search_response_to_dto(&response))
+}
+
+/// Cancels the in-flight search, if any.
+///
+/// # Errors
+///
+/// Returns an internal error envelope when the core is shutting down.
+// Tauri injects `State` by value and it is not consumed by this synchronous
+// command.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn search_cancel(state: State<'_, AppState>) -> Result<(), AppError> {
+    state
+        .core()
+        .cancel_search()
+        .map_err(|error| core_error(&error))
+}
+
+/// Downloads a validated search result by provider token and opaque result
+/// id, then adds it to the torrent list.
+///
+/// # Errors
+///
+/// Returns `search_download_failed` (or a typed provider error code),
+/// `search_cancelled`, or an add-path error envelope.
+#[tauri::command]
+pub async fn search_download(
+    state: State<'_, AppState>,
+    provider: String,
+    result_id: String,
+) -> Result<TorrentDto, AppError> {
+    let provider = parse_provider(&provider)?;
+    let snapshot = state
+        .core()
+        .download_search_result(provider, &result_id)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Reports provider configuration and readiness without exposing API keys.
+///
+/// # Errors
+///
+/// Returns an internal error envelope when settings cannot be read.
+#[tauri::command]
+pub async fn search_providers(
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchProviderInfoDto>, AppError> {
+    let infos = state
+        .core()
+        .search_providers()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(infos.iter().map(search_provider_info_to_dto).collect())
+}
+
+/// Stores the Prowlarr API key in the OS secret store (write-only).
+///
+/// # Errors
+///
+/// Returns validation, `secret_unavailable`, or internal error envelopes. The
+/// key value is never returned or included in errors.
+#[tauri::command]
+pub async fn search_set_prowlarr_key(
+    state: State<'_, AppState>,
+    api_key: String,
+) -> Result<(), AppError> {
+    state
+        .core()
+        .set_prowlarr_api_key(Secret::new(api_key))
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Deletes the stored Prowlarr API key (an absent entry succeeds).
+///
+/// # Errors
+///
+/// Returns `secret_unavailable` or an internal error envelope.
+#[tauri::command]
+pub async fn search_clear_prowlarr_key(state: State<'_, AppState>) -> Result<(), AppError> {
+    state
+        .core()
+        .clear_prowlarr_api_key()
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Stores the optional Torznab API key in the OS secret store (write-only).
+///
+/// # Errors
+///
+/// Returns validation, `secret_unavailable`, or internal error envelopes. The
+/// key value is never returned or included in errors.
+#[tauri::command]
+pub async fn search_set_torznab_key(
+    state: State<'_, AppState>,
+    api_key: String,
+) -> Result<(), AppError> {
+    state
+        .core()
+        .set_torznab_api_key(Secret::new(api_key))
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Deletes the stored Torznab API key (an absent entry succeeds).
+///
+/// # Errors
+///
+/// Returns `secret_unavailable` or an internal error envelope.
+#[tauri::command]
+pub async fn search_clear_torznab_key(state: State<'_, AppState>) -> Result<(), AppError> {
+    state
+        .core()
+        .clear_torznab_api_key()
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Tests the persisted Prowlarr URL and stored API key.
+///
+/// # Errors
+///
+/// Returns an invalid-request envelope when no URL is configured,
+/// `secret_unavailable` when the key is missing or the store fails, or a typed
+/// provider error code.
+#[tauri::command]
+pub async fn search_test_prowlarr(
+    state: State<'_, AppState>,
+) -> Result<ConnectionInfoDto, AppError> {
+    let info = state
+        .core()
+        .test_prowlarr_connection()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(connection_info_to_dto(&info))
+}
+
+/// Tests the persisted Torznab URL and optional stored API key.
+///
+/// # Errors
+///
+/// Returns an invalid-request envelope when no URL is configured,
+/// `secret_unavailable` when the store fails, or a typed provider error code.
+#[tauri::command]
+pub async fn search_test_torznab(
+    state: State<'_, AppState>,
+) -> Result<ConnectionInfoDto, AppError> {
+    let info = state
+        .core()
+        .test_torznab_connection()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(connection_info_to_dto(&info))
 }
 
 fn current_time_ms() -> u64 {

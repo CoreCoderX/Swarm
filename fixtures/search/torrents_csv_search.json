@@ -1,0 +1,38 @@
+{
+  "torrents": [
+    {
+      "infohash": "1111111111111111111111111111111111111111",
+      "name": "Swarm Legal Test Clip 2026 1080p WEB-DL x264",
+      "size_bytes": 734003200,
+      "created_unix": 1798286400,
+      "seeders": 42,
+      "leechers": 5,
+      "completed": 120,
+      "scraped_date": 1798286400,
+      "id": 1
+    },
+    {
+      "infohash": "2222222222222222222222222222222222222222",
+      "name": "Swarm Legal Test Movie 2026 2160p UHD BluRay",
+      "size_bytes": 1610612736,
+      "created_unix": 1798200000,
+      "seeders": 7,
+      "leechers": 1,
+      "completed": 15,
+      "scraped_date": 1798286400,
+      "id": 2
+    },
+    {
+      "infohash": "3333333333333333333333333333333333333333",
+      "name": "Swarm Legal Test Show S01E01 1080p WEB-DL",
+      "size_bytes": 805306368,
+      "created_unix": 1798113600,
+      "seeders": 18,
+      "leechers": 3,
+      "completed": 44,
+      "scraped_date": 1798286400,
+      "id": 3
+    }
+  ],
+  "next": 864356
+}

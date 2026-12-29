@@ -29,6 +29,9 @@ pub fn loopback_config(download_root: &Path) -> EngineConfig {
     config.enable_local_discovery = false;
     config.enable_upnp = false;
     config.rate_limits = RateLimits::UNLIMITED;
+    // Loopback test servers stand in for public providers; production builds
+    // never expose or set this flag.
+    config.allow_private_test_network = true;
     config
 }
 

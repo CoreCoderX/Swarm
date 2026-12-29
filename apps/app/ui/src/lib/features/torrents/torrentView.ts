@@ -59,6 +59,22 @@ export function trackerStateLabelKey(state: string): MessageKey {
   }
 }
 
+/** Returns the catalog key for a BEP 19 web-seed state token. */
+export function webSeedStateLabelKey(state: string): MessageKey {
+  switch (state) {
+    case "idle":
+      return "details.webSeed.state.idle";
+    case "downloading":
+      return "details.webSeed.state.downloading";
+    case "backing_off":
+      return "details.webSeed.state.backingOff";
+    case "disabled":
+      return "details.webSeed.state.disabled";
+    default:
+      return "details.webSeed.state.unknown";
+  }
+}
+
 /** Mapped tracker status explanation, ready for `t(key, values)`. */
 export interface TrackerStatusDetail {
   readonly key: MessageKey;

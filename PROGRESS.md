@@ -1857,3 +1857,207 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this housekeeping commit.
 - Next: push the separate housekeeping PR, merge only after all checks and CI
   are green, then start the revised Phase 4.
+
+## 2026-12-29 18:10 - Post-merge push CI on 36fe0f5 - Done
+- Last job done: GitHub Actions push run 52508304740 on 36fe0f579dc635bff6f6cf1cfbc704dc6389bdee completed with all six jobs success (check (windows-latest), check (macos-latest), check (ubuntu-latest), msrv (1.95.0), android (x86_64 debug APK), gallery (axe + visual)).
+- Files: PROGRESS.md.
+- Verified: Actions API run 52508304740 status=completed conclusion=success, every job success; watcher log confirms all six jobs completed/success.
+- Not verified: nothing outstanding for PR #4.
+- Sources: GitHub Actions run 52508304740.
+- Commit: documentation entry appended after 36fe0f5.
+- Next: Phase 4 revised search plan ADR-0014/ADR-0015 and TASK.md/AGENTS.md updates.
+
+## 2026-12-29 18:30 - Phase 4 revised search plan recorded - Done
+- Last job done: wrote ADR-0014 (built-in keyless Torrents-CSV and Internet Archive providers plus optional Prowlarr/Torznab, provider terms/limit findings, fail-closed HTTP/SSRF policy, SecretStore keys, IPC/UI scope) and ADR-0015 (minimal BEP 19 web-seed port from unmerged rqbit PR #739 into vendored librqbit/librqbit-core with strict proxy/interface and SSRF policy). Updated TASK.md (D5, non-goals, section 5.2/5.4, Phase 4 T4.1-T4.6, cross-cutting privacy/untrusted input, MVP) and AGENTS.md section 5.2/5.3/5.4/6 before coding.
+- Files: docs/adr/0014-phase4-search-providers.md, docs/adr/0015-web-seed-downloads.md, TASK.md, AGENTS.md, PROGRESS.md.
+- Verified: Prettier check on both ADRs; pre-commit fmt/hygiene/secrets/prettier pass.
+- Not verified: no Phase 4 code yet; live Prowlarr and manual screen-reader testing remain Needs human verification.
+- Sources: ADR-0014/ADR-0015 research probes and findings recorded in the ADRs; AGENTS.md, TASK.md.
+- Commit: this docs commit.
+- Next: T4.1 provider trait/network policy/Prowlarr client, then T4.2 built-in providers; T4.3 web seeds.
+
+## 2026-12-29 20:10 - T4.3 Internet Archive web-seed downloads - Done
+- Last job done: vendored librqbit-core 9.1.0 with the BEP 19 metadata delta from upstream rqbit PR #739 (url-list, ws=, name.utf-8/path.utf-8, URL validation rejecting credentials) and ported the minimal web-seed worker/session/live-state machinery into vendored librqbit (at most 4 active seeds, bounded piece runs, Retry-After backoff, hash-failure disable, pause cancellation). Added fail-closed web-seed and torrent-fetch HTTP clients in swarm-engine (no_proxy, explicit SOCKS5 only, interface binding, public-address DNS resolver, 5-hop redirect revalidation, content-type check, test-only loopback seam). Shared public-IP/URL predicates live in swarm-domain::net.
+- Files: vendor/librqbit-core, vendor/librqbit, crates/swarm-domain/src/net.rs, crates/swarm-engine/src/net.rs, crates/swarm-engine/src/engine.rs, crates/swarm-engine/tests/web_seeds.rs, Cargo.toml, Cargo.lock, docs/adr/0013, vendor READMEs.
+- Verified: cargo test -p swarm-engine --all-features -j 2 (all suites, including 4 new web-seed tests: single/multi-file web-seed-only downloads, private seed never contacted, malformed/unsafe url-list ignored); cargo clippy -p swarm-domain -p swarm-engine --all-targets --all-features -- -D warnings; cargo fmt --all.
+- Not verified: live Archive.org download remains Needs human verification and is recorded in docs/reviews/phase-4; vendored crate unit tests are excluded from the workspace and run only through swarm-engine integration tests.
+- Sources: ADR-0015, upstream rqbit PR #739, vendored librqbit 9.1.0, reqwest 0.13.5 source.
+- Commit: 34b8ad6.
+- Next: T4.1/T4.2 swarm-search crate (provider trait, hardened transport, Prowlarr, Torrents-CSV, Internet Archive).
+## 2026-12-29 21:40 - T4.1/T4.2/T4.5 search crate, providers and tests - Done
+- Last job done: added workspace crate `swarm-search` with the `SearchProvider` seam, validated result/error model and stable IPC error tokens; shared fail-closed HTTP transport (explicit SOCKS5 proxy only via `no_proxy()`, interface binding through `swarm_engine::bind_device_primary_ip`, filtered DNS/public-address SSRF policy, same-origin or public URL policies, redirect revalidation, response-size/content-type caps, timeouts, cancellation, bounded retries); Prowlarr v1 client (status, indexers, health, indexerstatus, search, same-origin `X-Api-Key` header download with `apikey` stripped, degraded-indexer and all-blocked detection, redaction, bounded retries, 429 never retried); keyless Torrents-CSV (query normalization, `size=100`, `after` pagination, infohash-derived magnets) and Internet Archive (Lucene escaping, identifier validation, string-or-array titles, constructed `_archive.torrent` URL, single in-flight gate, 429 + `Retry-After`) providers; generic Torznab XML provider with `quick-xml` under depth/item/attr caps (DTD/DOCTYPE rejection, entities/CData, `torznab:attr` local-name parsing, magnet or same-origin enclosure/link, stored-secret rejection, `t=caps` connection test). Added fixtures/`fixtures/search/README.md` and the manual `live_search_check` binary behind the non-default `live-check` feature. Added `swarm-engine::bind_device_primary_ip` helper.
+- Files: crates/swarm-search/**, fixtures/search/**, crates/swarm-engine/src/lib.rs, Cargo.toml, Cargo.lock, docs/reviews/phase-4/README.md, TASK.md, PROGRESS.md; folded in pending T4.3 doc touch-ups (vendor/librqbit-core/README.md, docs/adr/0013 section, T4.3 PROGRESS entry).
+- Verified: cargo test -p swarm-search --all-features -j 2 (35 tests pass, hermetic loopback stubs/fixtures only); cargo clippy -p swarm-search --all-targets --all-features -j 2 -- -D warnings clean; cargo test -p swarm-engine -j 2 and clippy clean after the helper; cargo fmt --all; manual live check via `cargo run -p swarm-search --features live-check --bin live_search_check` returned internet_archive ok (5 releases) + torrent download ok (2614 bytes, infohash f5beeb638734f8225971ea087f394067a65fecf9) and torrents_csv ok (5 releases), prowlarr/torznab skipped (no live configuration); recorded in docs/reviews/phase-4/README.md.
+- Not verified: live Prowlarr and live Torznab server (Needs human verification; fixtures + local stub cover the contract); full live Archive.org web-seed content download (Needs human verification; loopback web-seed tests cover the data path).
+- Sources: ADR-0014, ADR-0005, ADR-0015, fixtures/prowlarr/ (captured 2026-12-27), live provider probes documented in ADR-0014.
+- Commit: this commit (T4.4 settings/secrets/orchestration/IPC/UI remains next).
+- Next: T4.4 SearchSettings, SecretStore keys, core orchestration, IPC DTOs/commands/bindings, Svelte Search screen and Settings Search section, tests and gate evidence.
+
+## 2026-12-29 20:50 - T4.4 Search settings, secrets, orchestration, IPC and UI - Done
+- Last job done: completed the T4.4 slice: `SearchSettings` persisted as
+  `settings.search.v1` (Internet Archive on by default; Torrents-CSV, Prowlarr
+  and generic Torznab off by default; validated optional Prowlarr/Torznab URLs);
+  Prowlarr/Torznab API keys stored only through `SecretStore` under
+  `prowlarr.api_key`/`torznab.api_key` with write-only set/clear IPC and
+  boolean-only `keyConfigured` status; core search orchestration (concurrent
+  providers, supersede/cancel generations, per-provider status/degraded
+  indexers, infohash dedupe with highest seeders winning and merged
+  provider/source labels, 50 per-provider / 200 aggregate caps, opaque
+  `(provider, result_id)` download resolution with torrent byte validation,
+  connection tests); 11 typed IPC commands and regenerated bindings; Search
+  screen (300 ms debounce, cancel, provider/category filters, seeders/size/age
+  sort, defensive dedupe, health badges, partial-failure banner, all states,
+  one-tap Download, plain-text hostile titles) and Settings Search section
+  (toggles, Torrents-CSV notice, optional URLs, write-only key fields, Test
+  connection); mock IPC triggers and i18n/error catalog updates.
+  Session fixes after the first Playwright run: `SearchStore` records
+  `responseReceivedAtMs` for relative publication ages (new Vitest test),
+  result titles are `h2` for heading order, and the "Newest" sort expectation
+  matches the core winner-timestamp merge rule.
+- Files: apps/app/src-tauri/src/{ipc.rs,state.rs}, apps/app/src-tauri/tests/ipc_roundtrip.rs, crates/swarm-core/src/{core.rs,core/search.rs,core_tests.rs,error.rs,lib.rs,settings.rs}, crates/swarm-core/Cargo.toml, crates/swarm-ipc/src/{search.rs,lib.rs,torrent.rs}, crates/swarm-ipc/Cargo.toml, crates/swarm-search/src/model.rs, Cargo.lock, apps/app/ui/src/lib/features/search/**, apps/app/ui/src/lib/features/settings/{SearchSection.svelte,SettingsScreen.svelte,settingsForm.ts,settingsStore.test.ts}, apps/app/ui/src/lib/ipc/{bindings.ts,index.ts,mock.ts,mock.test.ts,errors.ts,errors.test.ts}, apps/app/ui/src/lib/i18n/messages.ts, apps/app/ui/src/lib/state/settings.svelte.ts, apps/app/ui/src/routes/(app)/+layout.svelte, apps/app/ui/src/routes/(app)/search/+page.svelte, apps/app/ui/e2e/phase4.spec.ts, docs/architecture.md, docs/reviews/phase-4/README.md, docs/security/threat-model.md, TASK.md, CHANGELOG.md, PROGRESS.md.
+- Verified (Windows 11, in this session, on final code):
+  - `cargo fmt --all -- --check` → exit 0.
+  - `cargo clippy -p swarm-core -p swarm-ipc -p swarm-search -p swarm-app --all-targets --all-features -j 2 -- -D warnings` → exit 0.
+  - `cargo test -p swarm-search -p swarm-core -p swarm-ipc -p swarm-app --all-features -j 2` → exit 0: `swarm-search` 35 passed; `swarm-core` 70 unit tests + `phase3_e2e` 1 passed; `swarm-ipc` 18 unit tests; `swarm-app` 5 `ipc_roundtrip` tests; 0 ignored.
+  - `cargo run -p swarm-app --bin export_bindings -j 2 -- --check` → exit 0 (bindings current).
+  - `cargo run -p xtask -j 2 -- hygiene` → `hygiene: OK (341 files scanned)`; `cargo run -p xtask -j 2 -- secrets` → `secrets: OK (451 files scanned)`.
+  - `cargo deny check` → `advisories ok, bans ok, licenses ok, sources ok`; `cargo audit` → exit 0, 0 vulnerabilities (2 configured allowed warnings: chrono unmaintained, field-offset yanked).
+  - `pnpm lint` → exit 0; `pnpm format:check` → exit 0; `pnpm typecheck` → 0 errors / 0 warnings; `pnpm test` → `@swarm/ui` 13 files / 169 passed, `@swarm/app` 19 files / 150 passed; `pnpm --dir apps/app/ui build` → exit 0 with `production-bundle: OK (29 files checked, no mock IPC markers)`.
+  - `pnpm --filter @swarm/app exec playwright test --project=chromium e2e/phase4.spec.ts` → 7 passed; full `playwright test --project=chromium` → 45 passed; `playwright test --project=performance` → 2 passed.
+- Not verified: live Prowlarr (no configured endpoint/credentials), live generic Torznab server, full live Archive.org web-seed content download, and manual screen-reader testing of Search/Settings — all recorded as Needs human verification in `docs/reviews/phase-4/README.md`; branch push/PR and GitHub Actions CI results to be recorded in the next entry.
+- Sources: ADR-0014, ADR-0015, ADR-0005, `docs/reviews/phase-4/README.md`, `docs/architecture.md`, `TASK.md` T4.1–T4.5, `AGENTS.md` §§0.5/4/5/12/16.
+- Commit: this commit (docs and gate evidence folded in).
+- Next: push `phase/4-search`, open PR to `main`, verify all six CI jobs, append CI evidence, clean temporary files and large build cache, then stop at the Phase 4 gate awaiting human approval.
+
+## 2026-12-29 21:26 - Phase 4 search Android build fix, PR #5 and CI - Done
+
+- Last job done: fixed the Android CI build break from T4.4:
+  `apps/app/src-tauri/src/state.rs` now cfg-gates
+  `swarm_store::DesktopSecretStore` to Windows/macOS/Linux and passes
+  `None: Option<Arc<dyn SecretStore>>` on Android (no Android Keystore until
+  T7.1; fail closed so keyed providers report `secret_unavailable`, no
+  plaintext fallback). Opened PR #5 for `phase/4-search` -> `main`
+  (https://github.com/CoreCoderX/Swarm/pull/5).
+- Files: apps/app/src-tauri/src/state.rs, PROGRESS.md.
+- Verified:
+  - `cargo fmt --all -- --check` -> exit 0.
+  - `cargo clippy -p swarm-app --all-targets --all-features -j 2 -- -D warnings`
+    -> exit 0.
+  - `cargo test -p swarm-app --all-features -j 2` -> exit 0: 5
+    `ipc_roundtrip` tests passed.
+  - `cargo check -p swarm-app --target x86_64-linux-android --features
+    tauri/custom-protocol --lib -j 2` with local NDK 28.2.13676358 -> exit 0
+    (one pre-existing `unused_must_use` warning on the `mobile_entry_point`
+    macro; Android CI builds without `-D warnings`).
+  - Pre-commit hook on `5c1d668`: fmt, xtask hygiene (341 files), secrets (451
+    files), clippy swarm-app, prettier all passed.
+  - GitHub Actions on `5c1d66832dbf3e4a55d3d10d359e8779058895ae`: PR run
+    `52554467974` completed success (all 6 jobs: android, gallery, msrv, check
+    ubuntu/macos/windows); push run `52554459073` completed success (all 6
+    jobs).
+- Not verified: live Prowlarr/Torznab, full live Archive.org web-seed content
+  download, and manual screen-reader/design review remain Needs human
+  verification (`docs/reviews/phase-4/README.md`).
+- Sources: CI Android log for run 52551071441 (job 162593258717),
+  `crates/swarm-store/src/lib.rs`, `apps/app/src-tauri/src/state.rs`, GitHub
+  Actions API runs 52554467974/52554459073.
+- Commit: 5c1d668 (fix); this PROGRESS update in the following docs commit.
+- Next: clean temporary files and `target/` build caches, report reclaimed
+  space, then stop at the Phase 4 gate awaiting human approval.
+
+## 2026-12-30 00:05 — Phase 4 real-desktop verification, web-seed telemetry and design review — Done (agent verification)
+
+- Last job done: completed the Phase 4 gate evidence on top of `d61e4b7`.
+  - Web-seed telemetry end to end: engine snapshot (states + verified bytes),
+    core forwarding, `TorrentDetailsDto.webSeeds` / `WebSeedDto`, generated
+    bindings, mock IPC, and Torrent details General tab rendering with i18n
+    state labels and byte counts; unit/integration/IPC/UI tests added.
+  - Real Tauri Windows 11 desktop (WebView2 via CDP, isolated `SWARM_DATA_DIR`
+    and `WEBVIEW2_USER_DATA_FOLDER`, rebuilt debug binary on the final tree):
+    two stateful launches; search `nasa_techdoc_19930072988` on Internet
+    Archive, add via one-tap Download, peerless web-seed download to
+    Seeding/100%. All three `url-list` seeds reported in the DOM; the HTTPS
+    seed delivered all 2,760,700 bytes; 6/6 SHA-1 piece hashes recomputed from
+    disk matched; all 17 files exact sizes; Peers empty. `run-final2` passed
+    31/31 checks with no page/console errors and graceful exit code 0.
+    Evidence committed under `docs/reviews/phase-4/real-desktop/`. An earlier
+    run (`run-final`) failed once at add with localized
+    `search_download_failed`; the error was surfaced cleanly, a direct probe
+    returned 302/200, and an immediate fresh rerun passed with no code change.
+    Recorded honestly in the review README as a transient Archive.org fetch
+    failure.
+  - Design review of Search and Settings → Search: 30 inspected screenshots
+    committed under `docs/reviews/phase-4/design-review/` (light/dark/AMOLED,
+    compact/expanded, RTL, hostile long titles, empty/loading/cancelled/error/
+    validation/partial-failure/needs-setup, 200% text). Fixed compact grid and
+    `RadioGroup` overflow, `TextField` long-value widening, filtered-results
+    ICU summary spacing, and raw unknown failure tokens at shared/root
+    components. Added compact Search/Settings and 200% text-scale Playwright
+    regression tests.
+  - Updated `docs/reviews/phase-4/README.md`, `docs/architecture.md`, and
+    `CHANGELOG.md` with the final evidence, screenshots, fixes, and counts.
+- Files: `crates/swarm-engine/src/{engine,error,lib,types}.rs`,
+  `crates/swarm-engine/tests/web_seeds.rs`, `crates/swarm-core/src/{core,core_tests}.rs`,
+  `crates/swarm-ipc/src/{lib,torrent}.rs`, `apps/app/src-tauri/src/ipc.rs`,
+  `apps/app/ui/src/lib/{ipc,features/search,features/settings,features/torrents,i18n}`,
+  `packages/ui/src/lib/components/{RadioGroup,TextField}.svelte`,
+  `apps/app/ui/e2e/phase4.spec.ts`, `docs/reviews/phase-4/`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified:
+  - `cargo fmt --all -- --check` -> exit 0.
+  - `cargo clippy --workspace --all-targets --all-features -j 2 -- -D warnings`
+    -> exit 0.
+  - `cargo test --workspace --all-features -j 2` -> exit 0, 0 failed/ignored;
+    `swarm-core` 70 + `phase3_e2e` 1, `swarm-domain` 40, `swarm-engine` 33 +
+    download 6 + lifecycle 5 + management 2 + persistence 3 + phase3_gaps 5 +
+    proxy 3 + safety 3 + web_seeds 4, `swarm-ipc` 19, `swarm-search` 35,
+    `swarm-store` 18 + secrets 1 + store 12, `swarm-app` ipc_roundtrip 5,
+    `swarm-cli` 5 + scenario 3, platform-android 6, xtask hygiene 9 + secrets 7.
+  - `cargo run -j 2 -p swarm-app --bin export_bindings -- --check` -> exit 0.
+  - `cargo run -j 2 -p xtask -- hygiene` -> OK (342 files); `... -- secrets` ->
+    OK (453 files).
+  - `cargo deny check` -> advisories/bans/licenses/sources ok, exit 0.
+  - `cargo audit` -> exit 0, 2 configured allowed warnings (chrono
+    unmaintained, field-offset yanked).
+  - `cargo +1.95.0 check --workspace --all-targets --all-features --locked -j 2`
+    -> exit 0 (MSRV).
+  - UI: `pnpm format:check` exit 0, `pnpm lint` 0 warnings, `pnpm typecheck`
+    0 errors/0 warnings, `pnpm test` `@swarm/ui` 13 files/169 tests and
+    `@swarm/app` 19 files/150 tests passed, production bundle check OK
+    (29 files, no mock IPC markers).
+  - Playwright: `e2e/phase4.spec.ts` 10 passed; full chromium 48 passed;
+    performance project 2 passed (scroll avg 14.2 ms, p95 21 ms).
+  - Real desktop: rebuilt debug binary; `run-final2` 31/31 passed, 0 failures.
+- Not verified: live Prowlarr and live generic Torznab servers; manual
+  screen-reader/keyboard pass on real desktop; human visual sign-off; macOS/
+  Linux real-desktop smoke. All recorded as Needs human verification in
+  `docs/reviews/phase-4/README.md` with steps.
+- Sources: `TASK.md` Phase 4/T4.x, `AGENTS.md` §10.3/§12, `docs/adr/0014-*`,
+  `docs/adr/0015-*`, `docs/reviews/phase-4/real-desktop/logs/evidence-phase4.json`,
+  `docs/reviews/phase-4/README.md`, cargo/xtask/deny/audit/MSRV/pnpm/Playwright
+  logs from this session.
+- Commit: this commit; next docs commit records CI run IDs and Phase 4 gate.
+- Next: push `phase/4-search`, wait for all six CI jobs green, update
+  `TASK.md` gate/status and PROGRESS with CI results, merge PR #5, then start
+  Phase 5 on `phase/5-streaming`.
+
+## 2026-12-30 00:14 — Phase 4 gate approval and CI — Done
+
+- Last job done: pushed `28ada6c` (`fix(search): complete Phase 4
+  verification and design review`) to `phase/4-search`. Both GitHub Actions CI
+  runs completed success on all six jobs: push run `52587242087` and PR run
+  `52587252782` (android x86_64 debug APK, gallery axe+visual, msrv 1.95.0,
+  check ubuntu/macos/windows). Updated `TASK.md` Phase 4 gate to Approved per
+  the owner's conditional approval (real-desktop evidence + design review +
+  green CI); live Prowlarr/Torznab and manual screen-reader testing remain
+  Needs human verification, T4.6 not started.
+- Files: `TASK.md`, `PROGRESS.md`.
+- Verified: GitHub Actions API jobs for runs `52587242087` and `52587252782`
+  -> all 6 jobs success on each run; pushed `28ada6cebb4887c08cbb27c07799afd070c4fc26`.
+- Not verified: live Prowlarr/Torznab servers, manual screen-reader/keyboard
+  pass, macOS/Linux real-desktop smoke.
+- Sources: GitHub Actions API runs `52587242087`, `52587252782`;
+  `docs/reviews/phase-4/README.md`.
+- Commit: 28ada6c (implementation/evidence); this docs commit records gate.
+- Next: merge PR #5 (squash), sync `main`, create `phase/5-streaming`, and
+  implement T5.1–T5.6.

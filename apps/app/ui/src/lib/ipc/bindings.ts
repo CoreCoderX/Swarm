@@ -310,6 +310,103 @@ export const commands = {
 	 * Returns validation or persistence error envelopes.
 	 */
 	settingsSetWatch: (watch: WatchSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_watch", { watch }, options),
+	/**
+	 * Persists search provider settings (toggles and URLs, never API keys).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetSearch: (search: SearchSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_search", { search }, options),
+	/**
+	 * Runs an aggregate search across enabled providers, cancelling any search
+	 * already in flight.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `search_invalid_query`, `search_cancelled`, or internal error
+	 * envelopes.
+	 */
+	search: (request: SearchRequestDto, options?: InvokeOptions) => __TAURI_INVOKE<SearchResponseDto_Serialize>("search", { request }, options),
+	/**
+	 * Cancels the in-flight search, if any.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the core is shutting down.
+	 */
+	searchCancel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("search_cancel", undefined, options),
+	/**
+	 * Downloads a validated search result by provider token and opaque result
+	 * id, then adds it to the torrent list.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `search_download_failed` (or a typed provider error code),
+	 * `search_cancelled`, or an add-path error envelope.
+	 */
+	searchDownload: (provider: string, resultId: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("search_download", { provider, resultId }, options),
+	/**
+	 * Reports provider configuration and readiness without exposing API keys.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when settings cannot be read.
+	 */
+	searchProviders: (options?: InvokeOptions) => __TAURI_INVOKE<SearchProviderInfoDto_Serialize[]>("search_providers", undefined, options),
+	/**
+	 * Stores the Prowlarr API key in the OS secret store (write-only).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `secret_unavailable`, or internal error envelopes. The
+	 * key value is never returned or included in errors.
+	 */
+	searchSetProwlarrKey: (apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_set_prowlarr_key", { apiKey }, options),
+	/**
+	 * Deletes the stored Prowlarr API key (an absent entry succeeds).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `secret_unavailable` or an internal error envelope.
+	 */
+	searchClearProwlarrKey: (options?: InvokeOptions) => __TAURI_INVOKE<null>("search_clear_prowlarr_key", undefined, options),
+	/**
+	 * Stores the optional Torznab API key in the OS secret store (write-only).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `secret_unavailable`, or internal error envelopes. The
+	 * key value is never returned or included in errors.
+	 */
+	searchSetTorznabKey: (apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_set_torznab_key", { apiKey }, options),
+	/**
+	 * Deletes the stored Torznab API key (an absent entry succeeds).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `secret_unavailable` or an internal error envelope.
+	 */
+	searchClearTorznabKey: (options?: InvokeOptions) => __TAURI_INVOKE<null>("search_clear_torznab_key", undefined, options),
+	/**
+	 * Tests the persisted Prowlarr URL and stored API key.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an invalid-request envelope when no URL is configured,
+	 * `secret_unavailable` when the key is missing or the store fails, or a typed
+	 * provider error code.
+	 */
+	searchTestProwlarr: (options?: InvokeOptions) => __TAURI_INVOKE<ConnectionInfoDto_Serialize>("search_test_prowlarr", undefined, options),
+	/**
+	 * Tests the persisted Torznab URL and optional stored API key.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an invalid-request envelope when no URL is configured,
+	 * `secret_unavailable` when the store fails, or a typed provider error code.
+	 */
+	searchTestTorznab: (options?: InvokeOptions) => __TAURI_INVOKE<ConnectionInfoDto_Serialize>("search_test_torznab", undefined, options),
 };
 
 /** Built-in Tauri events */
@@ -465,6 +562,29 @@ export type CompletionActionsDto_Serialize = {
 	runProgram: ProgramActionDto | null,
 };
 
+/**  Result of a provider connection test. */
+export type ConnectionInfoDto = ConnectionInfoDto_Serialize | ConnectionInfoDto_Deserialize;
+
+/**  Result of a provider connection test. */
+export type ConnectionInfoDto_Deserialize = {
+	/**  Reported application name, sanitized. */
+	appName?: string | null,
+	/**  Reported version, sanitized. */
+	version?: string | null,
+	/**  Reported instance name, sanitized. */
+	instanceName?: string | null,
+};
+
+/**  Result of a provider connection test. */
+export type ConnectionInfoDto_Serialize = {
+	/**  Reported application name, sanitized. */
+	appName: string | null,
+	/**  Reported version, sanitized. */
+	version: string | null,
+	/**  Reported instance name, sanitized. */
+	instanceName: string | null,
+};
+
 /**  Incremental list update: full rows for changed torrents and hashes removed. */
 export type CoreDeltaDto = CoreDeltaDto_Serialize | CoreDeltaDto_Deserialize;
 
@@ -575,6 +695,29 @@ export type CreatedTorrentDto = {
 	bytes: number[],
 	/**  Magnet URI carrying the info hash and trackers. */
 	magnet: string,
+};
+
+/**  One degraded indexer reported during a partial provider result. */
+export type DegradedIndexerDto = DegradedIndexerDto_Serialize | DegradedIndexerDto_Deserialize;
+
+/**  One degraded indexer reported during a partial provider result. */
+export type DegradedIndexerDto_Deserialize = {
+	/**  Provider-side indexer identifier. */
+	indexerId: number,
+	/**  Sanitized indexer name when available. */
+	name?: string | null,
+	/**  Remaining backoff in seconds when known. */
+	retryAfterSecs?: number | null,
+};
+
+/**  One degraded indexer reported during a partial provider result. */
+export type DegradedIndexerDto_Serialize = {
+	/**  Provider-side indexer identifier. */
+	indexerId: number,
+	/**  Sanitized indexer name when available. */
+	name: string | null,
+	/**  Remaining backoff in seconds when known. */
+	retryAfterSecs: number | null,
 };
 
 /**
@@ -909,6 +1052,223 @@ snapshot: SampleSnapshot } |
 /**  Incremental change to apply. */
 delta: SampleDelta };
 
+/**  Static provider capabilities exposed to the settings screen. */
+export type SearchProviderCapabilitiesDto = {
+	/**  Whether the provider is enabled by default. */
+	defaultEnabled: boolean,
+	/**  Whether the provider needs a user-configured base URL. */
+	configurableUrl: boolean,
+	/**  Whether the provider supports a connection test action. */
+	supportsConnectionTest: boolean,
+	/**  `none`, `optional`, or `required`. */
+	apiKey: string,
+	/**  Whether downloads fetch `.torrent` bytes (otherwise a magnet is built). */
+	fetchesTorrentBytes: boolean,
+};
+
+/**  Provider configuration and readiness reported to settings and search UI. */
+export type SearchProviderInfoDto = SearchProviderInfoDto_Serialize | SearchProviderInfoDto_Deserialize;
+
+/**  Provider configuration and readiness reported to settings and search UI. */
+export type SearchProviderInfoDto_Deserialize = {
+	/**  Provider token. */
+	provider: string,
+	/**  Whether the provider is enabled in persisted settings. */
+	enabled: boolean,
+	/**  Whether the provider has everything needed to run a search right now. */
+	ready: boolean,
+	/**  Stable configuration reason when enabled but not ready. */
+	reason?: string | null,
+	/**  Whether an API key is stored; the key itself is never returned. */
+	keyConfigured: boolean,
+	/**  Static provider capabilities. */
+	capabilities: SearchProviderCapabilitiesDto,
+};
+
+/**  Provider configuration and readiness reported to settings and search UI. */
+export type SearchProviderInfoDto_Serialize = {
+	/**  Provider token. */
+	provider: string,
+	/**  Whether the provider is enabled in persisted settings. */
+	enabled: boolean,
+	/**  Whether the provider has everything needed to run a search right now. */
+	ready: boolean,
+	/**  Stable configuration reason when enabled but not ready. */
+	reason: string | null,
+	/**  Whether an API key is stored; the key itself is never returned. */
+	keyConfigured: boolean,
+	/**  Static provider capabilities. */
+	capabilities: SearchProviderCapabilitiesDto,
+};
+
+/**  Outcome of one provider within a search response. */
+export type SearchProviderStatusDto = SearchProviderStatusDto_Serialize | SearchProviderStatusDto_Deserialize;
+
+/**  Outcome of one provider within a search response. */
+export type SearchProviderStatusDto_Deserialize = {
+	/**  Provider token (`internet_archive`, `torrents_csv`, `prowlarr`, `torznab`). */
+	provider: string,
+	/**  `ok`, `partial`, `failed`, `disabled`, or `not_configured`. */
+	state: string,
+	/**  Stable search error code when `state` is `failed`. */
+	code?: string | null,
+	/**  Stable reason token when available. */
+	reason?: string | null,
+	/**  Server-requested retry delay in seconds when known. */
+	retryAfterSecs?: number | null,
+	/**  Degraded indexers when `state` is `partial`. */
+	degraded: DegradedIndexerDto_Deserialize[],
+	/**  Raw release count from this provider before deduplication. */
+	resultCount: number,
+};
+
+/**  Outcome of one provider within a search response. */
+export type SearchProviderStatusDto_Serialize = {
+	/**  Provider token (`internet_archive`, `torrents_csv`, `prowlarr`, `torznab`). */
+	provider: string,
+	/**  `ok`, `partial`, `failed`, `disabled`, or `not_configured`. */
+	state: string,
+	/**  Stable search error code when `state` is `failed`. */
+	code: string | null,
+	/**  Stable reason token when available. */
+	reason: string | null,
+	/**  Server-requested retry delay in seconds when known. */
+	retryAfterSecs: number | null,
+	/**  Degraded indexers when `state` is `partial`. */
+	degraded: DegradedIndexerDto_Serialize[],
+	/**  Raw release count from this provider before deduplication. */
+	resultCount: number,
+};
+
+/**  Search request DTO from the UI. */
+export type SearchRequestDto = {
+	/**  Raw query text; validated and trimmed by the core. */
+	query: string,
+	/**  Provider filter tokens; empty searches every enabled provider. */
+	providers: string[],
+};
+
+/**  Aggregated search response with per-provider outcomes. */
+export type SearchResponseDto = SearchResponseDto_Serialize | SearchResponseDto_Deserialize;
+
+/**  Aggregated search response with per-provider outcomes. */
+export type SearchResponseDto_Deserialize = {
+	/**  Validated, trimmed query text. */
+	query: string,
+	/**  Deduplicated releases capped by the core. */
+	releases: SearchResultDto_Deserialize[],
+	/**  Per-provider outcomes in stable provider order. */
+	providers: SearchProviderStatusDto_Deserialize[],
+	/**  Whether any provider failed or returned a partial result. */
+	partial: boolean,
+};
+
+/**  Aggregated search response with per-provider outcomes. */
+export type SearchResponseDto_Serialize = {
+	/**  Validated, trimmed query text. */
+	query: string,
+	/**  Deduplicated releases capped by the core. */
+	releases: SearchResultDto_Serialize[],
+	/**  Per-provider outcomes in stable provider order. */
+	providers: SearchProviderStatusDto_Serialize[],
+	/**  Whether any provider failed or returned a partial result. */
+	partial: boolean,
+};
+
+/**  One deduplicated search result rendered by the UI. */
+export type SearchResultDto = SearchResultDto_Serialize | SearchResultDto_Deserialize;
+
+/**  One deduplicated search result rendered by the UI. */
+export type SearchResultDto_Deserialize = {
+	/**  Representative provider token. */
+	provider: string,
+	/**  Opaque provider-scoped result identifier used by `search_download`. */
+	resultId: string,
+	/**  Sanitized title text (never markup). */
+	title: string,
+	/**  Validated lowercase v1 info hash when the provider supplied one. */
+	infoHash?: string | null,
+	/**  Validated release size in bytes when available. */
+	sizeBytes?: number | null,
+	/**  Optional seeder count. */
+	seeders?: number | null,
+	/**  Optional leecher count. */
+	leechers?: number | null,
+	/**  Validated category identifiers. */
+	categoryIds: number[],
+	/**  Merged source/indexer labels, representative first. */
+	sourceLabels: string[],
+	/**  All providers that returned this infohash, in discovery order. */
+	providers: string[],
+	/**  Publication time as Unix seconds when available. */
+	publishedUnixSecs?: number | null,
+	/**  Whether the download resolves to a magnet without fetching bytes. */
+	isMagnet: boolean,
+};
+
+/**  One deduplicated search result rendered by the UI. */
+export type SearchResultDto_Serialize = {
+	/**  Representative provider token. */
+	provider: string,
+	/**  Opaque provider-scoped result identifier used by `search_download`. */
+	resultId: string,
+	/**  Sanitized title text (never markup). */
+	title: string,
+	/**  Validated lowercase v1 info hash when the provider supplied one. */
+	infoHash: string | null,
+	/**  Validated release size in bytes when available. */
+	sizeBytes: number | null,
+	/**  Optional seeder count. */
+	seeders: number | null,
+	/**  Optional leecher count. */
+	leechers: number | null,
+	/**  Validated category identifiers. */
+	categoryIds: number[],
+	/**  Merged source/indexer labels, representative first. */
+	sourceLabels: string[],
+	/**  All providers that returned this infohash, in discovery order. */
+	providers: string[],
+	/**  Publication time as Unix seconds when available. */
+	publishedUnixSecs: number | null,
+	/**  Whether the download resolves to a magnet without fetching bytes. */
+	isMagnet: boolean,
+};
+
+/**  Persisted search provider settings DTO; never contains API keys. */
+export type SearchSettingsDto = SearchSettingsDto_Serialize | SearchSettingsDto_Deserialize;
+
+/**  Persisted search provider settings DTO; never contains API keys. */
+export type SearchSettingsDto_Deserialize = {
+	/**  Whether the built-in Torrents-CSV provider is enabled. */
+	torrentsCsvEnabled: boolean,
+	/**  Whether the built-in Internet Archive provider is enabled. */
+	internetArchiveEnabled: boolean,
+	/**  Whether the optional Prowlarr provider is enabled. */
+	prowlarrEnabled: boolean,
+	/**  Optional Prowlarr base URL. */
+	prowlarrUrl?: string | null,
+	/**  Whether the optional generic Torznab provider is enabled. */
+	torznabEnabled: boolean,
+	/**  Optional generic Torznab endpoint URL. */
+	torznabUrl?: string | null,
+};
+
+/**  Persisted search provider settings DTO; never contains API keys. */
+export type SearchSettingsDto_Serialize = {
+	/**  Whether the built-in Torrents-CSV provider is enabled. */
+	torrentsCsvEnabled: boolean,
+	/**  Whether the built-in Internet Archive provider is enabled. */
+	internetArchiveEnabled: boolean,
+	/**  Whether the optional Prowlarr provider is enabled. */
+	prowlarrEnabled: boolean,
+	/**  Optional Prowlarr base URL. */
+	prowlarrUrl: string | null,
+	/**  Whether the optional generic Torznab provider is enabled. */
+	torznabEnabled: boolean,
+	/**  Optional generic Torznab endpoint URL. */
+	torznabUrl: string | null,
+};
+
 /**  Seeding goal DTO. */
 export type SeedGoalDto = SeedGoalDto_Serialize | SeedGoalDto_Deserialize;
 
@@ -955,6 +1315,8 @@ export type SettingsDto_Deserialize = {
 	advanced: AdvancedSettingsDto,
 	/**  Watch-folder settings. */
 	watch: WatchSettingsDto_Deserialize,
+	/**  Search provider settings (never contains API keys). */
+	search: SearchSettingsDto_Deserialize,
 };
 
 /**  Complete settings DTO returned by every settings command. */
@@ -977,6 +1339,8 @@ export type SettingsDto_Serialize = {
 	advanced: AdvancedSettingsDto,
 	/**  Watch-folder settings. */
 	watch: WatchSettingsDto_Serialize,
+	/**  Search provider settings (never contains API keys). */
+	search: SearchSettingsDto_Serialize,
 };
 
 /**  Transfer limits DTO; zero means unlimited. */
@@ -1034,6 +1398,8 @@ export type TorrentDetailsDto_Deserialize = {
 	trackerStatuses: TrackerStatusDto_Deserialize[],
 	/**  Live peers at the time of the request. */
 	peers: PeerDto_Deserialize[],
+	/**  BEP 19 web seeds with their current state and delivered bytes. */
+	webSeeds: WebSeedDto[],
 	/**  Piece have-map. */
 	pieceMap: PieceMapDto,
 	/**  Recent speed samples for this torrent. */
@@ -1052,6 +1418,8 @@ export type TorrentDetailsDto_Serialize = {
 	trackerStatuses: TrackerStatusDto_Serialize[],
 	/**  Live peers at the time of the request. */
 	peers: PeerDto_Serialize[],
+	/**  BEP 19 web seeds with their current state and delivered bytes. */
+	webSeeds: WebSeedDto[],
 	/**  Piece have-map. */
 	pieceMap: PieceMapDto,
 	/**  Recent speed samples for this torrent. */
@@ -1241,6 +1609,19 @@ export type WatchSettingsDto_Serialize = {
 	folder: string | null,
 	/**  Output folder for added torrents, or `null` for the default. */
 	outputFolder: string | null,
+};
+
+/**  One BEP 19 web seed of a torrent. */
+export type WebSeedDto = {
+	/**  Validated web seed base URL. */
+	url: string,
+	/**  State token: `idle`, `downloading`, `backing_off`, or `disabled`. */
+	state: string,
+	/**
+	 *  Bytes received from this web seed and written to the torrent's files
+	 *  since the torrent was added in this process.
+	 */
+	downloadedBytes: number,
 };
 
 /* Tauri Specta runtime */

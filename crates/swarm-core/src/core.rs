@@ -21,9 +21,9 @@ use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
 use swarm_engine::{
     AddOptions, CreateTorrentRequest, CreatedTorrent, EngineError, FilePriority, FileSelection,
     PeerSnapshot, PieceMap, PreviewOptions, RateLimits as EngineRateLimits, TorrentEngine,
-    TorrentPreview, TorrentSource, TorrentStats, TrackerStatusSnapshot,
+    TorrentPreview, TorrentSource, TorrentStats, TrackerStatusSnapshot, WebSeedSnapshot,
 };
-use swarm_store::{LabelSummary, NewTorrent, Store, TorrentMeta};
+use swarm_store::{LabelSummary, NewTorrent, SecretStore, Store, TorrentMeta};
 
 use crate::actions::CompletionActions;
 use crate::clock::Clock;
@@ -34,8 +34,17 @@ use crate::events::{
 use crate::goals::{SeedGoal, SeedGoalAction, SeedTimer};
 use crate::queue::{QueueFacts, QueueIntent, QueueLimits, QueueManager, SlotClass};
 use crate::settings::{
-    AdvancedSettings, AppSettings, NetworkSettings, PathsSettings, SettingsService, SpeedLimits,
-    SpeedSettings, UiSettings, WatchSettings,
+    AdvancedSettings, AppSettings, NetworkSettings, PathsSettings, SearchSettings, SettingsService,
+    SpeedLimits, SpeedSettings, UiSettings, WatchSettings,
+};
+
+mod search;
+use search::ProviderFactory;
+pub(crate) use search::SearchHub;
+pub use search::{
+    PROWLARR_API_KEY_SECRET, SEARCH_PROVIDER_LIMIT, SEARCH_RESULT_CAP, SearchDegradedIndexer,
+    SearchProviderInfo, SearchProviderState, SearchProviderStatus, SearchRequest, SearchResponse,
+    SearchResult, TORZNAB_API_KEY_SECRET,
 };
 
 /// Minimum interval between coalesced `StatsUpdated` events (4 Hz).
@@ -139,6 +148,9 @@ pub struct Core {
     cancel: CancellationToken,
     handles: std::sync::Mutex<ShutdownHandles>,
     shutdown_gate: tokio::sync::Mutex<()>,
+    search: Arc<SearchHub>,
+    secrets: Option<Arc<dyn SecretStore>>,
+    factory: Arc<dyn search::ProviderFactory>,
 }
 
 struct ShutdownHandles {
@@ -162,6 +174,46 @@ impl Core {
         store: Arc<dyn Store>,
         clock: Arc<dyn Clock>,
         options: CoreOptions,
+    ) -> Result<(Self, StartupReport), CoreError> {
+        Self::start_with_secrets(engine, store, clock, options, None).await
+    }
+
+    /// Like [`Core::start`] but injects a secret store for search provider API
+    /// keys.
+    ///
+    /// Existing callers and tests keep using [`Core::start`] without a secret
+    /// store: keyless providers still work, while keyed provider setup and
+    /// searches report `not_configured` (`secret_unavailable`).
+    pub async fn start_with_secrets(
+        engine: Arc<dyn TorrentEngine>,
+        store: Arc<dyn Store>,
+        clock: Arc<dyn Clock>,
+        options: CoreOptions,
+        secrets: Option<Arc<dyn SecretStore>>,
+    ) -> Result<(Self, StartupReport), CoreError> {
+        let factory: Arc<dyn ProviderFactory> = Arc::new(search::ProductionProviderFactory);
+        Self::start_with_parts(engine, store, clock, options, secrets, factory).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn start_with_factory(
+        engine: Arc<dyn TorrentEngine>,
+        store: Arc<dyn Store>,
+        clock: Arc<dyn Clock>,
+        options: CoreOptions,
+        secrets: Option<Arc<dyn SecretStore>>,
+        factory: Arc<dyn ProviderFactory>,
+    ) -> Result<(Self, StartupReport), CoreError> {
+        Self::start_with_parts(engine, store, clock, options, secrets, factory).await
+    }
+
+    async fn start_with_parts(
+        engine: Arc<dyn TorrentEngine>,
+        store: Arc<dyn Store>,
+        clock: Arc<dyn Clock>,
+        options: CoreOptions,
+        secrets: Option<Arc<dyn SecretStore>>,
+        factory: Arc<dyn ProviderFactory>,
     ) -> Result<(Self, StartupReport), CoreError> {
         if options.sample_interval == Some(Duration::ZERO) {
             return Err(CoreError::InvalidInput {
@@ -244,6 +296,9 @@ impl Core {
                     actor: Some(actor),
                 }),
                 shutdown_gate: tokio::sync::Mutex::new(()),
+                search: Arc::new(SearchHub::new()),
+                secrets,
+                factory,
             },
             report,
         ))
@@ -497,6 +552,12 @@ impl Core {
             .await
     }
 
+    /// Returns the BEP 19 web seeds of a managed torrent.
+    pub async fn web_seeds(&self, info_hash: InfoHash) -> Result<Vec<WebSeedSnapshot>, CoreError> {
+        self.request(|reply| Command::WebSeeds { info_hash, reply })
+            .await
+    }
+
     /// Returns the piece have-map for a managed torrent.
     pub async fn piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, CoreError> {
         self.request(|reply| Command::PieceMap { info_hash, reply })
@@ -596,6 +657,7 @@ impl Core {
     /// down gracefully. Repeated calls succeed without repeating teardown.
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         let _gate = self.shutdown_gate.lock().await;
+        self.search.cancel();
         self.cancel.cancel();
         let (supervisor, actor) = {
             let mut handles = self.handles.lock().unwrap_or_else(PoisonError::into_inner);
@@ -631,6 +693,7 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        self.search.cancel();
         self.cancel.cancel();
     }
 }
@@ -847,6 +910,10 @@ enum Command {
         info_hash: InfoHash,
         reply: Reply<Vec<PeerSnapshot>>,
     },
+    WebSeeds {
+        info_hash: InfoHash,
+        reply: Reply<Vec<WebSeedSnapshot>>,
+    },
     PieceMap {
         info_hash: InfoHash,
         reply: Reply<PieceMap>,
@@ -893,6 +960,10 @@ enum Command {
     },
     SetWatchSettings {
         watch: WatchSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetSearchSettings {
+        search: SearchSettings,
         reply: Reply<AppSettings>,
     },
     Sample {
@@ -1167,6 +1238,9 @@ impl ActorState {
             Command::Peers { info_hash, reply } => {
                 send_reply(reply, self.handle_peers(info_hash));
             }
+            Command::WebSeeds { info_hash, reply } => {
+                send_reply(reply, self.handle_web_seeds(info_hash));
+            }
             Command::PieceMap { info_hash, reply } => {
                 send_reply(reply, self.handle_piece_map(info_hash));
             }
@@ -1214,6 +1288,9 @@ impl ActorState {
             }
             Command::SetWatchSettings { watch, reply } => {
                 send_reply(reply, self.handle_set_watch_settings(watch).await);
+            }
+            Command::SetSearchSettings { search, reply } => {
+                send_reply(reply, self.handle_set_search_settings(search).await);
             }
             Command::Sample { reply } => {
                 let now = self.clock.now_ms();
@@ -2251,6 +2328,11 @@ impl ActorState {
         self.engine.peers(info_hash).map_err(CoreError::Engine)
     }
 
+    fn handle_web_seeds(&self, info_hash: InfoHash) -> Result<Vec<WebSeedSnapshot>, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine.web_seeds(info_hash).map_err(CoreError::Engine)
+    }
+
     fn handle_piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, CoreError> {
         self.require_managed(info_hash)?;
         self.engine.piece_map(info_hash).map_err(CoreError::Engine)
@@ -2447,6 +2529,18 @@ impl ActorState {
             self.watch_seen.clear();
             self.last_watch_scan_ms = None;
         }
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_search_settings(
+        &mut self,
+        search: SearchSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_search(self.store.as_ref(), &search, now)
+            .await?;
+        self.settings.search = search;
         Ok(self.settings.clone())
     }
 

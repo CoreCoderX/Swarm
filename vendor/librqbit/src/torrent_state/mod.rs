@@ -230,6 +230,9 @@ pub struct ManagedTorrentShared {
     pub(crate) client_name_and_version: String,
 
     pub tracker_statuses: tracker_comms::TrackerStatusStore,
+
+    /// The web seeds (BEP 19) of the torrent.
+    pub(crate) web_seeds: crate::webseed::WebSeeds,
 }
 
 impl ManagedTorrentShared {

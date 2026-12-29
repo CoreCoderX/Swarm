@@ -52,6 +52,8 @@ pub enum EngineOperation {
     Stats,
     /// Reading peer statistics.
     Peers,
+    /// Reading web-seed statistics.
+    WebSeeds,
     /// Reading tracker URLs.
     Trackers,
     /// Replacing a torrent's tracker list.
@@ -90,6 +92,7 @@ impl EngineOperation {
             Self::Summary => "summary",
             Self::Stats => "stats",
             Self::Peers => "peers",
+            Self::WebSeeds => "web_seeds",
             Self::Trackers => "trackers",
             Self::SetTrackers => "set_trackers",
             Self::PieceMap => "piece_map",

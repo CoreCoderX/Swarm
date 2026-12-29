@@ -12,7 +12,9 @@ use swarm_core::{Core, CoreError, CoreOptions, SystemClock, engine_config_from_s
 use swarm_domain::AppError;
 use swarm_engine::{LibrqbitEngine, TorrentEngine};
 use swarm_ipc::torrent::core_error;
-use swarm_store::{SqliteStore, Store};
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+use swarm_store::DesktopSecretStore;
+use swarm_store::{SecretStore, SqliteStore, Store};
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
@@ -57,7 +59,23 @@ impl AppState {
             .map_err(|error| core_error(&CoreError::Engine(error)))?;
         let engine: Arc<dyn TorrentEngine> = Arc::new(engine);
         let clock = Arc::new(SystemClock::new());
-        match Core::start(engine.clone(), store, clock, CoreOptions::default()).await {
+        // `swarm-store` only ships the OS-keychain store on desktop targets.
+        // Android has no SecretStore implementation until T7.1 adds Android
+        // Keystore; pass `None` (fail closed) rather than a plaintext fallback
+        // so keyed providers report `secret_unavailable`.
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        let secrets: Option<Arc<dyn SecretStore>> = Some(Arc::new(DesktopSecretStore::new()));
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let secrets: Option<Arc<dyn SecretStore>> = None;
+        match Core::start_with_secrets(
+            engine.clone(),
+            store,
+            clock,
+            CoreOptions::default(),
+            secrets,
+        )
+        .await
+        {
             Ok((core, _report)) => Ok(Self {
                 core: Arc::new(core),
                 data_dir,

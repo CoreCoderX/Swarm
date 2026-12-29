@@ -19,6 +19,7 @@ import {
   type AddTorrentRequestDto_Deserialize,
   type AppError,
   type CompletionActionsDto_Deserialize,
+  type ConnectionInfoDto_Serialize,
   type CoreSnapshotDto_Serialize,
   type CoreStreamEvent_Serialize,
   type CreateTorrentRequestDto_Deserialize,
@@ -34,6 +35,13 @@ import {
   type SampleRequest,
   type SampleResponse,
   type SampleStreamEvent,
+  type SearchProviderInfoDto_Serialize,
+  type SearchProviderStatusDto_Serialize,
+  type SearchRequestDto,
+  type SearchResponseDto_Serialize,
+  type SearchResultDto_Serialize,
+  type SearchSettingsDto_Deserialize,
+  type SearchSettingsDto_Serialize,
   type SeedGoalDto_Deserialize,
   type SeedGoalDto_Serialize,
   type SettingsDto_Serialize,
@@ -69,6 +77,15 @@ const MOCK_TORRENT_MARKER = "swarm-created-torrent";
 const SYNTHETIC_STEP = 32;
 const HISTORY_LIMIT = 60;
 const TICK_MS = 1000;
+const SEARCH_QUERY_MAX_CHARS = 128;
+const SEARCH_API_KEY_MAX_BYTES = 1024;
+const SEARCH_PROVIDER_URL_MAX_BYTES = 2048;
+const SEARCH_FAST_DELAY_MS = 80;
+const SEARCH_SLOW_DELAY_MS = 900;
+const SEARCH_PROVIDER_TOKENS = ["internet_archive", "torrents_csv", "prowlarr", "torznab"] as const;
+const MOCK_HOSTILE_TITLE = `<img src=x onerror="window.__swarmSearchXss=1"> <script>window.__swarmSearchXss=2</script> ${"A".repeat(320)}`;
+
+type SearchProviderToken = (typeof SEARCH_PROVIDER_TOKENS)[number];
 
 const KIB = 1024;
 const MIB = 1024 * KIB;
@@ -118,6 +135,7 @@ interface MockTorrentRecord {
   readonly pieceLength: number;
   readonly synthetic: boolean;
   readonly speedBase: number;
+  webSeedUrls: string[];
 }
 
 interface Subscriber {
@@ -170,6 +188,136 @@ function invalidMagnet(rule: string): AppError {
     message_key: "error.domain.invalid_magnet",
     details: { rule },
   };
+}
+
+function searchError(
+  code: string,
+  messageKey: string,
+  details: Record<string, string> = {},
+): AppError {
+  return {
+    code,
+    message_key: messageKey,
+    details,
+  };
+}
+
+function searchInvalidQuery(rule: string): AppError {
+  return searchError("search_invalid_query", "error.search.invalid_query", {
+    field: "query",
+    rule,
+  });
+}
+
+function isSearchProviderToken(value: string): value is SearchProviderToken {
+  return (SEARCH_PROVIDER_TOKENS as readonly string[]).includes(value);
+}
+
+function normalizeSearchUrl(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function validateSearchUrl(field: string, raw: string): void {
+  if (new TextEncoder().encode(raw).length > SEARCH_PROVIDER_URL_MAX_BYTES) {
+    fail(field, "too_long");
+  }
+  if (hasControlCharacter(raw) || raw.trim() !== raw) {
+    fail(field, "whitespace");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    fail(field, "invalid");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    fail(field, "scheme");
+  }
+  if (parsed.hostname === "") {
+    fail(field, "host");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    fail(field, "credentials");
+  }
+  // The Rust validator compares the parsed query/fragment, which keeps an
+  // empty `?` or `#` marker significant; check the raw text as well.
+  if (raw.includes("?") || raw.includes("#") || parsed.search !== "" || parsed.hash !== "") {
+    fail(field, "query_or_fragment");
+  }
+}
+
+function searchProviderInfos(
+  settings: SearchSettingsDto_Serialize,
+  prowlarrKeyConfigured: boolean,
+  torznabKeyConfigured: boolean,
+): SearchProviderInfoDto_Serialize[] {
+  const prowlarrUrl = normalizeSearchUrl(settings.prowlarrUrl);
+  const torznabUrl = normalizeSearchUrl(settings.torznabUrl);
+  const prowlarrReason =
+    prowlarrUrl === null ? "url_missing" : prowlarrKeyConfigured ? null : "api_key_missing";
+  const torznabReason = torznabUrl === null ? "url_missing" : null;
+  return [
+    {
+      provider: "internet_archive",
+      enabled: settings.internetArchiveEnabled,
+      ready: settings.internetArchiveEnabled,
+      reason: null,
+      keyConfigured: false,
+      capabilities: {
+        defaultEnabled: true,
+        configurableUrl: false,
+        supportsConnectionTest: false,
+        apiKey: "none",
+        fetchesTorrentBytes: true,
+      },
+    },
+    {
+      provider: "torrents_csv",
+      enabled: settings.torrentsCsvEnabled,
+      ready: settings.torrentsCsvEnabled,
+      reason: null,
+      keyConfigured: false,
+      capabilities: {
+        defaultEnabled: false,
+        configurableUrl: false,
+        supportsConnectionTest: false,
+        apiKey: "none",
+        fetchesTorrentBytes: false,
+      },
+    },
+    {
+      provider: "prowlarr",
+      enabled: settings.prowlarrEnabled,
+      ready: settings.prowlarrEnabled && prowlarrReason === null,
+      reason: settings.prowlarrEnabled ? prowlarrReason : null,
+      keyConfigured: prowlarrKeyConfigured,
+      capabilities: {
+        defaultEnabled: false,
+        configurableUrl: true,
+        supportsConnectionTest: true,
+        apiKey: "required",
+        fetchesTorrentBytes: true,
+      },
+    },
+    {
+      provider: "torznab",
+      enabled: settings.torznabEnabled,
+      ready: settings.torznabEnabled && torznabReason === null,
+      reason: settings.torznabEnabled ? torznabReason : null,
+      keyConfigured: torznabKeyConfigured,
+      capabilities: {
+        defaultEnabled: false,
+        configurableUrl: true,
+        supportsConnectionTest: true,
+        apiKey: "optional",
+        fetchesTorrentBytes: true,
+      },
+    },
+  ];
 }
 
 function validateRequest(request: SampleRequest): AppError | null {
@@ -322,6 +470,22 @@ function baseName(value: string): string {
   return segments[segments.length - 1] ?? "";
 }
 
+function searchStatus(
+  provider: SearchProviderToken,
+  state: string,
+  reason: string | null = null,
+): SearchProviderStatusDto_Serialize {
+  return {
+    provider,
+    state,
+    code: null,
+    reason,
+    retryAfterSecs: null,
+    degraded: [],
+    resultCount: 0,
+  };
+}
+
 function defaultSettings(): SettingsDto_Serialize {
   return {
     queue: { maxActiveDownloads: 3, maxActiveSeeds: 3 },
@@ -347,6 +511,14 @@ function defaultSettings(): SettingsDto_Serialize {
     ui: { theme: "light", density: "comfortable", direction: "ltr" },
     advanced: { maxPendingIncomingHandshakeChecks: 4096 },
     watch: { enabled: false, folder: null, outputFolder: null },
+    search: {
+      torrentsCsvEnabled: false,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: false,
+      prowlarrUrl: null,
+      torznabEnabled: false,
+      torznabUrl: null,
+    },
   };
 }
 
@@ -588,6 +760,12 @@ class MockBackend {
   private readonly recheckUntilTick = new Map<string, number>();
   private tickCount = 0;
   private createdCounter = 0;
+  // Search mirror state: API keys are represented only by presence flags so
+  // the mock surface never carries a secret value back to the UI.
+  private prowlarrKeyConfigured = false;
+  private torznabKeyConfigured = false;
+  private searchGeneration = 0;
+  private searchResults = new Map<string, SearchResultDto_Serialize>();
 
   constructor() {
     const scope = typeof window === "undefined" ? undefined : window.location.search;
@@ -691,6 +869,31 @@ class MockBackend {
         return this.setAdvanced(body["advanced"] as { maxPendingIncomingHandshakeChecks: number });
       case "settings_set_watch":
         return this.setWatch(body["watch"] as WatchSettingsDto_Deserialize);
+      case "settings_set_search":
+        return this.setSearchSettings(body["search"] as SearchSettingsDto_Deserialize);
+      case "search":
+        return this.search(body["request"] as SearchRequestDto);
+      case "search_cancel":
+        return this.cancelSearch();
+      case "search_download":
+        return this.downloadSearchResult(
+          String(body["provider"] ?? ""),
+          String(body["resultId"] ?? ""),
+        );
+      case "search_providers":
+        return this.searchProviders();
+      case "search_set_prowlarr_key":
+        return this.setSearchKey("prowlarr", body["apiKey"]);
+      case "search_clear_prowlarr_key":
+        return this.setSearchKeyCleared("prowlarr");
+      case "search_set_torznab_key":
+        return this.setSearchKey("torznab", body["apiKey"]);
+      case "search_clear_torznab_key":
+        return this.setSearchKeyCleared("torznab");
+      case "search_test_prowlarr":
+        return this.testSearchConnection("prowlarr");
+      case "search_test_torznab":
+        return this.testSearchConnection("torznab");
       default:
         throw new Error(`${MOCK_IPC_MARKER}: unsupported command ${cmd}`);
     }
@@ -1070,6 +1273,7 @@ class MockBackend {
       pieceLength: 256 * KIB,
       synthetic: false,
       speedBase,
+      webSeedUrls: [],
     };
     void synthetic;
     this.torrents.set(seed.infoHash, record);
@@ -1442,6 +1646,20 @@ class MockBackend {
     return points;
   }
 
+  private webSeeds(record: MockTorrentRecord): TorrentDetailsDto_Serialize["webSeeds"] {
+    const dto = record.dto;
+    return record.webSeedUrls.map((url, index) => {
+      if (index === 0) {
+        return {
+          url,
+          state: dto.state === "downloading" ? "downloading" : "idle",
+          downloadedBytes: dto.progressBytes,
+        };
+      }
+      return { url, state: "idle", downloadedBytes: 0 };
+    });
+  }
+
   private details(rawHash: string): TorrentDetailsDto_Serialize {
     const record = this.record(rawHash);
     return {
@@ -1450,6 +1668,7 @@ class MockBackend {
       trackers: [...record.trackers],
       trackerStatuses: this.trackerStatuses(record),
       peers: this.peers(record),
+      webSeeds: this.webSeeds(record),
       pieceMap: this.pieceMap(record),
       speedHistory: this.speedHistory(record),
     };
@@ -1698,6 +1917,353 @@ class MockBackend {
     return cloneJson(this.settings);
   }
 
+  // --- Search -------------------------------------------------------------
+
+  private setSearchSettings(raw: SearchSettingsDto_Deserialize): SettingsDto_Serialize {
+    const prowlarrUrl = normalizeSearchUrl(raw.prowlarrUrl);
+    const torznabUrl = normalizeSearchUrl(raw.torznabUrl);
+    if (prowlarrUrl !== null) {
+      validateSearchUrl("prowlarr_url", prowlarrUrl);
+    }
+    if (torznabUrl !== null) {
+      validateSearchUrl("torznab_url", torznabUrl);
+    }
+    if (raw.prowlarrEnabled && prowlarrUrl === null) {
+      fail("prowlarr_url", "required");
+    }
+    if (raw.torznabEnabled && torznabUrl === null) {
+      fail("torznab_url", "required");
+    }
+    this.settings.search = {
+      torrentsCsvEnabled: raw.torrentsCsvEnabled,
+      internetArchiveEnabled: raw.internetArchiveEnabled,
+      prowlarrEnabled: raw.prowlarrEnabled,
+      prowlarrUrl,
+      torznabEnabled: raw.torznabEnabled,
+      torznabUrl,
+    };
+    return cloneJson(this.settings);
+  }
+
+  private searchProviders(): SearchProviderInfoDto_Serialize[] {
+    return searchProviderInfos(
+      this.settings.search,
+      this.prowlarrKeyConfigured,
+      this.torznabKeyConfigured,
+    );
+  }
+
+  private setSearchKey(provider: "prowlarr" | "torznab", raw: unknown): null {
+    if (typeof raw !== "string") {
+      fail("api_key", "invalid");
+    }
+    if (raw.length === 0) {
+      fail("api_key", "empty");
+    }
+    if (new TextEncoder().encode(raw).length > SEARCH_API_KEY_MAX_BYTES) {
+      fail("api_key", "too_long");
+    }
+    if (hasControlCharacter(raw) || raw.trim() !== raw) {
+      fail("api_key", "invalid_character");
+    }
+    if (provider === "prowlarr") {
+      this.prowlarrKeyConfigured = true;
+    } else {
+      this.torznabKeyConfigured = true;
+    }
+    return null;
+  }
+
+  private setSearchKeyCleared(provider: "prowlarr" | "torznab"): null {
+    if (provider === "prowlarr") {
+      this.prowlarrKeyConfigured = false;
+    } else {
+      this.torznabKeyConfigured = false;
+    }
+    return null;
+  }
+
+  private testSearchConnection(provider: "prowlarr" | "torznab"): ConnectionInfoDto_Serialize {
+    const url =
+      provider === "prowlarr"
+        ? normalizeSearchUrl(this.settings.search.prowlarrUrl)
+        : normalizeSearchUrl(this.settings.search.torznabUrl);
+    const field = provider === "prowlarr" ? "prowlarr_url" : "torznab_url";
+    if (url === null) {
+      fail(field, "required");
+    }
+    if (provider === "prowlarr" && !this.prowlarrKeyConfigured) {
+      throw searchError("secret_unavailable", "error.search.key_missing", {
+        operation: "load",
+        reason: "not_configured",
+      });
+    }
+    return provider === "prowlarr"
+      ? { appName: "Prowlarr", version: "1.0.0-mock", instanceName: "Mock Prowlarr" }
+      : { appName: "Torznab", version: "1.0.0-mock", instanceName: "Mock Torznab" };
+  }
+
+  private cancelSearch(): null {
+    this.searchGeneration += 1;
+    this.searchResults.clear();
+    return null;
+  }
+
+  /**
+   * Simulated aggregate search. Deterministic query hooks keep e2e flows
+   * hermetic: "empty" returns no releases, "partial" fails every ready
+   * provider except Internet Archive, "unavailable" fails the command,
+   * "hostile"/"malicious" adds a markup-bearing long title, and "slow" delays
+   * the response so in-flight cancellation can be observed. Torrents-CSV and
+   * Torznab return one shared infohash so the UI dedupe/merge path runs.
+   */
+  private async search(request: SearchRequestDto): Promise<SearchResponseDto_Serialize> {
+    const rawProviders: unknown = request?.providers;
+    if (!Array.isArray(rawProviders)) {
+      fail("providers", "invalid");
+    }
+    const tokens: unknown[] = rawProviders;
+    const filter = new Set<SearchProviderToken>();
+    for (const token of tokens) {
+      if (typeof token !== "string") {
+        fail("providers", "invalid");
+      }
+      const trimmed = token.trim();
+      if (!isSearchProviderToken(trimmed)) {
+        fail("providers", "invalid");
+      }
+      filter.add(trimmed);
+    }
+    const rawQuery: unknown = request?.query;
+    if (typeof rawQuery !== "string") {
+      fail("query", "invalid");
+    }
+    if (hasControlCharacter(rawQuery)) {
+      throw searchInvalidQuery("control_character");
+    }
+    const query = rawQuery.trim();
+    if (query.length === 0) {
+      throw searchInvalidQuery("empty");
+    }
+    if ([...query].length > SEARCH_QUERY_MAX_CHARS) {
+      throw searchInvalidQuery("too_long");
+    }
+    const scope =
+      filter.size === 0
+        ? [...SEARCH_PROVIDER_TOKENS]
+        : SEARCH_PROVIDER_TOKENS.filter((token) => filter.has(token));
+    const lower = query.toLowerCase();
+    const generation = this.searchGeneration + 1;
+    this.searchGeneration = generation;
+    this.searchResults.clear();
+    const delay = lower.includes("slow") ? SEARCH_SLOW_DELAY_MS : SEARCH_FAST_DELAY_MS;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delay);
+    });
+    if (generation !== this.searchGeneration) {
+      throw searchError("search_cancelled", "error.search.cancelled");
+    }
+    if (lower.includes("unavailable")) {
+      throw searchError("search_unavailable", "error.search.unavailable");
+    }
+    const infos = this.searchProviders();
+    const empty = lower.includes("empty");
+    const partial = lower.includes("partial");
+    const hostile = lower.includes("hostile") || lower.includes("malicious");
+    const releases: SearchResultDto_Serialize[] = [];
+    const statuses: SearchProviderStatusDto_Serialize[] = [];
+    for (const provider of scope) {
+      const info = infos.find((candidate) => candidate.provider === provider);
+      if (info === undefined) {
+        continue;
+      }
+      if (!info.enabled) {
+        statuses.push(searchStatus(provider, "disabled"));
+        continue;
+      }
+      if (!info.ready) {
+        statuses.push(searchStatus(provider, "not_configured", info.reason));
+        continue;
+      }
+      if (partial && provider !== "internet_archive") {
+        statuses.push({
+          ...searchStatus(provider, "failed", "rate_limited"),
+          code: "search_rate_limited",
+          retryAfterSecs: 30,
+        });
+        continue;
+      }
+      const providerReleases = empty
+        ? []
+        : this.searchProviderReleases(provider, query, lower, hostile);
+      for (const release of providerReleases) {
+        this.searchResults.set(`${release.provider}\u0000${release.resultId}`, release);
+        releases.push(release);
+      }
+      statuses.push({ ...searchStatus(provider, "ok"), resultCount: providerReleases.length });
+    }
+    return {
+      query,
+      releases: cloneJson(releases),
+      providers: cloneJson(statuses),
+      partial: statuses.some((status) => status.state === "failed" || status.state === "partial"),
+    };
+  }
+
+  private searchProviderReleases(
+    provider: SearchProviderToken,
+    query: string,
+    lower: string,
+    hostile: boolean,
+  ): SearchResultDto_Serialize[] {
+    const now = Math.floor(Date.now() / 1000);
+    if (provider === "internet_archive") {
+      const slug = hashFromText(`ia:${lower}`).slice(0, 10);
+      const sizes = [1_073_741_824, 524_288_000, 89_128_960];
+      const ages = [2, 40, 500];
+      const labels = [
+        "Public domain collection",
+        "Historical archive volume",
+        "Public archive edition",
+      ];
+      const releases: SearchResultDto_Serialize[] = labels.map((label, index) => ({
+        provider,
+        resultId: `ia-${slug}-${index + 1}`,
+        title: `${query} - ${label}`,
+        infoHash: null,
+        sizeBytes: sizes[index] ?? null,
+        seeders: null,
+        leechers: null,
+        categoryIds: [],
+        sourceLabels: ["Internet Archive"],
+        providers: ["internet_archive"],
+        publishedUnixSecs: now - (ages[index] ?? 0) * 86_400,
+        isMagnet: false,
+      }));
+      if (hostile) {
+        releases.push({
+          provider,
+          resultId: `ia-${slug}-hostile`,
+          title: MOCK_HOSTILE_TITLE,
+          infoHash: null,
+          sizeBytes: 2_147_483_648,
+          seeders: null,
+          leechers: null,
+          categoryIds: [],
+          sourceLabels: ["Internet Archive"],
+          providers: ["internet_archive"],
+          publishedUnixSecs: now - 5 * 86_400,
+          isMagnet: false,
+        });
+      }
+      return releases;
+    }
+    if (provider === "torrents_csv") {
+      const sizes = [1_610_612_736, 734_003_200, 12_582_912];
+      const seeders = [12, 84, 3];
+      const leechers = [4, 10, 1];
+      const ages = [1, 9, 60];
+      const labels = ["Linux ISO image", "Desktop live disc", "Source archive"];
+      return labels.map((label, index) => {
+        const infoHash = hashFromText(`tcsv:${lower}:${index}`);
+        return {
+          provider,
+          resultId: `tcsv-${hashFromText(`tcsv-id:${lower}:${index}`).slice(0, 12)}`,
+          title: `${query} ${label}`,
+          infoHash,
+          sizeBytes: sizes[index] ?? null,
+          seeders: seeders[index] ?? null,
+          leechers: leechers[index] ?? null,
+          categoryIds: [],
+          sourceLabels: ["Torrents-CSV"],
+          providers: ["torrents_csv"],
+          publishedUnixSecs: now - (ages[index] ?? 0) * 86_400,
+          isMagnet: true,
+        };
+      });
+    }
+    if (provider === "prowlarr") {
+      const categories = [2000, 3000, 7000];
+      const sizes = [2_684_354_560, 268_435_456, 41_943_040];
+      const seeders = [56, 21, 8];
+      const labels = ["Mock Indexer A", "Mock Indexer B", "Mock Indexer A"];
+      return labels.map((label, index) => ({
+        provider,
+        resultId: `prowlarr-${hashFromText(`prowlarr-id:${lower}:${index}`).slice(0, 12)}`,
+        title: `${query} Prowlarr release ${index + 1}`,
+        infoHash: hashFromText(`prowlarr:${lower}:${index}`),
+        sizeBytes: sizes[index] ?? null,
+        seeders: seeders[index] ?? null,
+        leechers: index + 2,
+        categoryIds: [categories[index] ?? 2000],
+        sourceLabels: [label],
+        providers: ["prowlarr"],
+        publishedUnixSecs: now - (index + 3) * 86_400,
+        isMagnet: false,
+      }));
+    }
+    const categories = [4000, 3000, 7000];
+    const sizes = [1_288_490_188, 314_572_800, 52_428_800];
+    const seeders = [40, 7, 15];
+    const ages = [4, 21, 300];
+    const labels = ["Software bundle", "Audio collection", "Reference library"];
+    return labels.map((label, index) => {
+      const infoHash =
+        index === 0 ? hashFromText(`tcsv:${lower}:0`) : hashFromText(`torznab:${lower}:${index}`);
+      return {
+        provider,
+        resultId: `torznab-${hashFromText(`torznab-id:${lower}:${index}`).slice(0, 12)}`,
+        title: index === 0 ? `${query} Linux ISO image` : `${query} Torznab ${label}`,
+        infoHash,
+        sizeBytes: sizes[index] ?? null,
+        seeders: seeders[index] ?? null,
+        leechers: index + 1,
+        categoryIds: [categories[index] ?? 4000],
+        sourceLabels: ["Mock Torznab"],
+        providers: ["torznab"],
+        publishedUnixSecs: now - (ages[index] ?? 0) * 86_400,
+        isMagnet: true,
+      };
+    });
+  }
+
+  private downloadSearchResult(providerRaw: string, resultId: string): TorrentDto_Serialize {
+    if (!isSearchProviderToken(providerRaw)) {
+      fail("provider", "invalid");
+    }
+    const release = this.searchResults.get(`${providerRaw}\u0000${resultId}`);
+    if (release === undefined) {
+      throw searchError("search_download_failed", "error.search.download_failed", {
+        reason: "result_not_found",
+      });
+    }
+    const info = this.searchProviders().find((candidate) => candidate.provider === providerRaw);
+    if (info === undefined || !info.enabled) {
+      throw searchError("search_download_failed", "error.search.download_failed", {
+        reason: "provider_disabled",
+      });
+    }
+    const infoHash = release.infoHash ?? hashFromText(`search:${providerRaw}:${resultId}`);
+    const magnet = `magnet:?xt=urn:btih:${infoHash}&dn=${encodeURIComponent(release.title)}`;
+    const dto = this.addTorrent({
+      sourceKind: "magnet",
+      source: magnet,
+      fileBytes: null,
+      fileSelection: null,
+      filePriorities: null,
+      outputFolder: null,
+      trackers: [],
+      forceStart: false,
+    });
+    if (providerRaw === "internet_archive") {
+      this.record(dto.infoHash).webSeedUrls = [
+        "https://archive.org/download/",
+        "http://ia600203.us.archive.org/27/items/",
+      ];
+    }
+    return dto;
+  }
+
   // --- Stats and simulation ----------------------------------------------
 
   private coreStats(): GlobalStatsDto {
@@ -1834,6 +2400,7 @@ class MockBackend {
         pieceLength: MIB,
         synthetic: true,
         speedBase,
+        webSeedUrls: [],
       };
       this.torrents.set(infoHash, record);
       this.order.push(infoHash);

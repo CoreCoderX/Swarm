@@ -24,8 +24,12 @@ use swarm_domain::{
     InfoHash, MESSAGE_INTERNAL, MESSAGE_INVALID_MAGNET, MESSAGE_TORRENT_EXISTS,
     MESSAGE_TORRENT_NOT_FOUND, MagnetLink, RATIO_MAX_HUNDREDTHS, Ratio, TorrentState,
 };
-use swarm_engine::{PeerConnectionKind, PeerState, TorrentFile as EngineTorrentFile};
+use swarm_engine::{
+    PeerConnectionKind, PeerState, TorrentFile as EngineTorrentFile, WebSeedSnapshot, WebSeedState,
+};
 use swarm_store::StoreError;
+
+use crate::search::{SearchSettingsDto, search_core_error, search_settings_to_dto};
 
 /// Maximum number of bytes accepted for an in-memory `.torrent` file.
 pub const MAX_TORRENT_FILE_DTO_BYTES: usize = 16 * 1024 * 1024;
@@ -33,6 +37,9 @@ pub const MAX_TORRENT_FILE_DTO_BYTES: usize = 16 * 1024 * 1024;
 /// Converts a [`CoreError`] into the canonical IPC error envelope.
 #[must_use]
 pub fn core_error(error: &CoreError) -> AppError {
+    if let Some(error) = search_core_error(error) {
+        return error;
+    }
     match error {
         CoreError::InvalidInput { field, rule } => AppError::invalid_request(field, rule),
         CoreError::TorrentNotFound { info_hash } => {
@@ -314,6 +321,20 @@ pub struct PeerDto {
     pub upload_speed_bps: u64,
 }
 
+/// One BEP 19 web seed of a torrent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSeedDto {
+    /// Validated web seed base URL.
+    pub url: String,
+    /// State token: `idle`, `downloading`, `backing_off`, or `disabled`.
+    pub state: String,
+    /// Bytes received from this web seed and written to the torrent's files
+    /// since the torrent was added in this process.
+    #[specta(type = specta_typescript::Number)]
+    pub downloaded_bytes: u64,
+}
+
 /// Piece have-map for the pieces view.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -409,6 +430,8 @@ pub struct TorrentDetailsDto {
     pub tracker_statuses: Vec<TrackerStatusDto>,
     /// Live peers at the time of the request.
     pub peers: Vec<PeerDto>,
+    /// BEP 19 web seeds with their current state and delivered bytes.
+    pub web_seeds: Vec<WebSeedDto>,
     /// Piece have-map.
     pub piece_map: PieceMapDto,
     /// Recent speed samples for this torrent.
@@ -587,6 +610,8 @@ pub struct SettingsDto {
     pub advanced: AdvancedSettingsDto,
     /// Watch-folder settings.
     pub watch: WatchSettingsDto,
+    /// Search provider settings (never contains API keys).
+    pub search: SearchSettingsDto,
 }
 
 /// Label with its usage count.
@@ -845,6 +870,23 @@ pub fn tracker_status_to_dto(status: &TrackerStatusSnapshot) -> TrackerStatusDto
         state: state.to_owned(),
         message: status.message.clone(),
         updated_at_ms: status.updated_at_ms,
+    }
+}
+
+/// Converts a web seed snapshot into its wire DTO.
+#[must_use]
+pub fn web_seed_to_dto(seed: &WebSeedSnapshot) -> WebSeedDto {
+    let state = match seed.state {
+        WebSeedState::Idle => "idle",
+        WebSeedState::Downloading => "downloading",
+        WebSeedState::BackingOff => "backing_off",
+        WebSeedState::Disabled => "disabled",
+        _ => "unknown",
+    };
+    WebSeedDto {
+        url: seed.url.clone(),
+        state: state.to_owned(),
+        downloaded_bytes: seed.downloaded_bytes.get(),
     }
 }
 
@@ -1205,6 +1247,7 @@ pub fn settings_to_dto(settings: &AppSettings) -> SettingsDto {
             folder: path_string(&settings.watch.folder),
             output_folder: path_string(&settings.watch.output_folder),
         },
+        search: search_settings_to_dto(&settings.search),
     }
 }
 
@@ -1244,6 +1287,26 @@ mod tests {
             labels: vec!["Linux".to_owned()],
             added_at_ms: 1_700_000_000_000,
             rate_limits: None,
+        }
+    }
+
+    #[test]
+    fn web_seed_dto_maps_state_tokens_and_bytes() {
+        let cases = [
+            (WebSeedState::Idle, "idle"),
+            (WebSeedState::Downloading, "downloading"),
+            (WebSeedState::BackingOff, "backing_off"),
+            (WebSeedState::Disabled, "disabled"),
+        ];
+        for (state, token) in cases {
+            let dto = web_seed_to_dto(&WebSeedSnapshot {
+                url: "https://archive.org/download/".to_owned(),
+                state,
+                downloaded_bytes: Bytes::new(2_048),
+            });
+            assert_eq!(dto.url, "https://archive.org/download/");
+            assert_eq!(dto.state, token);
+            assert_eq!(dto.downloaded_bytes, 2_048);
         }
     }
 

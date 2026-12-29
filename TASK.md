@@ -1,6 +1,6 @@
 # TASK.md — Swarm (working codename)
 
-> Open-source, ad-free, cross-platform BitTorrent client with built-in search (Prowlarr) and streaming.
+> Open-source, ad-free, cross-platform BitTorrent client with built-in search providers (Internet Archive, Torrents-CSV, optional Prowlarr/Torznab) and streaming.
 > Stack: **Rust core + Svelte 5 UI + Tauri 2** (desktop + mobile).
 > "Swarm" is a placeholder. The name lives in one place (`branding.toml`) so it can be renamed in one commit.
 
@@ -53,7 +53,7 @@ Still progressing on: <independent task ids, or none>
 ## 1. Product
 
 ### 1.1 Vision
-A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTorrent classic, without ads, bundled offers, telemetry, or accounts. It runs on Windows, macOS, Linux, and Android (iOS is gated, see H3). It can search for torrents through the user's Prowlarr and stream video while it downloads.
+A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTorrent classic, without ads, bundled offers, telemetry, or accounts. It runs on Windows, macOS, Linux, and Android (iOS is gated, see H3). It can search for torrents through built-in keyless providers or the user's optional Prowlarr/Torznab and stream video while it downloads.
 
 ### 1.2 Principles
 - **Core in Rust, UI is a view.** Svelte renders state and dispatches user intents. All logic, validation, persistence, networking, and orchestration is Rust.
@@ -66,7 +66,7 @@ A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTor
 - Reimplementing Prowlarr or its indexer definitions.
 - Web UI / remote control / headless daemon (the architecture must *allow* it later; do not build it).
 - Social features, accounts, cloud sync, built-in VPN, built-in content catalog or "discover" feeds.
-- Hosting or promoting any content or indexer. The app ships with **no** indexers or sources configured.
+- Hosting or promoting any content or indexer, or bundling indexer definitions. Built-in search providers are keyless public services queried only on explicit user action: Internet Archive (enabled by default) and Torrents-CSV (disabled by default behind a notice); Prowlarr and Torznab are optional user-configured providers. Users remain responsible for provider terms and copyright. No background search, crawling, or "discover" feed.
 - Online subtitle download (OpenSubtitles etc.). Only subtitles inside or beside the torrent in v1.
 
 ---
@@ -80,7 +80,7 @@ A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTor
 | D2 | Tauri 2 shell. Desktop: Windows, macOS, Linux. Mobile: Android first; iOS gated by H3. |
 | D3 | Torrent engine: **librqbit** behind a `TorrentEngine` trait. Gaps are handled by the ladder in 3.4. |
 | D4 | Async runtime: tokio. |
-| D5 | Search: Prowlarr REST API (+ generic Torznab) behind a `SearchProvider` trait. |
+| D5 | Search: `SearchProvider` trait with built-in keyless Torrents-CSV (default off) and Internet Archive (default on) providers, plus optional user-configured Prowlarr REST API and generic Torznab (ADR-0014). |
 | D6 | Playback: tiered `PlayerBackend` (section 3.5). No custom media engine. |
 | D7 | UI: Svelte 5 (runes) + SvelteKit as a static SPA (`adapter-static`, SSR off). Own M3E component library in `packages/ui`. |
 | D8 | Persistence: SQLite with versioned migrations. |
@@ -94,7 +94,7 @@ A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTor
 | H1 | Project license | **Decided 2026-12-27: GPL-3.0-or-later.** Matches Prowlarr (GPL-3.0), is compatible with Apache-2.0/MIT deps and LGPL mpv, and keeps forks open. This is not legal advice; a human confirms. |
 | H2 | Final app name, bundle ID, icon | Keep the codename until decided. Provisional bundle ID `dev.swarm.client` lives in `branding.toml`. |
 | H3 | iOS: go / no-go | **Decided 2026-12-27: no-go for v1.** Background torrenting is not viable on iOS and App Store acceptance of torrent clients is uncertain. Revisit after Android ships. Phase 8 is not approved. |
-| H4 | Bundle Prowlarr as a desktop sidecar? | **Decided 2026-12-27: not in v1.** Connect to a user-run Prowlarr first (T4.1–T4.4). Sidecar is T4.6, optional, and has GPL and size implications; T4.6 is not approved. |
+| H4 | Bundle Prowlarr as a desktop sidecar? | **Decided 2026-12-27: not in v1.** Connect to a user-run Prowlarr optionally (T4.1/T4.4); built-in keyless providers cover default search. Sidecar is T4.6, optional, and has GPL and size implications; T4.6 is not approved. |
 | H5 | Distribution channels | GitHub Releases + F-Droid + Flathub + winget/Homebrew; Play Store later. |
 | H6 | Code signing | Unsigned dev builds are fine. For releases, investigate free OSS signing programs (e.g. SignPath Foundation) and note Apple Developer Program cost for macOS notarization. |
 | H7 | Default connection settings | DHT/PEX/LSD/uTP on. No auto-added public tracker lists. Encryption "prefer" if the engine supports it. |
@@ -111,7 +111,7 @@ swarm/
 ├─ crates/
 │  ├─ swarm-domain/           # pure types: ids, enums, errors, value objects. No IO, no tokio.
 │  ├─ swarm-engine/           # TorrentEngine trait + librqbit adapter. Only crate that imports librqbit.
-│  ├─ swarm-search/           # SearchProvider trait + Prowlarr and Torznab clients
+│  ├─ swarm-search/           # SearchProvider trait + built-in Torrents-CSV/Internet Archive, optional Prowlarr/Torznab
 │  ├─ swarm-stream/           # loopback HTTP range server, subtitle conversion, playback session logic
 │  ├─ swarm-store/            # SQLite persistence, migrations, settings, secrets abstraction
 │  ├─ swarm-core/             # application services: queue, scheduler, limits, orchestration, event bus
@@ -134,7 +134,7 @@ Dependency direction (enforced in CI by `cargo-deny`/`cargo-modules` checks): `d
 
 ### 3.2 The four seams (and no others)
 1. `TorrentEngine` — add/remove/pause/resume, file selection and priorities, stats, peers, trackers, piece map, open-stream, rate limits, session config. Adapter: librqbit.
-2. `SearchProvider` — search, list indexers, health. Adapters: Prowlarr, Torznab.
+2. `SearchProvider` - search, result download, health. Adapters: built-in keyless Torrents-CSV and Internet Archive; optional Prowlarr and Torznab.
 3. `PlayerBackend` — see 3.5.
 4. `Store` — repositories over SQLite, plus `SecretStore` for API keys.
 
@@ -215,7 +215,8 @@ Legend: **P0** = MVP, **P1** = v1.0, **P2** = after. "Engine" column is a *hypot
 | SOCKS5 proxy (incl. proxy for peers/trackers) | P1 | Y |
 | **Bind to network interface** + "pause if interface drops" (VPN kill-switch) | P1 | ? |
 | IP blocklist import (ipfilter.dat / PeerGuardian formats) | P2 | ? |
-| BitTorrent v2 / hybrid, web seeds | P2 | N |
+| BitTorrent v2 / hybrid | P2 | N |
+| BEP 19 web seeds (HTTP/HTTPS `url-list`, magnet `ws=`) | P0 (Phase 4 IA) | Y (vendored patch, ADR-0015) |
 
 ### 5.3 Inspect
 | Feature | Pri |
@@ -225,13 +226,16 @@ Legend: **P0** = MVP, **P1** = v1.0, **P2** = after. "Engine" column is a *hypot
 | Global stats and speed history | P1 |
 | Peer country (offline GeoIP, license-checked database) | P2 |
 
-### 5.4 Search (Prowlarr)
+### 5.4 Search (providers)
+
 | Feature | Pri |
 |---|---|
-| Configure Prowlarr URL + API key (stored in the OS keystore); connection test and health | P0 |
-| Aggregate search with category and indexer filters, sort by seeders/size/age, dedupe by info-hash, partial-failure reporting | P0 |
-| One-tap "Download" and "Stream" from a result; magnet and .torrent-URL handling through the backend | P0 |
-| Generic Torznab endpoint as a second provider | P1 |
+| Built-in keyless Internet Archive provider (enabled by default): advanced search, torrent URL construction, download via `url-list` web seeds | P0 |
+| Built-in keyless Torrents-CSV provider (disabled by default with a third-party notice): normalized query (min 3 chars), cursor pagination, magnet download | P0 |
+| Optional Prowlarr URL + API key (key stored only in the OS keystore); connection test, indexer/health status | P0 |
+| Aggregate search across enabled providers with category/provider filters, sort by seeders/size/age, dedupe by info-hash, per-provider partial-failure reporting | P0 |
+| One-tap "Download" from a result; validated magnet and `.torrent`-URL handling through the backend (Stream arrives with Phase 5) | P0 |
+| Generic Torznab endpoint as a separate optional provider | P1 |
 | Optional managed Prowlarr sidecar on desktop | P2 |
 
 ### 5.5 Streaming
@@ -351,20 +355,33 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 
 ### Phase 4 — Search (Prowlarr)
 
-**T4.1 Provider trait and Prowlarr client** (P0, 3d) — `swarm-search`
-- Minimal typed client: status, indexers, health, search (query, categories, indexerIds, limit, offset), `.torrent` fetch through the proxy URL, `X-Api-Key` auth, timeouts, retries with jitter, cancellation.
-- Accept: handles unreachable/401/timeouts/partial results with distinct typed errors; no API key in logs or error messages.
+**T4.1 Provider trait, network policy and optional Prowlarr client** (P0, 3d) - `swarm-search`
+- `SearchProvider` trait and validated result/error model (ADR-0014). Shared fail-closed HTTP transport: explicit SOCKS5 proxy only (`no_proxy()` disables implicit system/environment proxies), interface binding with fail-closed errors, filtered DNS/literal-address SSRF policy, redirect and response-size/content-type caps, timeouts, bounded retries with jitter and cancellation.
+- Minimal optional Prowlarr v1 client per ADR-0005: status, indexers, health, indexerstatus, search (query, categories, indexerIds, limit, offset), `.torrent` fetch through the same-origin proxy URL with `X-Api-Key` header auth (key loaded from `SecretStore`, never persisted in settings), typed errors, partial-failure detection, redaction. Prowlarr is disabled by default.
+- Accept: unreachable/401/timeouts/partial results map to distinct typed errors; no API key or raw Prowlarr description appears in logs, errors or DTOs; SSRF/redirect/size/content-type policy tests pass.
 
-**T4.2 Contract and security tests** (P0, 2d)
-- Fixture-based contract tests (wiremock) built from T0.5 captures; an optional Docker-based live test behind a feature flag.
-- SSRF controls for result `downloadUrl`/`magnetUrl`: only follow URLs on the configured Prowlarr origin or valid `magnet:` URIs; cap size, redirects, and content type; reject private-range redirects to other hosts.
-- Accept: malicious-result tests pass (HTML/JS in titles, huge sizes, bogus hashes, redirect to an internal address).
+**T4.2 Built-in keyless providers and contract/security tests** (P0, 3d)
+- Torrents-CSV provider (default off with explicit third-party notice): query normalization (min 3 chars, replace `:`/`&`, collapse whitespace), `after` cursor pagination, validated infohash/infohash-derived magnet, typed rate-limit/error handling.
+- Internet Archive provider (default on): Lucene-escaped `advancedsearch.php` query, identifier validation, string-or-array titles, constructed `https://archive.org/download/<id>/<id>_archive.torrent` download URL, descriptive User-Agent, 429 + `Retry-After` handling and bounded concurrency.
+- Fixture-based contract tests (recorded/scrubbed provider responses) and local loopback stub tests; malicious-result suite (HTML/JS in titles, huge sizes, bogus hashes, off-origin URLs, private-range redirects, oversized/wrong content-type torrent bodies). Optional live checks for built-in providers and Prowlarr/Torznab run only manually behind a non-default Cargo feature and env vars, never as ignored tests in CI; live Prowlarr remains `Needs human verification` until user infrastructure is provided.
+- Accept: fixture, contract, malicious-result and SSRF tests pass hermetically; live IA/Torrents-CSV manual results recorded in `docs/reviews/phase-4/`.
 
-**T4.3 Search UX** (P0, 4d): debounced search, in-flight cancel, filters, sort, dedupe by info-hash, health badges (seeders/leechers), per-indexer failure banner, empty/error/loading states using the M3E loading indicator.
-**T4.4 Settings and onboarding** (P0, 2d): Prowlarr URL + key, test connection, clear explanation that the app ships with no indexers and Prowlarr is user-provided.
-**T4.5 Torznab provider** (P1, 2d).
-**T4.6 Managed Prowlarr sidecar (desktop, optional)** (P2, 6d): only after H4 approval. Lifecycle, port selection, API-key bootstrap, health, shutdown, GPL source-offer obligations, installer size impact. Document an ADR first.
+**T4.3 Internet Archive web-seed downloads** (P0, 3d) - vendored engine patch (ADR-0015)
+- Vendor `librqbit-core` 9.1.0 and port the minimal BEP 19 subset of upstream rqbit PR #739 into `vendor/librqbit`: `url-list`/`ws=` parsing with bounds/dedupe, web-seed workers (piece reservation, range requests, padding zeros, hash verification, backoff/Retry-After, hash-failure disable), live-state spawn and pause/delete cancellation.
+- Web-seed HTTP client built by `swarm-engine` with fail-closed proxy/interface binding, filtered DNS and literal-IP checks, redirect validation (up to 5 hops), and timeouts; plain `http://` seeds allowed for BEP 19/IA with hash integrity and no credential headers.
+- Accept: loopback synthetic web-seed download (single-file and multi-file) completes with no peers; pause cancels; private literal/DNS seeds are not contacted; malformed `url-list` entries are ignored/bounded; the Internet Archive sample torrent parses and maps its file URL; injected proxy/interface policy tests pass.
 
+**T4.4 Search UX, settings and onboarding** (P0, 4d)
+- Rust: `SearchSettings` (`settings.search.v1`) with provider toggles and validated Prowlarr/Torznab URLs, `SecretStore` keys (`prowlarr.api_key`, `torznab.api_key`) with write-only IPC set/clear/status commands, core orchestration (concurrent providers, cancel previous search, dedupe by infohash, per-provider partial failures, opaque result-id download resolution with torrent byte validation), typed IPC DTOs/commands and regenerated bindings.
+- Svelte: Search screen with debounced search, in-flight cancel, provider/category filters, sort (seeders/size/age), dedupe, health badges, per-provider failure banner, empty/loading/error/needs-setup states with the M3E loading indicator, one-tap Download (no Stream button before Phase 5), hostile titles rendered as text. Settings section with provider toggles, Torrents-CSV notice, optional Prowlarr/Torznab URL + write-only key fields and "Test connection".
+- Accept: unit/UI/e2e tests cover happy, partial-failure, empty, validation, key-redaction and malicious-title flows; keys never cross IPC back to the UI; manual screen-reader testing recorded as `Needs human verification`.
+
+**T4.5 Generic Torznab provider** (P1, 2d)
+- Optional Torznab `t=search` RSS/XML provider using `quick-xml` under size/depth caps; `torznab:attr` parsing (seeders, leechers, infohash, magneturl, category, size), `torznab.api_key` read from `SecretStore` only, secrets rejected in configured URLs, same-origin URL/magnet validation, typed errors, fixture and local stub tests.
+- Accept: fixtures and local stub parse; malicious XML/titles/URLs and private-range redirects are rejected; optional live verification behind feature/env only.
+
+**T4.6 Managed Prowlarr sidecar (desktop, optional)** (P2, 6d): only after H4 approval. Lifecycle, port selection, API-key bootstrap, health, shutdown, GPL source-offer obligations, installer size impact. Document an ADR first. Not approved, not started.
+- Accept for Phase 4 overall: aggregate search works across the built-in providers, dedupes valid infohashes, reports per-provider failures, and downloads both a Torrents-CSV magnet and an Internet Archive `.torrent` via web seeds without peers; all provider/torrent/web-seed requests honor proxy/interface settings fail-closed; hostile results cannot inject URLs or scripts; no API key reaches settings, logs, errors or IPC; live built-in checks are recorded manually, and live Prowlarr plus manual screen-reader testing remain `Needs human verification`.
 ### Phase 5 — Streaming and playback
 
 **T5.1 Loopback stream server** (P0, 4d) — `swarm-stream`
@@ -406,13 +423,13 @@ Only if H3 flips to "go": foreground-only operation, streaming-first, explicit u
 
 ## 7. Cross-cutting requirements (apply to every task)
 - **No UI logic leaks:** parsing, validation, state machines, rate math, queue rules, URL/magnet handling are Rust. The UI formats numbers/dates for display (Intl) and nothing more.
-- **Untrusted input everywhere:** torrent names, file paths, tracker URLs, peer data, indexer results, subtitle files, and Prowlarr responses are hostile until validated. See `AGENTS.md` §5.
+- **Untrusted input everywhere:** torrent names, file paths, tracker URLs, peer data, web-seed URLs/data, provider responses (Prowlarr/Torznab JSON/XML, Torrents-CSV/Internet Archive JSON), subtitle files, and result titles/links are hostile until validated. See `AGENTS.md` §5.
 - **Resilience:** every long operation is cancellable, has a timeout, and reports progress. App kill at any instant must not corrupt state or lose a completed download.
-- **Privacy:** the only outbound connections are torrent-protocol traffic, user-configured Prowlarr, user-initiated downloads, and the optional update check.
+- **Privacy:** the only outbound connections are torrent-protocol traffic, web-seed HTTP(S) requests declared by a torrent, user-triggered requests to enabled search providers (built-in Torrents-CSV/Internet Archive and optional user-configured Prowlarr/Torznab), user-initiated downloads, and the optional update check.
 - **Cross-platform parity:** if a feature differs by platform, the difference is explicit in code (`cfg`), in settings UI, and in docs.
 
 ## 8. MVP definition (first usable release, "v0.1")
-Desktop (Windows + Linux + macOS): add torrents (file/magnet), manage queue and limits, file selection, detail panes, settings, Prowlarr search + one-tap download, Tier 1 streaming with external-player fallback, tray, signed installers where possible. M3E UI complete for these screens. Android MVP follows as v0.2.
+Desktop (Windows + Linux + macOS): add torrents (file/magnet), manage queue and limits, file selection, detail panes, settings, search across built-in providers and optional Prowlarr/Torznab with one-tap download, Tier 1 streaming with external-player fallback, tray, signed installers where possible. M3E UI complete for these screens. Android MVP follows as v0.2.
 
 ---
 
@@ -443,11 +460,11 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T3.4 | Done |
 | T3.5 | Done |
 | T3.6 | Done |
-| T4.1 | Not started |
-| T4.2 | Not started |
-| T4.3 | Not started |
-| T4.4 | Not started |
-| T4.5 | Not started |
+| T4.1 | Done |
+| T4.2 | Done |
+| T4.3 | Done |
+| T4.4 | Done |
+| T4.5 | Done |
 | T4.6 | Not started |
 | T5.1 | Not started |
 | T5.2 | Not started |
@@ -474,7 +491,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 1 | Approved (2026-12-28; Android CI run 52310499423 green) |
 | Phase 2 | Approved (2026-12-29; owner's conditional approval satisfied — real-desktop review defects fixed and verified, CI run 52397634313 green; ADR-0012 flagged for explicit human sign-off) |
 | Phase 3 | Approved (2026-12-29; CI run 52496841471 green on all six jobs on ebe2bf0; real-desktop Windows rerun 75/75 in docs/reviews/phase-3; ADR-0013 and ADR-0012 accepted with no accepted privacy, security, or data-loss risk; manual screen-reader testing remains Needs human verification) |
-| Phase 4 | Pending |
+| Phase 4 | Approved (2026-12-30; commit 28ada6c CI runs 52587242087/52587252782 green on all six jobs; real-desktop Windows Internet Archive search + peerless web-seed download 31/31 in docs/reviews/phase-4; Search/Settings design review 30 screenshots with fixes; live Prowlarr/Torznab and manual screen-reader testing remain Needs human verification; T4.6 not started) |
 | Phase 5 | Pending |
 | Phase 6 | Pending |
 | Phase 7 | Pending |

@@ -7,6 +7,7 @@ members = [
     "crates/swarm-domain",
     "crates/swarm-engine",
     "crates/swarm-ipc",
+    "crates/swarm-search",
     "crates/swarm-store",
     "xtask",
     "apps/app/src-tauri",
@@ -61,5 +62,6 @@ strip = "symbols"
 # surface is an explicit delta.
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
+librqbit-core = { path = "vendor/librqbit-core" }
 librqbit-tracker-comms = { path = "vendor/librqbit-tracker-comms" }
 librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }

@@ -11,6 +11,7 @@
   import LabelsSection from "#lib/features/settings/LabelsSection.svelte";
   import PathsSection from "#lib/features/settings/PathsSection.svelte";
   import QueueSection from "#lib/features/settings/QueueSection.svelte";
+  import SearchSection from "#lib/features/settings/SearchSection.svelte";
   import SeedingSection from "#lib/features/settings/SeedingSection.svelte";
   import SpeedSection from "#lib/features/settings/SpeedSection.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
@@ -75,6 +76,7 @@
       <CompletionSection {store} completion={store.settings.completion} />
       <PathsSection {store} paths={store.settings.paths} watch={store.settings.watch} />
       <AppearanceSection {store} />
+      <SearchSection {store} search={store.settings.search} />
       <AdvancedSection {store} advanced={store.settings.advanced} />
       <LabelsSection {store} />
     </div>
@@ -84,8 +86,10 @@
 <style>
   .settings {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-4);
     max-width: 72rem;
+    min-width: 0;
   }
 
   .settings__lede,
@@ -104,6 +108,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
     gap: var(--md-sys-space-4);
     align-items: start;
+    min-width: 0;
   }
 
   .settings__loading {

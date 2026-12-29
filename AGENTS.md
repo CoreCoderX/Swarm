@@ -146,20 +146,20 @@ Adversaries: malicious torrent/magnet authors, malicious peers, malicious or com
 2. **Resource limits.** Cap metadata size, number of files, path depth, bencode nesting, tracker/URL counts, peer counts, in-memory buffers, and concurrent hashing. A hostile torrent must not exhaust memory or disk (check free space before preallocation).
 3. **Loopback stream server.** Bind `127.0.0.1` only; random port; per-session unguessable token; validate `Host` and `Origin`/`Sec-Fetch-*` headers (DNS-rebinding defense); no permissive CORS; serve only the specific file of a specific active session; close on session end.
 4. **Do not expose librqbit's built-in HTTP API** or any unauthenticated admin surface.
-5. **Indexer results are hostile.** Validate and normalize titles, sizes, hashes, and URLs. Only follow download links on the configured Prowlarr origin or `magnet:` URIs; cap redirects and response size; refuse redirects into private/loopback ranges unless the user's Prowlarr is itself on a private address (compare against the configured origin, not "is private"). Never render result HTML.
+5. **Provider results are hostile.** Validate and normalize titles, sizes, hashes, identifiers, and URLs. Only follow download links and magnets allowed by ADR-0014: same-origin links on the configured Prowlarr/Torznab origin, constructed same-origin Internet Archive torrent URLs, or valid `magnet:` URIs. Cap redirects, response size, and content type; reject redirects to private/loopback/CGNAT/link-local targets unless the configured provider origin itself is that target (compare against the configured origin, never "is private"). Web-seed URLs and data obey ADR-0015 and the same proxy/interface policy. Never render result HTML.
 6. **Secrets.** API keys live in the OS keystore (Keychain/Credential Manager/Secret Service; Android Keystore). Never in the SQLite DB, config files, logs, crash dumps, URLs shown in the UI, or error messages. Wrap in a `Secret<T>` type whose `Debug`/`Display` redact.
 7. **Tauri least privilege.** Per-window capability files; no blanket `fs`, `shell`, or `http` permissions; scope paths; no `shell:open` of unvalidated strings; external-player launch uses `Command` with argument arrays, never shell interpolation. Review capabilities in every PR that touches them.
 8. **"Run program on completion"** is off by default, requires explicit opt-in with a warning, and never interpolates torrent-controlled text into a shell.
-9. **Network leak control.** Optional interface binding and "pause when bound interface is down" must fail closed. DNS and tracker requests honor the configured proxy. Document exactly what is and is not covered.
+9. **Network leak control.** Optional interface binding and "pause when bound interface is down" must fail closed. DNS, tracker, search-provider, torrent-download, and web-seed requests honor the configured proxy and interface binding and never fall back to implicit system or environment proxies. Document exactly what is and is not covered.
 10. **Updates** are signature-verified; the update check is user-switchable and sends no identifying data.
 11. **Supply chain.** Lockfiles committed; `cargo deny`/`cargo audit` and `pnpm audit` in CI; pin GitHub Actions by commit SHA; minimal CI token permissions; no install scripts from unvetted npm packages; review new dependencies' maintainers and recent changes; reproducible-build notes; SBOM per release.
 12. **No telemetry.** No analytics SDKs, no crash upload, no phone-home. Diagnostics export is manual, redacted (paths and IPs masked), and shown to the user before saving.
 
 ### 5.3 Fuzzing and negative tests
-`cargo-fuzz` targets for: magnet parsing, `.torrent`/bencode parsing wrapper, path sanitizer, subtitle converters (SRT/ASS→VTT), Prowlarr response parsing, HTTP Range parsing. Each parser we own has negative tests with malformed and oversized input. Fuzz crashes become regression tests.
+`cargo-fuzz` targets for: magnet parsing, `.torrent`/bencode parsing wrapper, path sanitizer, subtitle converters (SRT/ASS→VTT), provider response parsing (Prowlarr/Torznab/Torrents-CSV/Internet Archive), HTTP Range parsing. Each parser we own has negative tests with malformed and oversized input. Fuzz crashes become regression tests.
 
 ### 5.4 Legal posture (do not improvise)
-The app contains **no** indexers, trackers, or content links by default, never promotes infringement in UI copy, store listings, docs, or examples, and uses only legal content in tests and demos (Linux ISOs, Blender open movies, public-domain media). Licensing and store-policy questions go to a human.
+Swarm hosts and promotes no content and bundles no indexer definitions or tracker lists. Search is user-initiated only: no background search, crawling, feed polling, or "discover" surface. Built-in keyless providers are limited to Internet Archive (enabled by default as a public library/archive) and Torrents-CSV (disabled by default behind a third-party notice because its API terms and rate limits are undocumented). Optional Prowlarr and Torznab providers are user-provided, disabled by default, and their API keys live only in `SecretStore`. Never promote infringement in UI copy, store listings, docs, or examples, and use only legal content in tests and demos (synthetic torrents, Linux ISOs, Blender open movies, public-domain media). Licensing, provider-terms, and store-policy questions go to a human.
 
 ---
 
@@ -171,7 +171,7 @@ The app contains **no** indexers, trackers, or content links by default, never p
 |---|---|---|
 | Unit | `cargo test`, `proptest` | domain rules, parsers, queue logic, path sanitization, rate math |
 | Integration | in-process seeder+leecher over loopback, `swarm-cli` scenarios | add→download→verify→seed; restart/resume; pause/limits; stream seek |
-| Contract | `wiremock` + recorded Prowlarr fixtures (secrets scrubbed) | status/indexers/search/health, error taxonomy; optional live Docker test behind a feature |
+| Contract | recorded provider fixtures (secrets scrubbed) + loopback stubs | status/indexers/search/health, error taxonomy, SSRF/malicious results; optional live checks behind a non-default feature/env, run manually |
 | Fuzz | `cargo-fuzz` | §5.3 targets, nightly CI |
 | Persistence | temp DBs | migrations from every prior version, corrupt-DB recovery, crash-consistency |
 | UI unit | `vitest` + `@testing-library/svelte` | component behavior, a11y states, formatting |

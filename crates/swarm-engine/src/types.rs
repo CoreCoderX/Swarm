@@ -186,6 +186,32 @@ impl PieceMap {
     }
 }
 
+/// Activity state of one BEP 19 web seed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WebSeedState {
+    /// Not currently downloaded from (paused, finished, or other seeds active).
+    Idle,
+    /// Actively requesting pieces.
+    Downloading,
+    /// Failed transiently and waiting to retry with backoff.
+    BackingOff,
+    /// Disabled for the current run after unusable answers or hash failures.
+    Disabled,
+}
+
+/// Snapshot of one BEP 19 web seed of a torrent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSeedSnapshot {
+    /// Validated web seed base URL.
+    pub url: String,
+    /// Current worker state.
+    pub state: WebSeedState,
+    /// Bytes received from this web seed and written to the torrent's files
+    /// since the torrent was added in this process.
+    pub downloaded_bytes: Bytes,
+}
+
 /// Torrent file creation request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateTorrentRequest {

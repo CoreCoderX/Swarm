@@ -65,40 +65,55 @@
 
   const navItems = $derived<NavigationItem[]>([
     { id: "torrents", label: t("shell.nav.torrents"), icon: "download" },
+    { id: "search", label: t("shell.nav.search"), icon: "search" },
     { id: "settings", label: t("shell.nav.settings"), icon: "settings" },
     { id: "gallery", label: t("shell.nav.gallery"), icon: "grid_view" },
     { id: "diagnostics", label: t("shell.nav.diagnostics"), icon: "bug_report" },
   ]);
 
-  const activeId = $derived(
-    page.url.pathname.startsWith("/diagnostics")
-      ? "diagnostics"
-      : page.url.pathname.startsWith("/gallery")
-        ? "gallery"
-        : page.url.pathname.startsWith("/settings")
-          ? "settings"
-          : "torrents",
-  );
-
   const onDiagnostics = $derived(page.url.pathname.startsWith("/diagnostics"));
+  const onGallery = $derived(page.url.pathname.startsWith("/gallery"));
+  const onSearch = $derived(page.url.pathname.startsWith("/search"));
   const onSettings = $derived(page.url.pathname.startsWith("/settings"));
 
+  const activeId = $derived(
+    onDiagnostics
+      ? "diagnostics"
+      : onGallery
+        ? "gallery"
+        : onSearch
+          ? "search"
+          : onSettings
+            ? "settings"
+            : "torrents",
+  );
+
   const screenTitle = $derived(
-    onDiagnostics ? t("diagnostics.title") : onSettings ? t("settings.title") : t("torrents.title"),
+    onDiagnostics
+      ? t("diagnostics.title")
+      : onSearch
+        ? t("search.title")
+        : onSettings
+          ? t("settings.title")
+          : t("torrents.title"),
   );
   const screenSubtitle = $derived(
     onDiagnostics
       ? t("diagnostics.appBarSubtitle")
-      : onSettings
-        ? t("settings.subtitle")
-        : t("torrents.subtitle"),
+      : onSearch
+        ? t("search.subtitle")
+        : onSettings
+          ? t("settings.subtitle")
+          : t("torrents.subtitle"),
   );
   const documentTitle = $derived(
     onDiagnostics
       ? t("diagnostics.documentTitle")
-      : onSettings
-        ? t("settings.documentTitle")
-        : t("torrents.documentTitle"),
+      : onSearch
+        ? t("search.documentTitle")
+        : onSettings
+          ? t("settings.documentTitle")
+          : t("torrents.documentTitle"),
   );
 
   const themeOptions = $derived<RadioOption[]>([
@@ -119,6 +134,9 @@
     switch (id) {
       case "torrents":
         void goto(resolve("/(app)"));
+        break;
+      case "search":
+        void goto(resolve("/(app)/search"));
         break;
       case "settings":
         void goto(resolve("/(app)/settings"));

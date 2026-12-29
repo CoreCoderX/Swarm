@@ -45,6 +45,48 @@ pub enum CoreError {
         /// Stable settings section name.
         section: &'static str,
     },
+    /// A search query failed validation.
+    #[error("invalid search query ({rule})")]
+    SearchInvalidQuery {
+        /// Stable rule token describing the violation.
+        rule: &'static str,
+    },
+    /// A search was cancelled by a newer search, an explicit cancel command,
+    /// or core shutdown.
+    #[error("search cancelled")]
+    SearchCancelled,
+    /// A provider connection test or setup check failed with a typed provider
+    /// error. `code` is one of the stable search error codes.
+    #[error("search provider {provider} failed ({code} / {reason})")]
+    SearchProviderFailed {
+        /// Provider token (`prowlarr` or `torznab`).
+        provider: &'static str,
+        /// Stable search error code.
+        code: &'static str,
+        /// Stable reason token.
+        reason: &'static str,
+        /// Server-requested retry delay when known.
+        retry_after_secs: Option<u64>,
+    },
+    /// Fetching or validating a search download failed with a typed provider
+    /// error. `code` is one of the stable search error codes.
+    #[error("search download failed ({code} / {reason})")]
+    SearchDownloadFailed {
+        /// Stable search error code.
+        code: &'static str,
+        /// Stable reason token.
+        reason: &'static str,
+        /// Server-requested retry delay when known.
+        retry_after_secs: Option<u64>,
+    },
+    /// The OS secret store failed, was unavailable, or was not configured.
+    #[error("secret store failed during {operation} ({kind})")]
+    Secret {
+        /// Stable operation token (`load`, `store`, `delete`).
+        operation: &'static str,
+        /// Stable secret-store failure category.
+        kind: &'static str,
+    },
     /// The core is shutting down or has stopped and accepts no new work.
     #[error("core is not accepting commands")]
     Unavailable,

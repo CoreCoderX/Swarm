@@ -3,26 +3,37 @@
 // error state plus the shared error toast.
 
 import {
+  clearProwlarrKey as clearProwlarrKeyCommand,
+  clearTorznabKey as clearTorznabKeyCommand,
   deleteLabel as deleteLabelCommand,
+  getSearchProviders as getSearchProvidersCommand,
   getSettings as getSettingsCommand,
   listLabels as listLabelsCommand,
   setAdvancedSettings as setAdvancedCommand,
   setCompletionSettings as setCompletionCommand,
   setNetworkSettings as setNetworkCommand,
   setPathsSettings as setPathsCommand,
+  setProwlarrKey as setProwlarrKeyCommand,
   setQueueSettings as setQueueCommand,
+  setSearchSettings as setSearchCommand,
   setSeedingSettings as setSeedingCommand,
   setSpeedSettings as setSpeedCommand,
+  setTorznabKey as setTorznabKeyCommand,
   setUiSettings as setUiCommand,
   setWatchSettings as setWatchCommand,
+  testProwlarrConnection as testProwlarrCommand,
+  testTorznabConnection as testTorznabCommand,
   toAppError,
   type AdvancedSettingsDto,
   type AppError,
   type CompletionActionsDto_Deserialize,
+  type ConnectionInfoDto_Serialize,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type QueueLimitsDto,
+  type SearchProviderInfoDto_Serialize,
+  type SearchSettingsDto_Deserialize,
   type SeedGoalDto_Deserialize,
   type SettingsDto,
   type SpeedSettingsDto,
@@ -46,6 +57,14 @@ export interface SettingsApi {
   setUiSettings: (ui: UiSettingsDto) => Promise<SettingsDto>;
   setAdvancedSettings: (advanced: AdvancedSettingsDto) => Promise<SettingsDto>;
   setWatchSettings: (watch: WatchSettingsDto_Deserialize) => Promise<SettingsDto>;
+  setSearchSettings: (search: SearchSettingsDto_Deserialize) => Promise<SettingsDto>;
+  getSearchProviders: () => Promise<SearchProviderInfoDto_Serialize[]>;
+  setProwlarrKey: (apiKey: string) => Promise<void>;
+  clearProwlarrKey: () => Promise<void>;
+  setTorznabKey: (apiKey: string) => Promise<void>;
+  clearTorznabKey: () => Promise<void>;
+  testProwlarrConnection: () => Promise<ConnectionInfoDto_Serialize>;
+  testTorznabConnection: () => Promise<ConnectionInfoDto_Serialize>;
 }
 
 export type SaveOutcome =
@@ -53,6 +72,14 @@ export type SaveOutcome =
   | { readonly ok: false; readonly error: AppError };
 
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly error: AppError };
+
+export type ProvidersOutcome =
+  | { readonly ok: true; readonly providers: SearchProviderInfoDto_Serialize[] }
+  | { readonly ok: false; readonly error: AppError };
+
+export type ConnectionOutcome =
+  | { readonly ok: true; readonly info: ConnectionInfoDto_Serialize }
+  | { readonly ok: false; readonly error: AppError };
 
 export interface SettingsStoreOptions {
   api?: Partial<SettingsApi>;
@@ -74,6 +101,14 @@ function resolveApi(overrides: Partial<SettingsApi> | undefined): SettingsApi {
     setUiSettings: overrides?.setUiSettings ?? setUiCommand,
     setAdvancedSettings: overrides?.setAdvancedSettings ?? setAdvancedCommand,
     setWatchSettings: overrides?.setWatchSettings ?? setWatchCommand,
+    setSearchSettings: overrides?.setSearchSettings ?? setSearchCommand,
+    getSearchProviders: overrides?.getSearchProviders ?? getSearchProvidersCommand,
+    setProwlarrKey: overrides?.setProwlarrKey ?? setProwlarrKeyCommand,
+    clearProwlarrKey: overrides?.clearProwlarrKey ?? clearProwlarrKeyCommand,
+    setTorznabKey: overrides?.setTorznabKey ?? setTorznabKeyCommand,
+    clearTorznabKey: overrides?.clearTorznabKey ?? clearTorznabKeyCommand,
+    testProwlarrConnection: overrides?.testProwlarrConnection ?? testProwlarrCommand,
+    testTorznabConnection: overrides?.testTorznabConnection ?? testTorznabCommand,
   };
 }
 
@@ -151,6 +186,66 @@ export class SettingsStore {
 
   saveWatch(watch: WatchSettingsDto_Deserialize): Promise<SaveOutcome> {
     return this.save(() => this.api.setWatchSettings(watch));
+  }
+
+  /** Persists search provider toggles and optional URLs (never API keys). */
+  saveSearch(search: SearchSettingsDto_Deserialize): Promise<SaveOutcome> {
+    return this.save(() => this.api.setSearchSettings(search));
+  }
+
+  /** Loads provider readiness and key-configured flags; never returns keys. */
+  async loadSearchProviders(): Promise<ProvidersOutcome> {
+    try {
+      const providers = await this.api.getSearchProviders();
+      return { ok: true, providers };
+    } catch (caught) {
+      return { ok: false, error: toAppError(caught) };
+    }
+  }
+
+  /** Stores a write-only API key for Prowlarr or Torznab. */
+  async setSearchKey(provider: "prowlarr" | "torznab", apiKey: string): Promise<ActionResult> {
+    try {
+      if (provider === "prowlarr") {
+        await this.api.setProwlarrKey(apiKey);
+      } else {
+        await this.api.setTorznabKey(apiKey);
+      }
+      return { ok: true };
+    } catch (caught) {
+      const error = toAppError(caught);
+      this.report(error);
+      return { ok: false, error };
+    }
+  }
+
+  /** Deletes the stored API key for Prowlarr or Torznab. */
+  async clearSearchKey(provider: "prowlarr" | "torznab"): Promise<ActionResult> {
+    try {
+      if (provider === "prowlarr") {
+        await this.api.clearProwlarrKey();
+      } else {
+        await this.api.clearTorznabKey();
+      }
+      return { ok: true };
+    } catch (caught) {
+      const error = toAppError(caught);
+      this.report(error);
+      return { ok: false, error };
+    }
+  }
+
+  /** Tests a configured indexer connection; failures stay inline. */
+  async testSearchConnection(provider: "prowlarr" | "torznab"): Promise<ConnectionOutcome> {
+    try {
+      const info =
+        provider === "prowlarr"
+          ? await this.api.testProwlarrConnection()
+          : await this.api.testTorznabConnection();
+      return { ok: true, info };
+    } catch (caught) {
+      return { ok: false, error: toAppError(caught) };
+    }
   }
 
   /**

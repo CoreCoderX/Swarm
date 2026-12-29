@@ -70,6 +70,45 @@ describe("typed error presentation", () => {
     }
   });
 
+  test("maps search error keys and provider URL rules added for Phase 4", () => {
+    const keys = [
+      "error.search.invalid_query",
+      "error.search.cancelled",
+      "error.search.unavailable",
+      "error.search.rate_limited",
+      "error.search.provider_failed",
+      "error.search.download_failed",
+      "error.search.key_missing",
+      "error.search.secret_unavailable",
+    ] as const;
+    for (const key of keys) {
+      expect(errorMessageKey({ code: "provider_code", message_key: key, details: {} })).toBe(key);
+    }
+    const invalid = (field: string, rule: string) => ({
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field, rule },
+    });
+    expect(describeError(invalid("prowlarr_url", "scheme"))).toBe(
+      "Only http:// and https:// addresses are supported.",
+    );
+    expect(describeError(invalid("torznab_url", "scheme"))).toBe(
+      "Only http:// and https:// addresses are supported.",
+    );
+    expect(describeError(invalid("prowlarr_url", "query_or_fragment"))).toBe(
+      "Remove the query string and fragment from this URL.",
+    );
+    expect(describeError(invalid("torznab_url", "required"))).toBe("This field is required.");
+    expect(describeError(invalid("prowlarr_url", "host"))).toBe("Enter a host name.");
+    expect(
+      describeError({
+        code: "search_invalid_query",
+        message_key: "error.search.invalid_query",
+        details: { field: "query", rule: "too_long" },
+      }),
+    ).toBe(t("error.rule.too_long"));
+  });
+
   test("normalizes unknown error shapes to the unavailable transport error", () => {
     expect(
       errorMessageKey({

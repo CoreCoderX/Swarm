@@ -16,6 +16,7 @@
 mod config;
 mod engine;
 mod error;
+mod net;
 mod stream;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -35,7 +36,7 @@ pub use stream::TorrentStream;
 pub use types::{
     CreateTorrentRequest, CreatedTorrent, EngineEvent, FilePriority, PeerConnectionKind,
     PeerSnapshot, PeerState, PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
-    TrackerAnnounceState, TrackerStatusSnapshot,
+    TrackerAnnounceState, TrackerStatusSnapshot, WebSeedSnapshot, WebSeedState,
 };
 
 /// Returns whether the named network interface is operationally up.
@@ -45,4 +46,15 @@ pub use types::{
 #[must_use]
 pub fn interface_operational(name: &str) -> bool {
     librqbit::interface_operational(name).unwrap_or(false)
+}
+
+/// Resolves the primary IP address of the named network interface.
+///
+/// Returns `None` for unknown or unavailable interfaces so callers binding
+/// HTTP clients to an interface fail closed instead of connecting directly.
+#[must_use]
+pub fn bind_device_primary_ip(name: &str) -> Option<std::net::IpAddr> {
+    librqbit::BindDevice::new_from_name(name)
+        .ok()
+        .and_then(|device| device.primary_ip())
 }

@@ -59,6 +59,7 @@
     stateLabelKey,
     trackerStateLabelKey,
     trackerStatusDetail,
+    webSeedStateLabelKey,
     type FilePriority,
   } from "./torrentView.ts";
 
@@ -867,6 +868,41 @@
             {/if}
           </dl>
 
+          {#if details.webSeeds.length > 0}
+            <section
+              class="details__section"
+              aria-label={t("details.general.webSeeds")}
+              data-web-seeds
+            >
+              <h3 class="details__section-title md-typescale-title-small">
+                {t("details.general.webSeeds")}
+              </h3>
+              <p class="details__hint md-typescale-body-small">
+                {t("details.general.webSeedsHint")}
+              </p>
+              <ul class="details__web-seed-list">
+                {#each details.webSeeds as seed, index (`${seed.url}-${index}`)}
+                  <li class="details__web-seed" data-web-seed>
+                    <span class="details__web-seed-url md-typescale-body-medium" title={seed.url}>
+                      {seed.url}
+                    </span>
+                    <span class="details__web-seed-meta md-typescale-body-small">
+                      <span data-web-seed-state={seed.state}>
+                        {t(webSeedStateLabelKey(seed.state))}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span data-web-seed-bytes>
+                        {t("details.webSeed.downloaded", {
+                          bytes: formatBytes(seed.downloadedBytes),
+                        })}
+                      </span>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+
           <section class="details__section" aria-label={t("details.general.labels")}>
             <div class="details__section-fields">
               <TextField
@@ -1297,6 +1333,31 @@
   .details__section-fields {
     display: grid;
     gap: var(--md-sys-space-3);
+  }
+
+  .details__web-seed-list {
+    display: grid;
+    gap: var(--md-sys-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .details__web-seed {
+    display: grid;
+    gap: var(--md-sys-space-1);
+    min-width: 0;
+  }
+
+  .details__web-seed-url {
+    overflow-wrap: anywhere;
+  }
+
+  .details__web-seed-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--md-sys-space-1);
+    color: var(--md-sys-color-on-surface-variant);
   }
 
   .details__actions {
