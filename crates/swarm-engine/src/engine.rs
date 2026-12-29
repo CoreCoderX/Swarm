@@ -59,12 +59,6 @@ const MAGNET_METADATA_TIMEOUT: Duration = Duration::from_secs(60);
 /// Total timeout for fetching a `.torrent` document over HTTP(S).
 const URL_FETCH_TIMEOUT: Duration = Duration::from_secs(35);
 
-/// Connect timeout for the `.torrent` fetch client.
-const URL_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Request timeout for the `.torrent` fetch client.
-const URL_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-
 /// Timeout for waiting for initialization before a force-recheck.
 const FORCE_RECHECK_INIT_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -357,6 +351,7 @@ pub struct LibrqbitEngine {
     session: Arc<Session>,
     api: Api,
     http: reqwest::Client,
+    allow_private_network: bool,
     download_root: PathBuf,
     shutdown_token: CancellationToken,
     shutdown_started: AtomicBool,
@@ -383,9 +378,16 @@ impl LibrqbitEngine {
                 })?;
         }
 
-        let http = build_http_client(&config)?;
+        let http = crate::net::build_http_client(&config)?;
+        let allow_private_network = crate::net::private_network_test_override(&config);
+        let web_seed_client = crate::net::build_web_seed_client(&config)?;
         let shutdown_token = CancellationToken::new();
-        let options = build_session_options(&config, &shutdown_token);
+        let options = build_session_options(
+            &config,
+            &shutdown_token,
+            Some(web_seed_client),
+            allow_private_network,
+        );
         let session = Session::new_with_opts(config.download_root.clone(), options)
             .await
             .map_err(|_| EngineError::Backend {
@@ -404,6 +406,7 @@ impl LibrqbitEngine {
             session,
             api,
             http,
+            allow_private_network,
             download_root: config.download_root,
             shutdown_token,
             shutdown_started: AtomicBool::new(false),
@@ -461,6 +464,11 @@ impl LibrqbitEngine {
 
     async fn fetch_torrent_bytes(&self, url: &Url) -> Result<Bytes, EngineError> {
         let operation = EngineOperation::AddUrl;
+        if !crate::net::initial_url_allowed(url, self.allow_private_network) {
+            return Err(EngineError::InvalidUrl {
+                rule: "unsafe_address",
+            });
+        }
         let http = self.http.clone();
         let request_url = url.clone();
         let future = async move {
@@ -474,6 +482,11 @@ impl LibrqbitEngine {
             if !response.status().is_success() {
                 return Err(EngineError::InvalidUrl {
                     rule: "http_status",
+                });
+            }
+            if !is_torrent_content_type(response.headers()) {
+                return Err(EngineError::InvalidUrl {
+                    rule: "content_type",
                 });
             }
             let mut bytes = Vec::new();
@@ -1679,67 +1692,23 @@ fn preview_from_prepared(prepared: PreparedTorrent) -> TorrentPreview {
     }
 }
 
-fn build_http_client(config: &EngineConfig) -> Result<reqwest::Client, EngineError> {
-    let start_error = |_| EngineError::Backend {
-        operation: EngineOperation::Start,
+fn is_torrent_content_type(headers: &reqwest::header::HeaderMap) -> bool {
+    let Some(value) = headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
     };
-    let mut builder = reqwest::Client::builder()
-        .user_agent(concat!("Swarm/", env!("CARGO_PKG_VERSION")))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .connect_timeout(URL_CONNECT_TIMEOUT)
-        .timeout(URL_REQUEST_TIMEOUT);
-    if let Some(proxy_url) = config.proxy_url.as_deref() {
-        let proxy = reqwest::Proxy::all(proxy_url).map_err(start_error)?;
-        builder = builder.proxy(proxy);
-    }
-    #[cfg(not(windows))]
-    {
-        builder = bind_http_client(builder, config);
-    }
-    #[cfg(windows)]
-    {
-        builder = bind_http_client(builder, config)?;
-    }
-    builder.build().map_err(start_error)
-}
-
-#[cfg(not(windows))]
-fn bind_http_client(
-    builder: reqwest::ClientBuilder,
-    config: &EngineConfig,
-) -> reqwest::ClientBuilder {
-    match config.bind_device_name.as_deref() {
-        Some(name) => builder.interface(name),
-        None => builder,
-    }
-}
-
-#[cfg(windows)]
-fn bind_http_client(
-    builder: reqwest::ClientBuilder,
-    config: &EngineConfig,
-) -> Result<reqwest::ClientBuilder, EngineError> {
-    let Some(name) = config.bind_device_name.as_deref() else {
-        return Ok(builder);
-    };
-    // reqwest cannot bind a socket to an interface on Windows, so bind the
-    // HTTP client to the interface's primary address. Fail closed if the
-    // interface has no usable address.
-    let device =
-        librqbit::BindDevice::new_from_name(name).map_err(|_| EngineError::InvalidConfig {
-            field: "bind_device_name",
-            rule: "unavailable",
-        })?;
-    let primary_ip = device.primary_ip().ok_or(EngineError::InvalidConfig {
-        field: "bind_device_name",
-        rule: "no_primary_ip",
-    })?;
-    Ok(builder.local_address(primary_ip))
+    let media_type = value.split(';').next().unwrap_or_default().trim();
+    media_type.eq_ignore_ascii_case("application/x-bittorrent")
+        || media_type.eq_ignore_ascii_case("application/octet-stream")
 }
 
 fn build_session_options(
     config: &EngineConfig,
     shutdown_token: &CancellationToken,
+    web_seed_http_client: Option<reqwest::Client>,
+    allow_private_network: bool,
 ) -> SessionOptions {
     // A configured proxy fails closed: the listener (TCP, uTP, and UPnP), DHT,
     // local service discovery, and UDP trackers are disabled because none of
@@ -1801,6 +1770,8 @@ fn build_session_options(
         cancellation_token: Some(shutdown_token.clone()),
         ratelimits: config.rate_limits.to_backend(),
         disable_local_service_discovery: proxied || !config.enable_local_discovery,
+        web_seed_http_client,
+        web_seed_allow_private_hosts: allow_private_network,
         ..Default::default()
     }
 }
@@ -2499,7 +2470,7 @@ mod tests {
         config.listen_mode = ListenMode::TcpAndUtp;
         config.proxy_url = Some("socks5h://127.0.0.1:1080".to_owned());
         let token = CancellationToken::new();
-        let options = build_session_options(&config, &token);
+        let options = build_session_options(&config, &token, None, false);
         assert!(options.listen.is_none());
         assert!(options.dht.is_none());
         assert!(options.disable_local_service_discovery);
@@ -2513,7 +2484,7 @@ mod tests {
 
         // Without a proxy the same switches are honored.
         config.proxy_url = None;
-        let options = build_session_options(&config, &token);
+        let options = build_session_options(&config, &token, None, false);
         assert!(options.listen.is_some());
         assert!(options.dht.is_some());
         assert!(!options.disable_local_service_discovery);

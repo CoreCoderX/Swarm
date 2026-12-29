@@ -11,7 +11,11 @@ See [examples on GitHub](https://github.com/ikatson/rqbit/tree/main/crates/librq
 ## Swarm vendor notes
 
 Swarm carries small documented patches to this crate; see
-`docs/adr/0013-phase3-engine-gap-closures.md`.
+`docs/adr/0013-phase3-engine-gap-closures.md` and, for the BEP 19 web-seed
+port from unmerged upstream rqbit PR #739, `docs/adr/0015-web-seed-downloads.md`
+(alongside the vendored `librqbit-core`). Web-seed requests use the dedicated
+client supplied through `SessionOptions::web_seed_http_client`; Swarm builds it
+fail-closed in `swarm-engine`.
 
 Upstream's `webui/` directory (the React web UI) was removed from this
 vendored copy on 2026-12-29. Swarm never enables librqbit's `webui` feature

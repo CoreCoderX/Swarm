@@ -313,6 +313,18 @@ impl PieceTracker {
     pub fn flush_have_pieces(&mut self, flush_async: bool) -> anyhow::Result<()> {
         self.chunks.get_have_pieces_mut().flush(flush_async)
     }
+
+    /// Reserves `piece` for `peer` if it is in the queue, without going through
+    /// [`Self::acquire_piece`]'s order. Web seeds use it to extend the piece
+    /// [`Self::acquire_piece`] gave them into a run of consecutive pieces fetched
+    /// with one HTTP request. Returns whether the piece was reserved.
+    pub fn reserve_queued(&mut self, piece: ValidPieceIndex, peer: PeerHandle) -> bool {
+        if !self.chunks.is_piece_queued(piece) {
+            return false;
+        }
+        self.reserve_piece(piece, peer);
+        true
+    }
 }
 
 #[cfg(test)]

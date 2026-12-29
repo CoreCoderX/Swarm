@@ -39,6 +39,7 @@ use crate::{
         TorrentMetadata, TorrentStateLive, initializing::TorrentStateInitializing,
     },
     type_aliases::{BoxAsyncReadVectored, BoxAsyncWrite, PeerStream},
+    webseed::WebSeeds,
 };
 use anyhow::{Context, bail};
 use arc_swap::ArcSwapOption;
@@ -117,7 +118,12 @@ pub struct Session {
     listen_addr: Option<SocketAddr>,
     dht: Option<Dht>,
     pub(crate) connector: Arc<StreamConnector>,
-    reqwest_client: reqwest::Client,
+    pub(crate) reqwest_client: reqwest::Client,
+    /// Dedicated HTTP client for BEP 19 web-seed downloads. Swarm passes a
+    /// fail-closed client here (proxy/interface binding, SSRF-filtered DNS and
+    /// redirects); other embedders fall back to the regular client.
+    pub(crate) web_seed_client: reqwest::Client,
+    pub(crate) web_seed_allow_private_hosts: bool,
     udp_tracker_client: Option<UdpTrackerClient>,
     disable_trackers: bool,
 
@@ -491,6 +497,18 @@ pub struct SessionOptions {
     /// Override the client name and version used in User-Agent headers and
     /// peer extended handshakes. Defaults to "rqbit X.Y.Z".
     pub client_name_and_version: Option<String>,
+
+    /// Optional HTTP client used for BEP 19 web-seed download requests.
+    ///
+    /// Swarm builds this with the same proxy/interface binding as the session
+    /// plus SSRF-filtered DNS and redirect validation. When unset, the session
+    /// falls back to its regular HTTP client.
+    pub web_seed_http_client: Option<reqwest::Client>,
+
+    /// Test-only override that lets loopback web seeds be contacted by the
+    /// worker's literal-address check. Production callers always leave this
+    /// false; Swarm sets it only from a `cfg(test)` engine test flag.
+    pub web_seed_allow_private_hosts: bool,
 }
 
 impl Default for SessionOptions {
@@ -519,6 +537,8 @@ impl Default for SessionOptions {
             disable_local_service_discovery: false,
             ipv4_only: false,
             client_name_and_version: None,
+            web_seed_http_client: None,
+            web_seed_allow_private_hosts: false,
         }
     }
 }
@@ -556,6 +576,8 @@ struct InternalAddResult {
     metadata: Option<TorrentMetadata>,
     trackers: Vec<url::Url>,
     name: Option<String>,
+    /// The web seeds (BEP 19) of the torrent file or the magnet link.
+    web_seeds: Vec<String>,
 }
 
 impl Session {
@@ -733,7 +755,7 @@ impl Session {
 
             let reqwest_client = {
                 #[allow(unused_mut)]
-                let mut builder = reqwest::Client::builder();
+                let mut builder = reqwest::Client::builder().no_proxy();
                 if let Some(proxy_url) = proxy_url {
                     let proxy = reqwest::Proxy::all(proxy_url)
                         .context("error creating socks5 proxy for HTTP")?;
@@ -757,6 +779,10 @@ impl Session {
                     .build()
                     .context("error building HTTP(S) client")?
             };
+            let web_seed_client = opts
+                .web_seed_http_client
+                .take()
+                .unwrap_or_else(|| reqwest_client.clone());
 
             let stream_connector = Arc::new(
                 StreamConnector::new(StreamConnectorArgs {
@@ -833,6 +859,8 @@ impl Session {
                 listen_addr: listen_result.as_ref().map(|l| l.addr),
                 default_storage_factory: opts.default_storage_factory,
                 reqwest_client,
+                web_seed_client,
+                web_seed_allow_private_hosts: opts.web_seed_allow_private_hosts,
                 connector: stream_connector,
                 root_span: opts.root_span,
                 stats: Arc::new(SessionStats::new()),
@@ -1160,6 +1188,7 @@ impl Session {
                             .collect(),
                         metadata: None,
                         name: magnet.name,
+                        web_seeds: magnet.web_seeds,
                     }
                 }
                 other => {
@@ -1208,6 +1237,7 @@ impl Session {
                             .filter_map(|t| url::Url::parse(t).ok())
                             .collect(),
                         name: None,
+                        web_seeds: torrent.meta.url_list,
                     }
                 }
             };
@@ -1271,6 +1301,7 @@ impl Session {
             metadata,
             trackers,
             name,
+            web_seeds,
         } = add_res;
 
         let private = metadata.as_ref().is_some_and(|m| m.info.info().private);
@@ -1449,6 +1480,7 @@ impl Session {
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
                 tracker_statuses: tracker_statuses.clone(),
+                web_seeds: WebSeeds::new(web_seeds),
             });
 
             let initializing = Arc::new(TorrentStateInitializing::new(

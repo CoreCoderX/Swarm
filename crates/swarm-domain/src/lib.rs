@@ -14,6 +14,7 @@
 mod error;
 mod ids;
 mod magnet;
+mod net;
 mod path;
 mod secret;
 mod torrent;
@@ -28,6 +29,10 @@ pub use error::{
 };
 pub use ids::{FileIndex, InfoHash, InfoHashError, TorrentId, TorrentIdError};
 pub use magnet::{MAX_MAGNET_BYTES, MAX_MAGNET_TRACKERS, MagnetError, MagnetLink};
+pub use net::{
+    MAX_HTTP_REDIRECTS, PublicUrlError, is_forbidden_hostname, is_public_ip, is_public_socket_addr,
+    validate_public_http_url,
+};
 pub use path::{
     MAX_COMPONENT_BYTES, MAX_PATH_COMPONENTS, PathError, SafeRelativePath, ensure_within_root,
     resolve_download_target, sanitize_path,

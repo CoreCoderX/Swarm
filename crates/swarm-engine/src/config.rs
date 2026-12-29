@@ -160,6 +160,10 @@ pub struct EngineConfig {
     /// on Windows through `IP_UNICAST_IF`/`IPV6_UNICAST_IF` plus local address
     /// binding for HTTP clients (ADR-0013).
     pub bind_device_name: Option<String>,
+    /// Test-only override that permits loopback targets for inline engine
+    /// tests. Never available in production builds (`cfg(test)` only).
+    #[cfg(any(test, feature = "testing"))]
+    pub allow_private_test_network: bool,
 }
 
 impl EngineConfig {
@@ -184,6 +188,8 @@ impl EngineConfig {
             rate_limits: RateLimits::UNLIMITED,
             proxy_url: None,
             bind_device_name: None,
+            #[cfg(any(test, feature = "testing"))]
+            allow_private_test_network: false,
         }
     }
 

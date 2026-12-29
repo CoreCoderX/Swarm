@@ -16,6 +16,7 @@
 mod config;
 mod engine;
 mod error;
+mod net;
 mod stream;
 #[cfg(feature = "testing")]
 pub mod testing;
