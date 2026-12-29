@@ -182,6 +182,12 @@ export const ADVANCED_FIELD_MAP = {
   max_pending_incoming_handshake_checks: ["handshakes"],
 } as const;
 
+export const SEARCH_FIELD_MAP = {
+  prowlarr_url: ["prowlarrUrl"],
+  torznab_url: ["torznabUrl"],
+  api_key: ["apiKey"],
+} as const;
+
 export const LABEL_FIELD_MAP = {
   label: ["labels"],
 } as const;

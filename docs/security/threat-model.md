@@ -9,7 +9,7 @@
 | ---------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | User files on disk           | Torrent data, personal documents in shared folders, save paths | Path sanitization, no traversal outside download root, atomic metadata writes, never delete data without explicit user intent  |
 | IP address and peer identity | Reveals the user's network location and activity to the swarm  | Minimal default network features (no trackers/indexers preconfigured), proxy support, optional interface binding, no telemetry |
-| Settings and secrets         | Prowlarr API key and future credentials                        | OS keystore via `SecretStore`, redacted `Secret<T>`, secrets never in SQLite/config/logs/URLs/errors                           |
+| Settings and secrets         | Prowlarr/Torznab API keys and future credentials               | OS keystore via `SecretStore`, redacted `Secret<T>`, write-only IPC, secrets never in SQLite/config/logs/URLs/errors           |
 | Host machine                 | Compromise would affect everything on the device               | Memory-safe Rust, no `unsafe`, bounded resources, least-privilege Tauri capabilities, CSP, self-hosted assets                  |
 | User's Prowlarr instance     | Compromise could expose indexer credentials or the LAN         | Only user-configured origin is contacted, API key only sent to that origin, SSRF checks on result URLs                         |
 | App integrity                | Supply-chain tampering                                         | Lockfiles, `cargo-deny`, `cargo-audit`, `pnpm audit`, SHA-pinned CI actions, signed updates (Phase 6)                          |
@@ -35,32 +35,35 @@
 
 ## 3. Trust boundaries and data flows
 
-| Boundary                         | Untrusted input                                                      | Direction                          | Controls                                                                                                                                                                 |
-| -------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Swarm ↔ BitTorrent swarm         | Peer messages, magnets, `.torrent` metadata, tracker responses       | Bidirectional                      | librqbit behind `TorrentEngine`, metadata/resource caps (T1.2), validation in `swarm-domain` (T1.1)                                                                      |
-| Swarm ↔ Prowlarr                 | Status, indexers, search results, health, `.torrent` proxy responses | Outbound request, inbound response | Hand-written client (ADR-0005), `X-Api-Key` only to configured origin, caps on size/redirects/content type, typed errors (T4.1/T4.2)                                     |
-| UI ↔ Rust core                   | Commands from WebView; events to WebView                             | Bidirectional                      | Typed IPC, Rust validation, generated bindings, no business logic in UI, strict CSP, untrusted strings rendered as text                                                  |
-| WebView ↔ loopback stream server | HTTP Range requests from `<video>` or local player                   | Loopback HTTP                      | `127.0.0.1` only, random port, unguessable per-session token, strict `Host`/`Origin`/`Sec-Fetch-*`, no CORS, session-scoped file only (T5.1, ADR-0004)                   |
-| Swarm ↔ disk                     | Torrent-controlled paths and filenames                               | Inbound metadata → filesystem      | Path sanitizer (T1.1), reject absolute/`..`/NUL/drive/UNC/reserved Windows names/trailing dots or spaces/over-long components, symlink checks, canonicalized containment |
-| Swarm ↔ OS keystore              | API keys                                                             | Read/write                         | `SecretStore` trait, desktop keychain in T1.3, Android Keystore in T7.1; no plaintext fallback                                                                           |
-| Diagnostics export               | Logs and state for the user                                          | Local file                         | Manual only, redacted paths and IPs, previewed before saving (T6/T9)                                                                                                     |
+| Boundary                         | Untrusted input                                                      | Direction                          | Controls                                                                                                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Swarm ↔ BitTorrent swarm         | Peer messages, magnets, `.torrent` metadata, tracker responses       | Bidirectional                      | librqbit behind `TorrentEngine`, metadata/resource caps (T1.2), validation in `swarm-domain` (T1.1)                                                                                                |
+| Swarm ↔ Prowlarr                 | Status, indexers, search results, health, `.torrent` proxy responses | Outbound request, inbound response | Hand-written client (ADR-0005, ADR-0014), `X-Api-Key` only to configured origin, caps on size/redirects/content type, typed errors (T4.1/T4.4)                                                     |
+| Swarm ↔ built-in providers       | Torrents-CSV and Internet Archive JSON responses, `.torrent` bodies  | Outbound request, inbound response | Shared fail-closed transport (explicit SOCKS5 only, interface binding, public-address DNS policy, redirect/size/content-type caps), constructed same-origin Archive URLs, strict validation (T4.2) |
+| Swarm ↔ generic Torznab          | RSS/XML search responses, `.torrent` bodies                          | Outbound request, inbound response | Bounded `quick-xml` parsing (depth/item/attr caps, DTD/DOCTYPE rejection), secret-in-URL rejection, same-origin/magnet download rules, `apikey` only at request time (T4.5)                        |
+| Swarm ↔ web seeds                | BEP 19 `url-list`/`ws=` URLs and piece bytes                         | Outbound request, inbound response | Fail-closed HTTP client (same proxy/interface/DNS policy), up to 5 revalidated redirects, hash verification, no credential headers, private torrents never contact seeds (T4.3, ADR-0015)          |
+| UI ↔ Rust core                   | Commands from WebView; events to WebView                             | Bidirectional                      | Typed IPC, Rust validation, generated bindings, no business logic in UI, strict CSP, untrusted strings rendered as text                                                                            |
+| WebView ↔ loopback stream server | HTTP Range requests from `<video>` or local player                   | Loopback HTTP                      | `127.0.0.1` only, random port, unguessable per-session token, strict `Host`/`Origin`/`Sec-Fetch-*`, no CORS, session-scoped file only (T5.1, ADR-0004)                                             |
+| Swarm ↔ disk                     | Torrent-controlled paths and filenames                               | Inbound metadata → filesystem      | Path sanitizer (T1.1), reject absolute/`..`/NUL/drive/UNC/reserved Windows names/trailing dots or spaces/over-long components, symlink checks, canonicalized containment                           |
+| Swarm ↔ OS keystore              | API keys                                                             | Read/write                         | `SecretStore` trait, desktop keychain in T1.3, Android Keystore in T7.1; no plaintext fallback                                                                                                     |
+| Diagnostics export               | Logs and state for the user                                          | Local file                         | Manual only, redacted paths and IPs, previewed before saving (T6/T9)                                                                                                                               |
 
 ## 4. Mandatory controls (mapped to `AGENTS.md` §5.2)
 
-| #   | Control                                                                                                                                                                                                                 | Owner / phase          |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| 1   | Path safety, property tests, fuzzing                                                                                                                                                                                    | T1.1, `fuzz/`          |
-| 2   | Resource limits (metadata, files, depth, trackers, peers, buffers, hashing; free-space check)                                                                                                                           | T1.1, T1.2, T5.1       |
-| 3   | Loopback server: 127.0.0.1, random port, per-session token, Host/Origin checks, no CORS, close on session end                                                                                                           | T5.1, ADR-0004         |
-| 4   | Do not expose librqbit's HTTP API/admin surface                                                                                                                                                                         | T1.2, ADR-0002         |
-| 5   | Validate/normalize indexer results; same-origin download links or `magnet:`; cap redirects/size; refuse redirects into private/loopback ranges unless matching the configured Prowlarr origin; never render result HTML | T4.1, T4.2, ADR-0005   |
-| 6   | Secrets in OS keystore; `Secret<T>` redaction; never in DB/config/logs/errors/UI URLs                                                                                                                                   | T1.3, T4.1             |
-| 7   | Tauri least privilege: per-window capabilities, no blanket fs/shell/http, scoped paths, argument arrays for external players                                                                                            | T0.3, T2.3, T5.6, T9.1 |
-| 8   | "Run program on completion" off by default, explicit opt-in warning, no shell interpolation of torrent text                                                                                                             | T1.4 / T3.3            |
-| 9   | Network leak control: interface binding and fail-closed pause; proxy for DNS and trackers where the engine allows; document coverage                                                                                    | ADR-0002, T3.4         |
-| 10  | Signature-verified updates, switchable, no identifying data                                                                                                                                                             | T6.3                   |
-| 11  | Supply chain: lockfiles, `cargo deny`/`cargo audit`/`pnpm audit`, SHA-pinned actions, minimal tokens, no unvetted install scripts, SBOM per release                                                                     | T0.1, T6.2, T9.1       |
-| 12  | No telemetry; manual redacted diagnostics export                                                                                                                                                                        | All phases             |
+| #   | Control                                                                                                                                                                                                                                                           | Owner / phase                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| 1   | Path safety, property tests, fuzzing                                                                                                                                                                                                                              | T1.1, `fuzz/`                    |
+| 2   | Resource limits (metadata, files, depth, trackers, peers, buffers, hashing; free-space check)                                                                                                                                                                     | T1.1, T1.2, T5.1                 |
+| 3   | Loopback server: 127.0.0.1, random port, per-session token, Host/Origin checks, no CORS, close on session end                                                                                                                                                     | T5.1, ADR-0004                   |
+| 4   | Do not expose librqbit's HTTP API/admin surface                                                                                                                                                                                                                   | T1.2, ADR-0002                   |
+| 5   | Validate/normalize indexer results; same-origin download links or `magnet:`; cap redirects/size; refuse redirects into private/loopback ranges unless matching the configured Prowlarr origin; never render result HTML                                           | T4.1, T4.2, T4.4, T4.5           |
+| 6   | Secrets in OS keystore; `Secret<T>` redaction; write-only key IPC; never in DB/config/logs/errors/UI URLs                                                                                                                                                         | T1.3, T4.1, T4.4                 |
+| 7   | Tauri least privilege: per-window capabilities, no blanket fs/shell/http, scoped paths, argument arrays for external players                                                                                                                                      | T0.3, T2.3, T5.6, T9.1           |
+| 8   | "Run program on completion" off by default, explicit opt-in warning, no shell interpolation of torrent text                                                                                                                                                       | T1.4 / T3.3                      |
+| 9   | Network leak control: interface binding and fail-closed pause; proxy for DNS and trackers where the engine allows; explicit SOCKS5 proxy only with no system/environment fallback for engine, search providers, torrent fetches, and web seeds; document coverage | ADR-0002, T3.4, T4.1, T4.3, T4.4 |
+| 10  | Signature-verified updates, switchable, no identifying data                                                                                                                                                                                                       | T6.3                             |
+| 11  | Supply chain: lockfiles, `cargo deny`/`cargo audit`/`pnpm audit`, SHA-pinned actions, minimal tokens, no unvetted install scripts, SBOM per release                                                                                                               | T0.1, T6.2, T9.1                 |
+| 12  | No telemetry; manual redacted diagnostics export                                                                                                                                                                                                                  | All phases                       |
 
 ## 5. Phase 0 status
 
@@ -72,6 +75,29 @@
   pages before T5.1 implements it.
 - T0.5 (ADR-0005) defines the Prowlarr response model and SSRF/secret rules before
   T4.1 implements the client.
+
+### Phase 4 implementation status (2026-12-29)
+
+- `swarm-search` implements the `SearchProvider` seam and one fail-closed HTTP
+  transport shared by Prowlarr, Torznab, Torrents-CSV, and Internet Archive
+  (explicit SOCKS5 proxy only via `no_proxy()`, interface binding, filtered
+  DNS/public-address policy, redirect revalidation, size/content-type caps,
+  timeouts, bounded retries, cancellation). Prowlarr sends `X-Api-Key` only to
+  its configured origin; Torznab XML parsing is bounded and rejects
+  DTD/DOCTYPE and stored credentials in result URLs.
+- Provider settings persist as non-secret `settings.search.v1`; Prowlarr and
+  Torznab API keys live only in `SecretStore` (`prowlarr.api_key`,
+  `torznab.api_key`), cross IPC only as write-only set/clear arguments, and are
+  exposed as a boolean `keyConfigured` status. Core stores only validated
+  releases from the latest completed search and resolves downloads by opaque
+  `(provider, result_id)` pairs; the UI renders provider titles as plain text.
+- BEP 19 web-seed downloads use a vendored `librqbit` delta plus a fail-closed
+  `swarm-engine` HTTP client with the same proxy/interface/DNS/redirect policy,
+  hash verification, and no credential headers; private torrents never contact
+  web seeds (ADR-0015).
+- Automated evidence is recorded in `docs/reviews/phase-4/README.md`. Live
+  Prowlarr/Torznab checks, a full live Archive.org web-seed content download,
+  and manual screen-reader testing remain **Needs human verification**.
 
 ## 6. Explicit non-goals and residual risks
 

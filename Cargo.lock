@@ -4749,6 +4749,7 @@ dependencies = [
  "serde_json",
  "swarm-domain",
  "swarm-engine",
+ "swarm-search",
  "swarm-store",
  "tempfile",
  "thiserror 2.0.24",
@@ -4799,6 +4800,7 @@ dependencies = [
  "swarm-core",
  "swarm-domain",
  "swarm-engine",
+ "swarm-search",
  "swarm-store",
 ]
 

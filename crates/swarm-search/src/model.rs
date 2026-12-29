@@ -229,11 +229,50 @@ pub struct SearchRelease {
     pub(crate) source: ReleaseSource,
 }
 
+#[cfg(any(test, feature = "testing"))]
+impl SearchRelease {
+    /// Creates a magnet-backed release for unit tests and loopback harnesses.
+    ///
+    /// Only available with the non-default `testing` feature or in crate unit
+    /// tests. Callers may freely adjust the public metadata fields afterwards.
+    pub fn test_magnet(
+        provider: ProviderId,
+        result_id: impl Into<String>,
+        title: impl Into<String>,
+        info_hash: InfoHash,
+    ) -> Result<Self, swarm_domain::MagnetError> {
+        let magnet = MagnetLink::parse(&format!("magnet:?xt=urn:btih:{}", info_hash.to_hex()))?;
+        Ok(Self {
+            provider,
+            result_id: result_id.into(),
+            title: title.into(),
+            info_hash: Some(info_hash),
+            size_bytes: None,
+            seeders: None,
+            leechers: None,
+            category_ids: Vec::new(),
+            source_label: None,
+            published_unix_secs: None,
+            source: ReleaseSource::Magnet(magnet),
+        })
+    }
+}
+
 impl SearchRelease {
     /// Returns whether this release resolves to a validated magnet.
     #[must_use]
     pub fn is_magnet(&self) -> bool {
         matches!(self.source, ReleaseSource::Magnet(_))
+    }
+
+    /// Returns the validated magnet link when this release downloads directly
+    /// as a magnet, without contacting the provider.
+    #[must_use]
+    pub fn magnet_link(&self) -> Option<&MagnetLink> {
+        match &self.source {
+            ReleaseSource::Magnet(link) => Some(link),
+            _ => None,
+        }
     }
 
     /// Returns whether this release fetches torrent bytes on download.

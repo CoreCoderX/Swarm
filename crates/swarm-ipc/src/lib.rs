@@ -23,6 +23,7 @@
 
 mod event;
 pub mod sample;
+pub mod search;
 pub mod torrent;
 
 pub use event::EventEnvelope;
@@ -30,6 +31,18 @@ pub use sample::{
     SAMPLE_DELTA_SEQ, SAMPLE_MAX_INCREMENT, SAMPLE_MAX_LABEL_CHARS, SAMPLE_SNAPSHOT_SEQ,
     SampleDelta, SampleRequest, SampleResponse, SampleSnapshot, SampleStreamEvent,
     sample_roundtrip,
+};
+pub use search::{
+    CODE_SEARCH_CANCELLED, CODE_SEARCH_DOWNLOAD_FAILED, CODE_SEARCH_INVALID_QUERY,
+    CODE_SEARCH_PROVIDER_FAILED, CODE_SEARCH_RATE_LIMITED, CODE_SEARCH_UNAVAILABLE,
+    CODE_SECRET_UNAVAILABLE, ConnectionInfoDto, DegradedIndexerDto, MESSAGE_SEARCH_CANCELLED,
+    MESSAGE_SEARCH_DOWNLOAD_FAILED, MESSAGE_SEARCH_INVALID_QUERY, MESSAGE_SEARCH_KEY_MISSING,
+    MESSAGE_SEARCH_PROVIDER_FAILED, MESSAGE_SEARCH_RATE_LIMITED, MESSAGE_SEARCH_UNAVAILABLE,
+    MESSAGE_SECRET_UNAVAILABLE, SearchProviderCapabilitiesDto, SearchProviderInfoDto,
+    SearchProviderStatusDto, SearchRequestDto, SearchResponseDto, SearchResultDto,
+    SearchSettingsDto, connection_info_to_dto, parse_provider, search_provider_info_to_dto,
+    search_request_from_dto, search_response_to_dto, search_settings_from_dto,
+    search_settings_to_dto,
 };
 pub use swarm_domain::{
     AppError, CODE_INTERNAL, CODE_INVALID_REQUEST, CODE_IPC_UNAVAILABLE, MESSAGE_INTERNAL,

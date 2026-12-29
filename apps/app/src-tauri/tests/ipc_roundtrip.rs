@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use swarm_app_lib::ipc;
 use swarm_app_lib::state::AppState;
+use swarm_ipc::search::{SearchProviderInfoDto, SearchSettingsDto};
 use swarm_ipc::torrent::{
     CoreSnapshotDto, CoreStreamEvent, GlobalStatsDto, SettingsDto, TorrentDto,
 };
@@ -224,6 +225,17 @@ fn core_stream_snapshot_and_settings_round_trip_through_real_state() {
     assert_eq!(settings.network.listen_port, None);
     assert_eq!(settings.paths.download_root, None);
     assert!(!settings.watch.enabled);
+    assert_eq!(
+        settings.search,
+        SearchSettingsDto {
+            torrents_csv_enabled: false,
+            internet_archive_enabled: true,
+            prowlarr_enabled: false,
+            prowlarr_url: None,
+            torznab_enabled: false,
+            torznab_url: None,
+        }
+    );
 
     let labels = invoke(&window, "labels_list", json!({})).expect("labels list");
     assert_eq!(labels, json!([]));
@@ -390,6 +402,221 @@ fn invalid_inputs_and_missing_torrents_return_typed_error_envelopes() {
         serde_json::from_value(invoke(&window, "torrent_list", json!({})).expect("list"))
             .expect("typed list");
     assert_eq!(list.len(), 0);
+
+    shutdown(&app);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn search_commands_validate_round_trip_and_never_echo_keys() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+
+    let providers =
+        invoke(&window, "search_providers", json!({})).expect("provider status readable");
+    let providers: Vec<SearchProviderInfoDto> =
+        serde_json::from_value(providers).expect("typed providers");
+    let tokens: Vec<&str> = providers
+        .iter()
+        .map(|info| info.provider.as_str())
+        .collect();
+    assert_eq!(
+        tokens,
+        vec!["internet_archive", "torrents_csv", "prowlarr", "torznab"]
+    );
+    let ia = providers.first().expect("internet archive info");
+    assert!(ia.enabled && ia.ready);
+    assert!(!ia.key_configured);
+    let tcsv = providers.get(1).expect("torrents csv info");
+    assert!(!tcsv.enabled && !tcsv.ready);
+    let prowlarr = providers.get(2).expect("prowlarr info");
+    assert!(!prowlarr.enabled && !prowlarr.ready);
+    assert!(!prowlarr.key_configured);
+    let torznab = providers.get(3).expect("torznab info");
+    assert!(!torznab.enabled && !torznab.ready);
+
+    let long_query = "a".repeat(129);
+    for (query, rule) in [("   ", "empty"), (long_query.as_str(), "too_long")] {
+        let error = invoke(
+            &window,
+            "search",
+            json!({ "request": { "query": query, "providers": [] } }),
+        )
+        .expect_err("invalid query rejected before any provider runs");
+        assert_eq!(json_str(&error, "/code"), "search_invalid_query");
+        assert_eq!(
+            json_str(&error, "/message_key"),
+            "error.search.invalid_query"
+        );
+        assert_eq!(json_str(&error, "/details/field"), "query");
+        assert_eq!(json_str(&error, "/details/rule"), rule);
+        assert!(!error.to_string().contains(query));
+    }
+
+    let error = invoke(
+        &window,
+        "search",
+        json!({ "request": { "query": "linux", "providers": ["bittorrent"] } }),
+    )
+    .expect_err("unknown provider filter rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "providers");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+
+    let error = invoke(
+        &window,
+        "search_download",
+        json!({ "provider": "internet_archive", "resultId": "missing-result" }),
+    )
+    .expect_err("stale result is rejected");
+    assert_eq!(json_str(&error, "/code"), "search_download_failed");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.search.download_failed"
+    );
+    assert_eq!(json_str(&error, "/details/reason"), "result_not_found");
+
+    let error = invoke(
+        &window,
+        "search_download",
+        json!({ "provider": "not-a-provider", "resultId": "x" }),
+    )
+    .expect_err("unknown provider rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "provider");
+
+    let cancelled =
+        invoke(&window, "search_cancel", json!({})).expect("cancelling an idle search succeeds");
+    assert_eq!(cancelled, Value::Null);
+
+    // Invalid key values are rejected before the secret store is touched, and
+    // the error envelope never echoes the attempted value.
+    let sentinel = " sentinel-prowlarr-secret-value ";
+    let error = invoke(
+        &window,
+        "search_set_prowlarr_key",
+        json!({ "apiKey": sentinel }),
+    )
+    .expect_err("whitespace key rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "api_key");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid_character");
+    assert!(!error.to_string().contains("sentinel-prowlarr-secret-value"));
+    let error = invoke(
+        &window,
+        "search_set_torznab_key",
+        json!({ "apiKey": "sentinel-torznab-secret\n" }),
+    )
+    .expect_err("control character key rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "api_key");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid_character");
+    assert!(!error.to_string().contains("sentinel-torznab-secret"));
+    let error = invoke(&window, "search_set_torznab_key", json!({ "apiKey": "" }))
+        .expect_err("empty key rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/rule"), "empty");
+
+    let error = invoke(
+        &window,
+        "settings_set_search",
+        json!({
+            "search": {
+                "torrentsCsvEnabled": false,
+                "internetArchiveEnabled": true,
+                "prowlarrEnabled": true,
+                "prowlarrUrl": "  ",
+                "torznabEnabled": false,
+                "torznabUrl": null
+            }
+        }),
+    )
+    .expect_err("enabling prowlarr requires a url");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "prowlarr_url");
+    assert_eq!(json_str(&error, "/details/rule"), "required");
+
+    let error = invoke(
+        &window,
+        "settings_set_search",
+        json!({
+            "search": {
+                "torrentsCsvEnabled": false,
+                "internetArchiveEnabled": true,
+                "prowlarrEnabled": false,
+                "prowlarrUrl": "ftp://prowlarr.example.test",
+                "torznabEnabled": false,
+                "torznabUrl": "https://torznab.example.test/api?apikey=sentinel-query-key"
+            }
+        }),
+    )
+    .expect_err("non-http url rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "prowlarr_url");
+    assert_eq!(json_str(&error, "/details/rule"), "scheme");
+    let error = invoke(
+        &window,
+        "settings_set_search",
+        json!({
+            "search": {
+                "torrentsCsvEnabled": false,
+                "internetArchiveEnabled": true,
+                "prowlarrEnabled": false,
+                "prowlarrUrl": null,
+                "torznabEnabled": false,
+                "torznabUrl": "https://torznab.example.test/api?apikey=sentinel-query-key"
+            }
+        }),
+    )
+    .expect_err("secret bearing url rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "torznab_url");
+    assert_eq!(json_str(&error, "/details/rule"), "query_or_fragment");
+    assert!(!error.to_string().contains("sentinel-query-key"));
+
+    let updated = invoke(
+        &window,
+        "settings_set_search",
+        json!({
+            "search": {
+                "torrentsCsvEnabled": true,
+                "internetArchiveEnabled": true,
+                "prowlarrEnabled": false,
+                "prowlarrUrl": "  ",
+                "torznabEnabled": false,
+                "torznabUrl": null
+            }
+        }),
+    )
+    .expect("valid search settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert!(updated.search.torrents_csv_enabled);
+    assert!(updated.search.internet_archive_enabled);
+    assert_eq!(updated.search.prowlarr_url, None);
+    let settings = invoke(&window, "settings_get", json!({})).expect("settings reload");
+    let settings: SettingsDto = serde_json::from_value(settings).expect("typed settings");
+    assert_eq!(settings.search, updated.search);
+    assert!(!settings.search.prowlarr_enabled);
+    assert!(!settings.search.torznab_enabled);
+
+    let providers =
+        invoke(&window, "search_providers", json!({})).expect("provider status after enabling csv");
+    let providers: Vec<SearchProviderInfoDto> =
+        serde_json::from_value(providers).expect("typed providers");
+    let tcsv = providers.get(1).expect("torrents csv info");
+    assert!(tcsv.enabled && tcsv.ready);
+    let serialized = serde_json::to_string(&providers).expect("serialize providers");
+    assert!(!serialized.contains("\"key\""));
+    assert!(!serialized.contains("\"secret\""));
+    assert!(!serialized.contains("sentinel-"));
+
+    let error = invoke(&window, "search_test_prowlarr", json!({}))
+        .expect_err("prowlarr without url cannot be tested");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "prowlarr_url");
+    let error = invoke(&window, "search_test_torznab", json!({}))
+        .expect_err("torznab without url cannot be tested");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "torznab_url");
 
     shutdown(&app);
 }

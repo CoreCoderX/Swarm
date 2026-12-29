@@ -2,8 +2,10 @@ import { describe, expect, test, vi } from "vitest";
 
 import type {
   AppError,
+  ConnectionInfoDto_Serialize,
   LabelDto,
   QueueLimitsDto,
+  SearchProviderInfoDto_Serialize,
   SettingsDto,
   UiSettingsDto,
 } from "#lib/ipc/index.ts";
@@ -34,6 +36,14 @@ function settingsFixture(ui?: UiSettingsDto): SettingsDto {
     ui: ui ?? { theme: "light", density: "comfortable", direction: "ltr" },
     advanced: { maxPendingIncomingHandshakeChecks: 4096 },
     watch: { enabled: false, folder: null, outputFolder: null },
+    search: {
+      torrentsCsvEnabled: false,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: false,
+      prowlarrUrl: null,
+      torznabEnabled: false,
+      torznabUrl: null,
+    },
   };
 }
 
@@ -260,5 +270,141 @@ describe("SettingsStore", () => {
     expect(outcome).toEqual({ ok: false, error: failure });
     expect(store.labels).toEqual([]);
     expect(reportError).toHaveBeenCalledWith(failure);
+  });
+
+  test("saves search settings without keys and commits returned settings", async () => {
+    const base = settingsFixture();
+    const search = {
+      torrentsCsvEnabled: true,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: true,
+      prowlarrUrl: "http://127.0.0.1:9696",
+      torznabEnabled: false,
+      torznabUrl: null,
+    };
+    const updated: SettingsDto = { ...base, search };
+    let received: unknown = null;
+    const store = new SettingsStore({
+      api: {
+        setSearchSettings: (value) => {
+          received = value;
+          return Promise.resolve(updated);
+        },
+      },
+      applyAppearance: vi.fn(),
+      reportError: vi.fn(),
+    });
+
+    const outcome = await store.saveSearch(search);
+
+    expect(received).toEqual(search);
+    expect(outcome).toEqual({ ok: true, settings: updated });
+    expect(JSON.stringify(outcome)).not.toContain("apiKey");
+  });
+
+  test("loads search providers and surfaces typed failures", async () => {
+    const providers: SearchProviderInfoDto_Serialize[] = [
+      {
+        provider: "prowlarr",
+        enabled: true,
+        ready: false,
+        reason: "api_key_missing",
+        keyConfigured: false,
+        capabilities: {
+          defaultEnabled: false,
+          configurableUrl: true,
+          supportsConnectionTest: true,
+          apiKey: "required",
+          fetchesTorrentBytes: true,
+        },
+      },
+    ];
+    const okStore = new SettingsStore({
+      api: { getSearchProviders: () => Promise.resolve(providers) },
+      applyAppearance: vi.fn(),
+      reportError: vi.fn(),
+    });
+    await expect(okStore.loadSearchProviders()).resolves.toEqual({ ok: true, providers });
+
+    const failingStore = new SettingsStore({
+      api: { getSearchProviders: () => Promise.reject(new Error("transport")) },
+      applyAppearance: vi.fn(),
+      reportError: vi.fn(),
+    });
+    const failed = await failingStore.loadSearchProviders();
+    expect(failed).toEqual({
+      ok: false,
+      error: { code: "ipc_unavailable", message_key: "error.ipc.unavailable", details: {} },
+    });
+  });
+
+  test("stores and clears search keys through the matching provider command", async () => {
+    const calls: string[] = [];
+    const store = new SettingsStore({
+      api: {
+        setProwlarrKey: (key) => {
+          calls.push(`set-prowlarr:${key}`);
+          return Promise.resolve();
+        },
+        clearProwlarrKey: () => {
+          calls.push("clear-prowlarr");
+          return Promise.resolve();
+        },
+        setTorznabKey: (key) => {
+          calls.push(`set-torznab:${key}`);
+          return Promise.resolve();
+        },
+        clearTorznabKey: () => {
+          calls.push("clear-torznab");
+          return Promise.resolve();
+        },
+      },
+      applyAppearance: vi.fn(),
+      reportError: vi.fn(),
+    });
+
+    await expect(store.setSearchKey("prowlarr", "secret-key")).resolves.toEqual({ ok: true });
+    await expect(store.setSearchKey("torznab", "torznab-key")).resolves.toEqual({ ok: true });
+    await expect(store.clearSearchKey("prowlarr")).resolves.toEqual({ ok: true });
+    await expect(store.clearSearchKey("torznab")).resolves.toEqual({ ok: true });
+    expect(calls).toEqual([
+      "set-prowlarr:secret-key",
+      "set-torznab:torznab-key",
+      "clear-prowlarr",
+      "clear-torznab",
+    ]);
+  });
+
+  test("reports key write failures and keeps test-connection failures inline", async () => {
+    const failure = invalidRequest("api_key", "empty");
+    const reportError = vi.fn();
+    const store = new SettingsStore({
+      api: {
+        setTorznabKey: () => Promise.reject(failure),
+        testProwlarrConnection: () => Promise.reject(new Error("transport")),
+        testTorznabConnection: () =>
+          Promise.resolve<ConnectionInfoDto_Serialize>({
+            appName: "Torznab",
+            version: "1.0",
+            instanceName: null,
+          }),
+      },
+      applyAppearance: vi.fn(),
+      reportError,
+    });
+
+    await expect(store.setSearchKey("torznab", "")).resolves.toEqual({ ok: false, error: failure });
+    expect(reportError).toHaveBeenCalledWith(failure);
+
+    const testFailure = await store.testSearchConnection("prowlarr");
+    expect(testFailure).toEqual({
+      ok: false,
+      error: { code: "ipc_unavailable", message_key: "error.ipc.unavailable", details: {} },
+    });
+    const testOk = await store.testSearchConnection("torznab");
+    expect(testOk).toEqual({
+      ok: true,
+      info: { appName: "Torznab", version: "1.0", instanceName: null },
+    });
   });
 });

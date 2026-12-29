@@ -41,8 +41,10 @@ pub use clock::ManualClock;
 pub use clock::{Clock, LocalTime, SystemClock, Weekday};
 pub use core::{
     AddTorrentRequest, Core, CoreOptions, DEFAULT_SAMPLE_INTERVAL, HISTORY_CAPACITY,
-    HISTORY_MIN_INTERVAL_MS, MAX_WATCH_FILES_PER_SCAN, STATS_MIN_INTERVAL_MS, StartupReport,
-    WATCH_SCAN_INTERVAL_MS,
+    HISTORY_MIN_INTERVAL_MS, MAX_WATCH_FILES_PER_SCAN, PROWLARR_API_KEY_SECRET,
+    SEARCH_PROVIDER_LIMIT, SEARCH_RESULT_CAP, STATS_MIN_INTERVAL_MS, SearchDegradedIndexer,
+    SearchProviderInfo, SearchProviderState, SearchProviderStatus, SearchRequest, SearchResponse,
+    SearchResult, StartupReport, TORZNAB_API_KEY_SECRET, WATCH_SCAN_INTERVAL_MS,
 };
 pub use error::CoreError;
 pub use events::{
@@ -58,14 +60,15 @@ pub use settings::{
     AdvancedSettings, AppSettings, DEFAULT_ALT_DOWNLOAD_BPS, DEFAULT_ALT_UPLOAD_BPS,
     ListenModeSetting, MAX_PENDING_HANDSHAKE_CHECKS, MIN_PENDING_HANDSHAKE_CHECKS, NetworkSettings,
     PathsSettings, SETTING_ADVANCED_KEY, SETTING_COMPLETION_KEY, SETTING_NETWORK_KEY,
-    SETTING_PATHS_KEY, SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY,
-    SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY, SETTING_WATCH_KEY,
-    SettingsService, SpeedLimits, SpeedSettings, UiDensity, UiDirection, UiSettings, UiTheme,
-    WatchSettings, engine_config_from_settings,
+    SETTING_PATHS_KEY, SETTING_QUEUE_KEY, SETTING_SEARCH_KEY, SETTING_SEED_GOALS_KEY,
+    SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY,
+    SETTING_WATCH_KEY, SearchSettings, SettingsService, SpeedLimits, SpeedSettings, UiDensity,
+    UiDirection, UiSettings, UiTheme, WatchSettings, engine_config_from_settings,
 };
 pub use swarm_engine::{
     CreateTorrentRequest, CreatedTorrent, FilePriority, FileSelection, PeerConnectionKind,
     PeerSnapshot, PeerState, PieceMap, RateLimits, TorrentFile, TorrentPreview, TorrentSource,
     TrackerAnnounceState, TrackerStatusSnapshot,
 };
+pub use swarm_search::{ApiKeyPolicy, ProviderCapabilities, ProviderId};
 pub use swarm_store::LabelSummary;

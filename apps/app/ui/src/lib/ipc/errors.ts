@@ -27,6 +27,14 @@ const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   "error.domain.unsafe_path": "error.domain.unsafe_path",
   "error.domain.invalid_value": "error.domain.invalid_value",
   "error.engine.failure": "error.engine.failure",
+  "error.search.invalid_query": "error.search.invalid_query",
+  "error.search.cancelled": "error.search.cancelled",
+  "error.search.unavailable": "error.search.unavailable",
+  "error.search.rate_limited": "error.search.rate_limited",
+  "error.search.provider_failed": "error.search.provider_failed",
+  "error.search.download_failed": "error.search.download_failed",
+  "error.search.key_missing": "error.search.key_missing",
+  "error.search.secret_unavailable": "error.search.secret_unavailable",
 };
 
 /** Localized explanations keyed by the `details.rule` tokens Rust emits. */
@@ -58,6 +66,9 @@ const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   mismatch: "error.rule.mismatch",
   missing: "error.rule.missing",
   duplicate: "error.rule.duplicate",
+  required: "error.rule.required",
+  host: "error.rule.missing_host",
+  query_or_fragment: "error.rule.query_or_fragment",
 };
 
 /**
@@ -67,6 +78,12 @@ const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
 const FIELD_RULE_MESSAGE_KEYS: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
   proxy_url: {
     scheme: "error.field.proxy_url.scheme",
+  },
+  prowlarr_url: {
+    scheme: "error.field.search_url.scheme",
+  },
+  torznab_url: {
+    scheme: "error.field.search_url.scheme",
   },
 };
 

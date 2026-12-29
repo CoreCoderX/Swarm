@@ -288,12 +288,21 @@ impl TorrentEngine for FakeEngine {
         if let Some(error) = Self::take_failure(&mut inner, "add") {
             return Err(error);
         }
-        let TorrentSource::TorrentFile(bytes) = source else {
-            return Err(EngineError::InvalidTorrent {
-                rule: "unsupported_source",
-            });
+        let (info_hash, name) = match source {
+            TorrentSource::TorrentFile(bytes) => parse_source(&bytes)?,
+            TorrentSource::Magnet(link) => {
+                let info_hash = link.info_hash();
+                let name = link
+                    .display_name()
+                    .map_or_else(|| format!("magnet-{}", info_hash.to_hex()), str::to_owned);
+                (info_hash, name)
+            }
+            TorrentSource::Url(_) => {
+                return Err(EngineError::InvalidTorrent {
+                    rule: "unsupported_source",
+                });
+            }
         };
-        let (info_hash, name) = parse_source(&bytes)?;
         if inner.torrents.contains_key(&info_hash) {
             return Err(EngineError::TorrentExists { info_hash });
         }
@@ -3030,4 +3039,1549 @@ async fn ratio_goal_uses_cumulative_downloaded_bytes_not_progress() {
     assert!(snapshot.seed_goal_reached);
     assert_eq!(snapshot.state, TorrentState::Paused);
     core.shutdown().await.expect("shutdown");
+}
+
+mod search_tests {
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use swarm_domain::{InfoHash, MagnetLink, Secret};
+    use swarm_engine::TorrentEngine;
+    use swarm_search::{
+        CODE_SEARCH_DOWNLOAD_FAILED, CODE_SEARCH_PROVIDER_FAILED, CODE_SEARCH_RATE_LIMITED,
+        CODE_SEARCH_UNAVAILABLE, DegradedIndexer, ProviderError, ProviderErrorKind, ProviderId,
+        ProviderSearchRequest, ProviderSearchResult, SearchDownload, SearchProvider, SearchRelease,
+        ValidatedTorrent,
+    };
+    use swarm_store::{SecretError, SecretKey, SecretStore, Store, validate_secret_value};
+    use tokio::sync::{Barrier, Notify};
+    use tokio_util::sync::CancellationToken;
+
+    use super::{FakeEngine, RecordingStore, harness};
+    use crate::PROWLARR_API_KEY_SECRET;
+    use crate::clock::Clock;
+    use crate::core::search::{ProviderBuildError, ProviderBuildInput, ProviderFactory};
+    use crate::core::{
+        Core, CoreError, CoreOptions, SEARCH_PROVIDER_LIMIT, SEARCH_RESULT_CAP,
+        SearchProviderState, SearchRequest,
+    };
+    use crate::settings::{NetworkSettings, SETTING_SEARCH_KEY, SearchSettings};
+
+    fn provider_error(kind: ProviderErrorKind, reason: &'static str) -> ProviderError {
+        ProviderError::new(kind, reason)
+    }
+
+    fn release(
+        provider: ProviderId,
+        result_id: impl Into<String>,
+        title: impl Into<String>,
+        info_hash: InfoHash,
+    ) -> SearchRelease {
+        SearchRelease::test_magnet(provider, result_id, title, info_hash).expect("valid magnet")
+    }
+
+    fn torrent_bytes(info_hash: InfoHash, name: &str) -> Vec<u8> {
+        let mut bytes = info_hash.as_bytes().to_vec();
+        bytes.extend_from_slice(name.as_bytes());
+        bytes
+    }
+
+    fn magnet_uri(info_hash: InfoHash, name: &str) -> MagnetLink {
+        MagnetLink::parse(&format!(
+            "magnet:?xt=urn:btih:{}&dn={name}",
+            info_hash.to_hex()
+        ))
+        .expect("valid magnet")
+    }
+
+    enum SearchMode {
+        Reply(Result<ProviderSearchResult, ProviderError>),
+        Barrier {
+            barrier: Arc<Barrier>,
+            reply: Result<ProviderSearchResult, ProviderError>,
+        },
+        WaitForCancel,
+    }
+
+    struct FakeProvider {
+        id: ProviderId,
+        search: SearchMode,
+        download: Result<SearchDownload, ProviderError>,
+        calls: Arc<Mutex<Vec<String>>>,
+        entered: Arc<Notify>,
+    }
+
+    fn fake_provider(
+        id: ProviderId,
+        search: SearchMode,
+        download: Result<SearchDownload, ProviderError>,
+        calls: Arc<Mutex<Vec<String>>>,
+    ) -> Arc<FakeProvider> {
+        Arc::new(FakeProvider {
+            id,
+            search,
+            download,
+            calls,
+            entered: Arc::new(Notify::new()),
+        })
+    }
+
+    #[async_trait]
+    impl SearchProvider for FakeProvider {
+        fn id(&self) -> ProviderId {
+            self.id
+        }
+
+        async fn search(
+            &self,
+            request: ProviderSearchRequest,
+            cancel: &CancellationToken,
+        ) -> Result<ProviderSearchResult, ProviderError> {
+            self.calls.lock().expect("calls").push(format!(
+                "search:{}:{}:{}",
+                self.id.as_str(),
+                request.query,
+                request.limit
+            ));
+            self.entered.notify_one();
+            match &self.search {
+                SearchMode::Reply(reply) => reply.clone(),
+                SearchMode::Barrier { barrier, reply } => {
+                    let wait = barrier.wait();
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => Err(provider_error(
+                            ProviderErrorKind::Unavailable,
+                            "cancelled",
+                        )),
+                        _ = wait => reply.clone(),
+                    }
+                }
+                SearchMode::WaitForCancel => {
+                    cancel.cancelled().await;
+                    Err(provider_error(ProviderErrorKind::Unavailable, "cancelled"))
+                }
+            }
+        }
+
+        async fn download(
+            &self,
+            release: &SearchRelease,
+            cancel: &CancellationToken,
+        ) -> Result<SearchDownload, ProviderError> {
+            self.calls.lock().expect("calls").push(format!(
+                "download:{}:{}",
+                self.id.as_str(),
+                release.result_id
+            ));
+            if cancel.is_cancelled() {
+                return Err(provider_error(
+                    ProviderErrorKind::DownloadFailed,
+                    "cancelled",
+                ));
+            }
+            self.download.clone()
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct BuildRecord {
+        provider: ProviderId,
+        url: Option<String>,
+        has_key: bool,
+        proxy_url: Option<String>,
+        bind_device_name: Option<String>,
+    }
+
+    struct FakeFactory {
+        providers: BTreeMap<ProviderId, Arc<dyn SearchProvider>>,
+        inputs: Mutex<Vec<BuildRecord>>,
+    }
+
+    impl FakeFactory {
+        fn new(providers: Vec<Arc<FakeProvider>>) -> Arc<Self> {
+            let mut map: BTreeMap<ProviderId, Arc<dyn SearchProvider>> = BTreeMap::new();
+            for provider in providers {
+                let id = provider.id;
+                let erased: Arc<dyn SearchProvider> = provider;
+                map.insert(id, erased);
+            }
+            Arc::new(Self {
+                providers: map,
+                inputs: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn inputs(&self) -> Vec<BuildRecord> {
+            self.inputs.lock().expect("inputs").clone()
+        }
+    }
+
+    impl ProviderFactory for FakeFactory {
+        fn build(
+            &self,
+            provider: ProviderId,
+            input: ProviderBuildInput<'_>,
+        ) -> Result<Arc<dyn SearchProvider>, ProviderBuildError> {
+            self.inputs.lock().expect("inputs").push(BuildRecord {
+                provider,
+                url: input.url.map(str::to_owned),
+                has_key: input.api_key.is_some(),
+                proxy_url: input.network.proxy_url.clone(),
+                bind_device_name: input.network.bind_device_name.clone(),
+            });
+            self.providers.get(&provider).cloned().ok_or({
+                ProviderBuildError::Failed {
+                    code: CODE_SEARCH_PROVIDER_FAILED,
+                    reason: "fake_missing",
+                }
+            })
+        }
+    }
+
+    struct FakeSecretStore {
+        entries: Mutex<BTreeMap<String, String>>,
+        fail: Mutex<Option<&'static str>>,
+    }
+
+    impl FakeSecretStore {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                entries: Mutex::new(BTreeMap::new()),
+                fail: Mutex::new(None),
+            })
+        }
+
+        fn insert(&self, key: &str, value: &str) {
+            self.entries
+                .lock()
+                .expect("entries")
+                .insert(key.to_owned(), value.to_owned());
+        }
+
+        fn set_fail(&self, operation: Option<&'static str>) {
+            *self.fail.lock().expect("fail") = operation;
+        }
+
+        fn failing(&self, operation: &'static str) -> bool {
+            *self.fail.lock().expect("fail") == Some(operation)
+        }
+
+        fn get(&self, key: &str) -> Option<String> {
+            self.entries.lock().expect("entries").get(key).cloned()
+        }
+    }
+
+    #[async_trait]
+    impl SecretStore for FakeSecretStore {
+        async fn store(&self, key: &SecretKey, value: &Secret<String>) -> Result<(), SecretError> {
+            if self.failing("store") {
+                return Err(SecretError::Unavailable { operation: "store" });
+            }
+            validate_secret_value(value)?;
+            self.entries
+                .lock()
+                .expect("entries")
+                .insert(key.as_str().to_owned(), value.expose_secret().clone());
+            Ok(())
+        }
+
+        async fn load(&self, key: &SecretKey) -> Result<Option<Secret<String>>, SecretError> {
+            if self.failing("load") {
+                return Err(SecretError::AccessDenied { operation: "load" });
+            }
+            Ok(self
+                .entries
+                .lock()
+                .expect("entries")
+                .get(key.as_str())
+                .cloned()
+                .map(Secret::new))
+        }
+
+        async fn delete(&self, key: &SecretKey) -> Result<(), SecretError> {
+            if self.failing("delete") {
+                return Err(SecretError::Unavailable {
+                    operation: "delete",
+                });
+            }
+            self.entries.lock().expect("entries").remove(key.as_str());
+            Ok(())
+        }
+    }
+
+    async fn start_with(
+        providers: Vec<Arc<FakeProvider>>,
+        secrets: Option<Arc<dyn SecretStore>>,
+    ) -> (
+        Arc<Core>,
+        Arc<FakeFactory>,
+        Arc<FakeEngine>,
+        Arc<RecordingStore>,
+    ) {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let factory = FakeFactory::new(providers);
+        let factory_dyn: Arc<dyn ProviderFactory> = factory.clone();
+        let engine_dyn: Arc<dyn TorrentEngine> = engine.clone();
+        let store_dyn: Arc<dyn Store> = store.clone();
+        let clock_dyn: Arc<dyn Clock> = clock.clone();
+        let (core, _report) = Core::start_with_factory(
+            engine_dyn,
+            store_dyn,
+            clock_dyn,
+            CoreOptions {
+                sample_interval: None,
+            },
+            secrets,
+            factory_dyn,
+        )
+        .await
+        .expect("core starts");
+        (Arc::new(core), factory, engine, store)
+    }
+
+    fn download_error() -> Result<SearchDownload, ProviderError> {
+        Err(provider_error(
+            ProviderErrorKind::DownloadFailed,
+            "not_configured",
+        ))
+    }
+
+    #[tokio::test]
+    async fn search_uses_enabled_providers_and_reports_statuses() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut hashless = release(
+            ProviderId::InternetArchive,
+            "ia-0",
+            "Archive item",
+            InfoHash::from_bytes([9; 20]),
+        );
+        hashless.info_hash = None;
+        hashless.size_bytes = Some(1_024);
+        let ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![
+                    hashless,
+                    release(
+                        ProviderId::InternetArchive,
+                        "ia-1",
+                        "Archive torrent",
+                        InfoHash::from_bytes([10; 20]),
+                    ),
+                ],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::TorrentsCsv,
+                    "tcsv-0",
+                    "Disabled provider",
+                    InfoHash::from_bytes([11; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, factory, _engine, _store) = start_with(vec![ia, tcsv], None).await;
+        let response = core
+            .search(SearchRequest {
+                query: "  ubuntu  ".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search");
+        assert_eq!(response.query, "ubuntu");
+        assert_eq!(response.releases.len(), 2);
+        assert!(!response.partial);
+        let states: Vec<(ProviderId, &str, usize)> = response
+            .providers
+            .iter()
+            .map(|status| (status.provider, status.state.as_str(), status.result_count))
+            .collect();
+        assert_eq!(
+            states,
+            vec![
+                (ProviderId::InternetArchive, "ok", 2),
+                (ProviderId::TorrentsCsv, "disabled", 0),
+                (ProviderId::Prowlarr, "disabled", 0),
+                (ProviderId::Torznab, "disabled", 0),
+            ]
+        );
+        let first = response.releases.first().expect("result");
+        assert_eq!(first.provider, ProviderId::InternetArchive);
+        assert_eq!(first.result_id, "ia-0");
+        assert_eq!(first.info_hash, None);
+        assert_eq!(first.size_bytes, Some(1_024));
+        assert_eq!(first.providers, vec![ProviderId::InternetArchive]);
+        let calls = calls.lock().expect("calls").clone();
+        assert_eq!(
+            calls,
+            vec![format!(
+                "search:internet_archive:ubuntu:{SEARCH_PROVIDER_LIMIT}"
+            )]
+        );
+        let inputs = factory.inputs();
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(
+            inputs.first().expect("input").provider,
+            ProviderId::InternetArchive
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[allow(clippy::too_many_lines)]
+    #[tokio::test]
+    async fn search_runs_providers_concurrently_merges_and_forwards_network_policy() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let secrets = FakeSecretStore::new();
+        secrets.insert(PROWLARR_API_KEY_SECRET, "prowlarr-key-value");
+        let barrier = Arc::new(Barrier::new(3));
+
+        let mut ia_dup = release(
+            ProviderId::InternetArchive,
+            "ia-0",
+            "Shared release archive",
+            InfoHash::from_bytes([20; 20]),
+        );
+        ia_dup.seeders = Some(5);
+        ia_dup.source_label = Some("IA Label".to_owned());
+        let mut ia_only = release(
+            ProviderId::InternetArchive,
+            "ia-1",
+            "Archive only",
+            InfoHash::from_bytes([21; 20]),
+        );
+        ia_only.seeders = Some(2);
+
+        let mut csv_dup = release(
+            ProviderId::TorrentsCsv,
+            "tcsv-0",
+            "Shared release csv",
+            InfoHash::from_bytes([20; 20]),
+        );
+        csv_dup.seeders = Some(20);
+        csv_dup.source_label = Some("CSV Label".to_owned());
+        let mut csv_low = release(
+            ProviderId::TorrentsCsv,
+            "tcsv-1",
+            "Shared duplicate low",
+            InfoHash::from_bytes([20; 20]),
+        );
+        csv_low.seeders = Some(3);
+        csv_low.source_label = Some("CSV Low".to_owned());
+
+        let mut prowlarr_dup = release(
+            ProviderId::Prowlarr,
+            "prowlarr-0",
+            "Shared release prowlarr",
+            InfoHash::from_bytes([20; 20]),
+        );
+        prowlarr_dup.seeders = Some(10);
+        prowlarr_dup.source_label = Some("Prowlarr Label".to_owned());
+        let mut prowlarr_unique = release(
+            ProviderId::Prowlarr,
+            "prowlarr-1",
+            "Prowlarr unique",
+            InfoHash::from_bytes([22; 20]),
+        );
+        prowlarr_unique.seeders = Some(7);
+
+        let ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::Barrier {
+                barrier: barrier.clone(),
+                reply: Ok(ProviderSearchResult {
+                    releases: vec![ia_dup, ia_only],
+                    degraded: Vec::new(),
+                }),
+            },
+            download_error(),
+            calls.clone(),
+        );
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Barrier {
+                barrier: barrier.clone(),
+                reply: Ok(ProviderSearchResult {
+                    releases: vec![csv_dup, csv_low],
+                    degraded: Vec::new(),
+                }),
+            },
+            download_error(),
+            calls.clone(),
+        );
+        let prowlarr = fake_provider(
+            ProviderId::Prowlarr,
+            SearchMode::Barrier {
+                barrier,
+                reply: Ok(ProviderSearchResult {
+                    releases: vec![prowlarr_dup, prowlarr_unique],
+                    degraded: Vec::new(),
+                }),
+            },
+            download_error(),
+            calls.clone(),
+        );
+        let (core, factory, _engine, store) = start_with(
+            vec![ia, tcsv, prowlarr],
+            Some(secrets.clone() as Arc<dyn SecretStore>),
+        )
+        .await;
+        let network = NetworkSettings {
+            proxy_url: Some("socks5://127.0.0.1:1080".to_owned()),
+            bind_device_name: Some("eth0".to_owned()),
+            ..NetworkSettings::default()
+        };
+        core.set_network_settings(network)
+            .await
+            .expect("network settings");
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: true,
+            prowlarr_enabled: true,
+            prowlarr_url: Some("https://prowlarr.example.test".to_owned()),
+            torznab_enabled: false,
+            torznab_url: None,
+        })
+        .await
+        .expect("search settings");
+
+        let response = tokio::time::timeout(
+            Duration::from_secs(5),
+            core.search(SearchRequest {
+                query: "linux iso".to_owned(),
+                providers: Vec::new(),
+            }),
+        )
+        .await
+        .expect("providers run concurrently")
+        .expect("search");
+        assert!(!response.partial);
+        let states: Vec<(ProviderId, &str, usize)> = response
+            .providers
+            .iter()
+            .map(|status| (status.provider, status.state.as_str(), status.result_count))
+            .collect();
+        assert_eq!(
+            states,
+            vec![
+                (ProviderId::InternetArchive, "ok", 2),
+                (ProviderId::TorrentsCsv, "ok", 2),
+                (ProviderId::Prowlarr, "ok", 2),
+                (ProviderId::Torznab, "disabled", 0),
+            ]
+        );
+        assert_eq!(response.releases.len(), 3);
+        let merged = response.releases.first().expect("merged release");
+        assert_eq!(merged.info_hash, Some(InfoHash::from_bytes([20; 20])));
+        assert_eq!(merged.provider, ProviderId::TorrentsCsv);
+        assert_eq!(merged.result_id, "tcsv-0");
+        assert_eq!(merged.title, "Shared release csv");
+        assert_eq!(merged.seeders, Some(20));
+        assert_eq!(
+            merged.providers,
+            vec![
+                ProviderId::InternetArchive,
+                ProviderId::TorrentsCsv,
+                ProviderId::Prowlarr
+            ]
+        );
+        assert_eq!(
+            merged.source_labels,
+            vec![
+                "CSV Label".to_owned(),
+                "IA Label".to_owned(),
+                "CSV Low".to_owned(),
+                "Prowlarr Label".to_owned(),
+            ]
+        );
+        let second = response.releases.get(1).expect("second release");
+        assert_eq!(second.result_id, "ia-1");
+        assert_eq!(second.providers, vec![ProviderId::InternetArchive]);
+        let third = response.releases.get(2).expect("third release");
+        assert_eq!(third.result_id, "prowlarr-1");
+        assert_eq!(third.title, "Prowlarr unique");
+
+        let inputs = factory.inputs();
+        assert_eq!(inputs.len(), 3);
+        for input in &inputs {
+            assert_eq!(input.proxy_url.as_deref(), Some("socks5://127.0.0.1:1080"));
+            assert_eq!(input.bind_device_name.as_deref(), Some("eth0"));
+        }
+        let prowlarr_input = inputs
+            .iter()
+            .find(|input| input.provider == ProviderId::Prowlarr)
+            .expect("prowlarr built");
+        assert_eq!(
+            prowlarr_input.url.as_deref(),
+            Some("https://prowlarr.example.test")
+        );
+        assert!(prowlarr_input.has_key);
+        assert_eq!(
+            calls.lock().expect("calls").len(),
+            3,
+            "each enabled provider searched once"
+        );
+        // The on-disk settings section never contains the API key.
+        let raw = store
+            .get_setting(SETTING_SEARCH_KEY)
+            .await
+            .expect("read settings")
+            .expect("settings stored");
+        assert!(!raw.contains("prowlarr-key-value"));
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_reports_partial_failures_and_degraded_indexers() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let secrets = FakeSecretStore::new();
+        secrets.insert(PROWLARR_API_KEY_SECRET, "prowlarr-key");
+        let ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::InternetArchive,
+                    "ia-0",
+                    "Archive result",
+                    InfoHash::from_bytes([30; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Err(ProviderError::rate_limited("rate_limited", Some(45)))),
+            download_error(),
+            calls.clone(),
+        );
+        let prowlarr = fake_provider(
+            ProviderId::Prowlarr,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::Prowlarr,
+                    "prowlarr-0",
+                    "Prowlarr partial result",
+                    InfoHash::from_bytes([31; 20]),
+                )],
+                degraded: vec![DegradedIndexer {
+                    indexer_id: 7,
+                    name: Some("Indexer A".to_owned()),
+                    retry_after_secs: Some(30),
+                }],
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let torznab = fake_provider(
+            ProviderId::Torznab,
+            SearchMode::Reply(Err(provider_error(
+                ProviderErrorKind::Failed,
+                "response_invalid",
+            ))),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(
+            vec![ia, tcsv, prowlarr, torznab],
+            Some(secrets as Arc<dyn SecretStore>),
+        )
+        .await;
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: true,
+            prowlarr_enabled: true,
+            prowlarr_url: Some("https://prowlarr.example.test".to_owned()),
+            torznab_enabled: true,
+            torznab_url: Some("https://torznab.example.test/api".to_owned()),
+        })
+        .await
+        .expect("search settings");
+        let response = core
+            .search(SearchRequest {
+                query: "partial".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search");
+        assert!(response.partial);
+        assert_eq!(response.releases.len(), 2);
+        let statuses = &response.providers;
+        assert_eq!(statuses.len(), 4);
+        let ia_status = statuses.first().expect("ia status");
+        assert_eq!(ia_status.provider, ProviderId::InternetArchive);
+        assert_eq!(ia_status.state, SearchProviderState::Ok);
+        assert_eq!(ia_status.result_count, 1);
+        let tcsv_status = statuses.get(1).expect("tcsv status");
+        assert_eq!(tcsv_status.state, SearchProviderState::Failed);
+        assert_eq!(tcsv_status.code, Some(CODE_SEARCH_RATE_LIMITED));
+        assert_eq!(tcsv_status.reason, Some("rate_limited"));
+        assert_eq!(tcsv_status.retry_after_secs, Some(45));
+        assert_eq!(tcsv_status.result_count, 0);
+        let prowlarr_status = statuses.get(2).expect("prowlarr status");
+        assert_eq!(prowlarr_status.state, SearchProviderState::Partial);
+        assert_eq!(prowlarr_status.result_count, 1);
+        assert_eq!(prowlarr_status.retry_after_secs, Some(30));
+        let degraded = prowlarr_status.degraded.first().expect("degraded indexer");
+        assert_eq!(degraded.indexer_id, 7);
+        assert_eq!(degraded.name.as_deref(), Some("Indexer A"));
+        assert_eq!(degraded.retry_after_secs, Some(30));
+        let torznab_status = statuses.get(3).expect("torznab status");
+        assert_eq!(torznab_status.state, SearchProviderState::Failed);
+        assert_eq!(torznab_status.code, Some(CODE_SEARCH_PROVIDER_FAILED));
+        assert_eq!(torznab_status.reason, Some("response_invalid"));
+        assert_eq!(torznab_status.retry_after_secs, None);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_validates_queries_and_respects_provider_filters() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::Reply(Ok(ProviderSearchResult::default())),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![ia], None).await;
+        for (query, rule) in [
+            ("   ", "empty"),
+            ("bad\u{0007}query", "control_character"),
+            (&"a".repeat(129), "too_long"),
+        ] {
+            assert_eq!(
+                core.search(SearchRequest {
+                    query: query.to_owned(),
+                    providers: Vec::new(),
+                })
+                .await,
+                Err(CoreError::SearchInvalidQuery { rule })
+            );
+        }
+        assert!(calls.lock().expect("calls").is_empty());
+        let exact = "b".repeat(128);
+        let response = core
+            .search(SearchRequest {
+                query: exact.clone(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("128 characters accepted");
+        assert_eq!(response.query, exact);
+        assert_eq!(calls.lock().expect("calls").len(), 1);
+
+        let filtered = core
+            .search(SearchRequest {
+                query: "filtered".to_owned(),
+                providers: vec![ProviderId::TorrentsCsv],
+            })
+            .await
+            .expect("filtered search");
+        assert_eq!(filtered.releases.len(), 0);
+        assert_eq!(filtered.providers.len(), 1);
+        let only = filtered.providers.first().expect("one status");
+        assert_eq!(only.provider, ProviderId::TorrentsCsv);
+        assert_eq!(only.state, SearchProviderState::Disabled);
+        assert_eq!(
+            calls.lock().expect("calls").len(),
+            1,
+            "excluded provider was not searched"
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[allow(clippy::too_many_lines)]
+    #[tokio::test]
+    async fn search_providers_configuration_keys_and_secret_errors() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let secrets = FakeSecretStore::new();
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::TorrentsCsv,
+                    "tcsv-0",
+                    "CSV result",
+                    InfoHash::from_bytes([40; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let prowlarr = fake_provider(
+            ProviderId::Prowlarr,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::Prowlarr,
+                    "prowlarr-0",
+                    "Prowlarr result",
+                    InfoHash::from_bytes([41; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let torznab = fake_provider(
+            ProviderId::Torznab,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::Torznab,
+                    "torznab-0",
+                    "Torznab result",
+                    InfoHash::from_bytes([42; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, factory, _engine, store) = start_with(
+            vec![tcsv, prowlarr, torznab],
+            Some(secrets.clone() as Arc<dyn SecretStore>),
+        )
+        .await;
+        let settings = SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: false,
+            prowlarr_enabled: true,
+            prowlarr_url: Some("https://prowlarr.example.test".to_owned()),
+            torznab_enabled: true,
+            torznab_url: Some("https://torznab.example.test/api".to_owned()),
+        };
+        core.set_search_settings(settings.clone())
+            .await
+            .expect("valid settings");
+        assert_eq!(core.settings().await.expect("settings").search, settings);
+
+        let bad_settings = SearchSettings {
+            prowlarr_enabled: true,
+            prowlarr_url: None,
+            ..settings.clone()
+        };
+        assert_eq!(
+            core.set_search_settings(bad_settings).await,
+            Err(CoreError::InvalidInput {
+                field: "prowlarr_url",
+                rule: "required"
+            })
+        );
+        assert_eq!(
+            core.settings().await.expect("settings").search,
+            settings,
+            "invalid settings are not applied"
+        );
+
+        let response = core
+            .search(SearchRequest {
+                query: "linux".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search without prowlarr key");
+        let prowlarr_status = response
+            .providers
+            .iter()
+            .find(|status| status.provider == ProviderId::Prowlarr)
+            .expect("prowlarr status");
+        assert_eq!(prowlarr_status.state, SearchProviderState::NotConfigured);
+        assert_eq!(prowlarr_status.reason, Some("api_key_missing"));
+        assert_eq!(
+            calls.lock().expect("calls").len(),
+            2,
+            "only keyless providers searched"
+        );
+
+        let infos = core.search_providers().await.expect("provider info");
+        assert_eq!(infos.len(), 4);
+        let ia_info = infos.first().expect("ia info");
+        assert_eq!(ia_info.provider, ProviderId::InternetArchive);
+        assert!(!ia_info.enabled);
+        assert!(!ia_info.ready);
+        assert!(!ia_info.key_configured);
+        let tcsv_info = infos.get(1).expect("tcsv info");
+        assert!(tcsv_info.enabled && tcsv_info.ready);
+        assert_eq!(tcsv_info.reason, None);
+        assert!(!tcsv_info.key_configured);
+        let prowlarr_info = infos.get(2).expect("prowlarr info");
+        assert!(prowlarr_info.enabled);
+        assert!(!prowlarr_info.ready);
+        assert_eq!(prowlarr_info.reason, Some("api_key_missing"));
+        assert!(!prowlarr_info.key_configured);
+        let torznab_info = infos.get(3).expect("torznab info");
+        assert!(torznab_info.enabled && torznab_info.ready);
+        assert_eq!(torznab_info.reason, None);
+        assert!(!torznab_info.key_configured);
+
+        assert_eq!(
+            core.set_prowlarr_api_key(Secret::new(String::new())).await,
+            Err(CoreError::InvalidInput {
+                field: "api_key",
+                rule: "empty"
+            })
+        );
+        for bad_key in [
+            " spaced ".to_owned(),
+            "bad\u{0007}key".to_owned(),
+            "k".repeat(1_025),
+        ] {
+            let error = core
+                .set_prowlarr_api_key(Secret::new(bad_key))
+                .await
+                .expect_err("invalid key rejected");
+            assert!(matches!(
+                error,
+                CoreError::InvalidInput {
+                    field: "api_key",
+                    ..
+                }
+            ));
+        }
+        assert_eq!(secrets.get(PROWLARR_API_KEY_SECRET), None);
+
+        let secret_value = "super-secret-prowlarr-key";
+        core.set_prowlarr_api_key(Secret::new(secret_value.to_owned()))
+            .await
+            .expect("store key");
+        assert_eq!(
+            secrets.get(PROWLARR_API_KEY_SECRET).as_deref(),
+            Some(secret_value)
+        );
+        let raw = store
+            .get_setting(SETTING_SEARCH_KEY)
+            .await
+            .expect("read settings")
+            .expect("stored settings");
+        assert!(!raw.contains(secret_value));
+        assert!(!format!("{:?}", core.settings().await.expect("settings")).contains(secret_value));
+
+        let response = core
+            .search(SearchRequest {
+                query: "linux".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search with prowlarr key");
+        assert_eq!(
+            response
+                .providers
+                .iter()
+                .find(|status| status.provider == ProviderId::Prowlarr)
+                .expect("prowlarr status")
+                .state,
+            SearchProviderState::Ok
+        );
+        assert!(!format!("{response:?}").contains(secret_value));
+        let prowlarr_input = factory
+            .inputs()
+            .into_iter()
+            .find(|input| input.provider == ProviderId::Prowlarr)
+            .expect("prowlarr built with key");
+        assert!(prowlarr_input.has_key);
+        assert_eq!(
+            prowlarr_input.url.as_deref(),
+            Some("https://prowlarr.example.test")
+        );
+        let infos = core.search_providers().await.expect("provider info");
+        let prowlarr_info = infos.get(2).expect("prowlarr info");
+        assert!(prowlarr_info.ready);
+        assert!(prowlarr_info.key_configured);
+
+        secrets.set_fail(Some("store"));
+        let error = core
+            .set_prowlarr_api_key(Secret::new("another-secret-value".to_owned()))
+            .await
+            .expect_err("store failure");
+        assert_eq!(
+            error,
+            CoreError::Secret {
+                operation: "store",
+                kind: "unavailable"
+            }
+        );
+        assert!(!format!("{error:?} {error}").contains("another-secret-value"));
+        secrets.set_fail(None);
+
+        secrets.set_fail(Some("load"));
+        let infos = core.search_providers().await.expect("provider info");
+        let prowlarr_info = infos.get(2).expect("prowlarr info");
+        assert!(!prowlarr_info.ready);
+        assert_eq!(prowlarr_info.reason, Some("secret_unavailable"));
+        assert!(!prowlarr_info.key_configured);
+        let torznab_info = infos.get(3).expect("torznab info");
+        assert!(!torznab_info.ready);
+        assert_eq!(torznab_info.reason, Some("secret_unavailable"));
+        let response = core
+            .search(SearchRequest {
+                query: "linux".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("keyed providers fail closed");
+        for provider in [ProviderId::Prowlarr, ProviderId::Torznab] {
+            let status = response
+                .providers
+                .iter()
+                .find(|status| status.provider == provider)
+                .expect("status");
+            assert_eq!(status.state, SearchProviderState::NotConfigured);
+            assert_eq!(status.reason, Some("secret_unavailable"));
+        }
+        assert!(matches!(
+            core.test_prowlarr_connection().await,
+            Err(CoreError::Secret {
+                operation: "load",
+                kind: "access_denied"
+            })
+        ));
+        secrets.set_fail(None);
+
+        core.clear_prowlarr_api_key().await.expect("clear key");
+        assert_eq!(secrets.get(PROWLARR_API_KEY_SECRET), None);
+        core.clear_prowlarr_api_key().await.expect("clear again");
+        assert_eq!(
+            core.test_prowlarr_connection().await,
+            Err(CoreError::Secret {
+                operation: "load",
+                kind: "not_configured"
+            })
+        );
+        secrets.set_fail(Some("delete"));
+        assert_eq!(
+            core.clear_prowlarr_api_key().await,
+            Err(CoreError::Secret {
+                operation: "delete",
+                kind: "unavailable"
+            })
+        );
+        secrets.set_fail(None);
+
+        core.set_search_settings(SearchSettings::default())
+            .await
+            .expect("default settings");
+        assert_eq!(
+            core.test_prowlarr_connection().await,
+            Err(CoreError::InvalidInput {
+                field: "prowlarr_url",
+                rule: "required"
+            })
+        );
+        assert_eq!(
+            core.test_torznab_connection().await,
+            Err(CoreError::InvalidInput {
+                field: "torznab_url",
+                rule: "required"
+            })
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_without_secret_store_reports_secret_unavailable() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let prowlarr = fake_provider(
+            ProviderId::Prowlarr,
+            SearchMode::Reply(Ok(ProviderSearchResult::default())),
+            download_error(),
+            calls.clone(),
+        );
+        let torznab = fake_provider(
+            ProviderId::Torznab,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::Torznab,
+                    "torznab-0",
+                    "Torznab keyless",
+                    InfoHash::from_bytes([45; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![prowlarr, torznab], None).await;
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: false,
+            internet_archive_enabled: false,
+            prowlarr_enabled: true,
+            prowlarr_url: Some("https://prowlarr.example.test".to_owned()),
+            torznab_enabled: true,
+            torznab_url: Some("https://torznab.example.test/api".to_owned()),
+        })
+        .await
+        .expect("search settings");
+        let infos = core.search_providers().await.expect("provider info");
+        let prowlarr_info = infos.get(2).expect("prowlarr info");
+        assert!(prowlarr_info.enabled);
+        assert!(!prowlarr_info.ready);
+        assert_eq!(prowlarr_info.reason, Some("secret_unavailable"));
+        assert!(!prowlarr_info.key_configured);
+        let torznab_info = infos.get(3).expect("torznab info");
+        assert!(torznab_info.enabled && torznab_info.ready);
+        assert!(!torznab_info.key_configured);
+
+        let response = core
+            .search(SearchRequest {
+                query: "keyless".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search");
+        assert_eq!(response.releases.len(), 1);
+        let prowlarr_status = response
+            .providers
+            .iter()
+            .find(|status| status.provider == ProviderId::Prowlarr)
+            .expect("prowlarr status");
+        assert_eq!(prowlarr_status.state, SearchProviderState::NotConfigured);
+        assert_eq!(prowlarr_status.reason, Some("secret_unavailable"));
+        assert_eq!(
+            calls.lock().expect("calls").len(),
+            1,
+            "torznab searched without a key, prowlarr did not run"
+        );
+        assert_eq!(
+            core.set_prowlarr_api_key(Secret::new("key-value".to_owned()))
+                .await,
+            Err(CoreError::Secret {
+                operation: "store",
+                kind: "unavailable"
+            })
+        );
+        assert_eq!(
+            core.clear_torznab_api_key().await,
+            Err(CoreError::Secret {
+                operation: "delete",
+                kind: "unavailable"
+            })
+        );
+        assert_eq!(
+            core.test_prowlarr_connection().await,
+            Err(CoreError::Secret {
+                operation: "load",
+                kind: "unavailable"
+            })
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[allow(clippy::too_many_lines)]
+    #[tokio::test]
+    async fn search_cancellation_supersedes_in_flight_and_clears_results() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let slow_ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::WaitForCancel,
+            download_error(),
+            calls.clone(),
+        );
+        let tcsv_hash = InfoHash::from_bytes([50; 20]);
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::TorrentsCsv,
+                    "tcsv-0",
+                    "CSV release",
+                    tcsv_hash,
+                )],
+                degraded: Vec::new(),
+            })),
+            Ok(SearchDownload::Magnet(magnet_uri(
+                tcsv_hash,
+                "DownloadedMagnet",
+            ))),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![slow_ia.clone(), tcsv], None).await;
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: true,
+            prowlarr_enabled: false,
+            prowlarr_url: None,
+            torznab_enabled: false,
+            torznab_url: None,
+        })
+        .await
+        .expect("search settings");
+
+        let first_core = core.clone();
+        let first = tokio::spawn(async move {
+            first_core
+                .search(SearchRequest {
+                    query: "alpha".to_owned(),
+                    providers: Vec::new(),
+                })
+                .await
+        });
+        slow_ia.entered.notified().await;
+        let second = core
+            .search(SearchRequest {
+                query: "beta".to_owned(),
+                providers: vec![ProviderId::TorrentsCsv],
+            })
+            .await
+            .expect("second search succeeds");
+        let first_result = tokio::time::timeout(Duration::from_secs(5), first)
+            .await
+            .expect("first search finished")
+            .expect("first join");
+        assert_eq!(first_result, Err(CoreError::SearchCancelled));
+        assert_eq!(second.query, "beta");
+        assert_eq!(second.releases.len(), 1);
+        assert_eq!(second.providers.len(), 1);
+        assert_eq!(second.releases.first().expect("result").result_id, "tcsv-0");
+
+        let snapshot = core
+            .download_search_result(ProviderId::TorrentsCsv, "tcsv-0")
+            .await
+            .expect("download active result");
+        assert_eq!(snapshot.info_hash, tcsv_hash);
+        assert_eq!(snapshot.name, "DownloadedMagnet");
+
+        core.cancel_search().expect("cancel idle");
+        assert_eq!(
+            core.download_search_result(ProviderId::TorrentsCsv, "tcsv-0")
+                .await,
+            Err(CoreError::SearchDownloadFailed {
+                code: CODE_SEARCH_DOWNLOAD_FAILED,
+                reason: "result_not_found",
+                retry_after_secs: None,
+            })
+        );
+
+        let third_core = core.clone();
+        let third = tokio::spawn(async move {
+            third_core
+                .search(SearchRequest {
+                    query: "gamma".to_owned(),
+                    providers: Vec::new(),
+                })
+                .await
+        });
+        slow_ia.entered.notified().await;
+        core.cancel_search().expect("cancel in-flight");
+        let third_result = tokio::time::timeout(Duration::from_secs(5), third)
+            .await
+            .expect("third search finished")
+            .expect("third join");
+        assert_eq!(third_result, Err(CoreError::SearchCancelled));
+
+        let fourth = core
+            .search(SearchRequest {
+                query: "delta".to_owned(),
+                providers: vec![ProviderId::TorrentsCsv],
+            })
+            .await
+            .expect("search after cancel");
+        assert_eq!(fourth.releases.len(), 1);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_download_adds_validated_torrent_and_magnet_results() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let torrent_hash = InfoHash::from_bytes([60; 20]);
+        let magnet_hash = InfoHash::from_bytes([61; 20]);
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::TorrentsCsv,
+                    "tcsv-0",
+                    "Torrent release",
+                    torrent_hash,
+                )],
+                degraded: Vec::new(),
+            })),
+            Ok(SearchDownload::Torrent(ValidatedTorrent {
+                bytes: torrent_bytes(torrent_hash, "TorrentName").into(),
+                info_hash: torrent_hash,
+            })),
+            calls.clone(),
+        );
+        let torznab = fake_provider(
+            ProviderId::Torznab,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::Torznab,
+                    "torznab-0",
+                    "Magnet release",
+                    magnet_hash,
+                )],
+                degraded: Vec::new(),
+            })),
+            Ok(SearchDownload::Magnet(magnet_uri(
+                magnet_hash,
+                "MagnetName",
+            ))),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![tcsv, torznab], None).await;
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: false,
+            prowlarr_enabled: false,
+            prowlarr_url: None,
+            torznab_enabled: true,
+            torznab_url: Some("https://torznab.example.test/api".to_owned()),
+        })
+        .await
+        .expect("search settings");
+        let response = core
+            .search(SearchRequest {
+                query: "downloads".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search");
+        assert_eq!(response.releases.len(), 2);
+
+        let torrent = core
+            .download_search_result(ProviderId::TorrentsCsv, "tcsv-0")
+            .await
+            .expect("download torrent bytes");
+        assert_eq!(torrent.info_hash, torrent_hash);
+        assert_eq!(torrent.name, "TorrentName");
+        let magnet = core
+            .download_search_result(ProviderId::Torznab, "torznab-0")
+            .await
+            .expect("download magnet");
+        assert_eq!(magnet.info_hash, magnet_hash);
+        assert_eq!(magnet.name, "MagnetName");
+        assert_eq!(core.list().await.expect("list").len(), 2);
+        let calls = calls.lock().expect("calls").clone();
+        assert!(calls.contains(&"download:torrents_csv:tcsv-0".to_owned()));
+        assert!(calls.contains(&"download:torznab:torznab-0".to_owned()));
+
+        assert_eq!(
+            core.download_search_result(ProviderId::TorrentsCsv, "missing")
+                .await,
+            Err(CoreError::SearchDownloadFailed {
+                code: CODE_SEARCH_DOWNLOAD_FAILED,
+                reason: "result_not_found",
+                retry_after_secs: None,
+            })
+        );
+
+        let filtered = core
+            .search(SearchRequest {
+                query: "downloads".to_owned(),
+                providers: vec![ProviderId::Torznab],
+            })
+            .await
+            .expect("filtered search");
+        assert_eq!(filtered.releases.len(), 1);
+        assert_eq!(
+            core.download_search_result(ProviderId::TorrentsCsv, "tcsv-0")
+                .await,
+            Err(CoreError::SearchDownloadFailed {
+                code: CODE_SEARCH_DOWNLOAD_FAILED,
+                reason: "result_not_found",
+                retry_after_secs: None,
+            })
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_download_maps_provider_errors_and_disabled_providers() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases: vec![release(
+                    ProviderId::TorrentsCsv,
+                    "tcsv-0",
+                    "Rate limited download",
+                    InfoHash::from_bytes([70; 20]),
+                )],
+                degraded: Vec::new(),
+            })),
+            Err(ProviderError::rate_limited("rate_limited", Some(30))),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![tcsv], None).await;
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: false,
+            prowlarr_enabled: false,
+            prowlarr_url: None,
+            torznab_enabled: false,
+            torznab_url: None,
+        })
+        .await
+        .expect("search settings");
+        core.search(SearchRequest {
+            query: "limited".to_owned(),
+            providers: Vec::new(),
+        })
+        .await
+        .expect("search");
+        assert_eq!(
+            core.download_search_result(ProviderId::TorrentsCsv, "tcsv-0")
+                .await,
+            Err(CoreError::SearchDownloadFailed {
+                code: CODE_SEARCH_RATE_LIMITED,
+                reason: "rate_limited",
+                retry_after_secs: Some(30),
+            })
+        );
+        core.set_search_settings(SearchSettings::default())
+            .await
+            .expect("disable provider");
+        assert_eq!(
+            core.download_search_result(ProviderId::TorrentsCsv, "tcsv-0")
+                .await,
+            Err(CoreError::SearchDownloadFailed {
+                code: CODE_SEARCH_DOWNLOAD_FAILED,
+                reason: "provider_disabled",
+                retry_after_secs: None,
+            })
+        );
+
+        // Provider construction failures are reported as typed provider failures.
+        let (missing_factory_core, _factory, _engine, _store) = start_with(Vec::new(), None).await;
+        missing_factory_core
+            .set_search_settings(SearchSettings {
+                torrents_csv_enabled: true,
+                internet_archive_enabled: false,
+                prowlarr_enabled: false,
+                prowlarr_url: None,
+                torznab_enabled: false,
+                torznab_url: None,
+            })
+            .await
+            .expect("search settings");
+        let response = missing_factory_core
+            .search(SearchRequest {
+                query: "missing".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("factory failure reported per provider");
+        let status = response
+            .providers
+            .iter()
+            .find(|status| status.provider == ProviderId::TorrentsCsv)
+            .expect("tcsv status");
+        assert_eq!(status.state, SearchProviderState::Failed);
+        assert_eq!(status.code, Some(CODE_SEARCH_PROVIDER_FAILED));
+        assert_eq!(status.reason, Some("fake_missing"));
+        assert!(response.partial);
+        missing_factory_core.shutdown().await.expect("shutdown");
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_caps_results_and_bounds_active_result_storage() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut releases = Vec::new();
+        for index in 0..210_u32 {
+            let mut item = release(
+                ProviderId::InternetArchive,
+                format!("ia-{index}"),
+                format!("Item {index}"),
+                InfoHash::from_bytes([80; 20]),
+            );
+            item.info_hash = None;
+            releases.push(item);
+        }
+        let ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::Reply(Ok(ProviderSearchResult {
+                releases,
+                degraded: Vec::new(),
+            })),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![ia], None).await;
+        let response = core
+            .search(SearchRequest {
+                query: "many".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search");
+        assert_eq!(SEARCH_RESULT_CAP, 200);
+        assert_eq!(response.releases.len(), SEARCH_RESULT_CAP);
+        assert_eq!(response.releases.first().expect("first").result_id, "ia-0");
+        assert_eq!(response.releases.last().expect("last").result_id, "ia-199");
+        assert_eq!(
+            response.providers.first().expect("status").result_count,
+            210
+        );
+        assert_eq!(
+            core.download_search_result(ProviderId::InternetArchive, "ia-200")
+                .await,
+            Err(CoreError::SearchDownloadFailed {
+                code: CODE_SEARCH_DOWNLOAD_FAILED,
+                reason: "result_not_found",
+                retry_after_secs: None,
+            })
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn search_provider_failures_keep_other_results_even_with_empty_success() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let ia = fake_provider(
+            ProviderId::InternetArchive,
+            SearchMode::Reply(Ok(ProviderSearchResult::default())),
+            download_error(),
+            calls.clone(),
+        );
+        let tcsv = fake_provider(
+            ProviderId::TorrentsCsv,
+            SearchMode::Reply(Err(provider_error(
+                ProviderErrorKind::Unavailable,
+                "timeout",
+            ))),
+            download_error(),
+            calls.clone(),
+        );
+        let (core, _factory, _engine, _store) = start_with(vec![ia, tcsv], None).await;
+        core.set_search_settings(SearchSettings {
+            torrents_csv_enabled: true,
+            internet_archive_enabled: true,
+            prowlarr_enabled: false,
+            prowlarr_url: None,
+            torznab_enabled: false,
+            torznab_url: None,
+        })
+        .await
+        .expect("search settings");
+        let response = core
+            .search(SearchRequest {
+                query: "empty".to_owned(),
+                providers: Vec::new(),
+            })
+            .await
+            .expect("search");
+        assert_eq!(response.releases.len(), 0);
+        assert!(response.partial);
+        assert_eq!(
+            response.providers.first().expect("ia").state,
+            SearchProviderState::Ok
+        );
+        let tcsv_status = response.providers.get(1).expect("tcsv");
+        assert_eq!(tcsv_status.state, SearchProviderState::Failed);
+        assert_eq!(tcsv_status.code, Some(CODE_SEARCH_UNAVAILABLE));
+        assert_eq!(tcsv_status.reason, Some("timeout"));
+        core.shutdown().await.expect("shutdown");
+    }
 }

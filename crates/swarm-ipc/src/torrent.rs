@@ -27,12 +27,17 @@ use swarm_domain::{
 use swarm_engine::{PeerConnectionKind, PeerState, TorrentFile as EngineTorrentFile};
 use swarm_store::StoreError;
 
+use crate::search::{SearchSettingsDto, search_core_error, search_settings_to_dto};
+
 /// Maximum number of bytes accepted for an in-memory `.torrent` file.
 pub const MAX_TORRENT_FILE_DTO_BYTES: usize = 16 * 1024 * 1024;
 
 /// Converts a [`CoreError`] into the canonical IPC error envelope.
 #[must_use]
 pub fn core_error(error: &CoreError) -> AppError {
+    if let Some(error) = search_core_error(error) {
+        return error;
+    }
     match error {
         CoreError::InvalidInput { field, rule } => AppError::invalid_request(field, rule),
         CoreError::TorrentNotFound { info_hash } => {
@@ -587,6 +592,8 @@ pub struct SettingsDto {
     pub advanced: AdvancedSettingsDto,
     /// Watch-folder settings.
     pub watch: WatchSettingsDto,
+    /// Search provider settings (never contains API keys).
+    pub search: SearchSettingsDto,
 }
 
 /// Label with its usage count.
@@ -1205,6 +1212,7 @@ pub fn settings_to_dto(settings: &AppSettings) -> SettingsDto {
             folder: path_string(&settings.watch.folder),
             output_folder: path_string(&settings.watch.output_folder),
         },
+        search: search_settings_to_dto(&settings.search),
     }
 }
 

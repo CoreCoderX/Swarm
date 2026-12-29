@@ -5,18 +5,18 @@ This is the engineering agent's own evidence, not human sign-off.
 
 ## Status summary
 
-| Item                                                        | Status                                               | Evidence                                                                                                |
-| ----------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| T4.1 provider trait, fail-closed transport, Prowlarr client | Done                                                 | `crates/swarm-search` unit/stub tests, Prowlarr contract fixtures                                       |
-| T4.2 built-in Torrents-CSV and Internet Archive providers   | Done                                                 | Hermetic fixture + loopback-stub tests; manual live check below                                         |
-| T4.3 Internet Archive web-seed downloads                    | Done (engine)                                        | `crates/swarm-engine/tests/web_seeds.rs` synthetic web-seed downloads                                   |
-| T4.4 search settings, secrets, orchestration, IPC and UI    | Pending at time of this entry; see final entry below | Added by T4.4 slice                                                                                     |
-| T4.5 generic Torznab provider                               | Done                                                 | `crates/swarm-search/src/torznab.rs` fixture + local stub tests                                         |
-| Live Prowlarr verification                                  | **Needs human verification**                         | No user Prowlarr URL/key in this batch; covered by recorded fixtures and the local Torznab stub         |
-| Live generic Torznab server verification                    | **Needs human verification**                         | Local stub covers `t=caps` and `t=search`; no user server in this batch                                 |
-| Live Internet Archive web-seed content download             | **Needs human verification**                         | Live search and `.torrent` download/validation ran (below); full content transfer not run in automation |
-| Manual screen-reader testing (Search + Settings)            | **Needs human verification**                         | Human-only; automated axe/Playwright checks do not replace it                                           |
-| T4.6 managed Prowlarr sidecar                               | Not approved, not started                            | H4 decision; no code                                                                                    |
+| Item                                                        | Status                       | Evidence                                                                                                |
+| ----------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| T4.1 provider trait, fail-closed transport, Prowlarr client | Done                         | `crates/swarm-search` unit/stub tests, Prowlarr contract fixtures                                       |
+| T4.2 built-in Torrents-CSV and Internet Archive providers   | Done                         | Hermetic fixture + loopback-stub tests; manual live check below                                         |
+| T4.3 Internet Archive web-seed downloads                    | Done (engine)                | `crates/swarm-engine/tests/web_seeds.rs` synthetic web-seed downloads                                   |
+| T4.4 search settings, secrets, orchestration, IPC and UI    | Done                         | Core/IPC/UI tests and Playwright `phase4.spec.ts` below (7 scenarios + axe)                             |
+| T4.5 generic Torznab provider                               | Done                         | `crates/swarm-search/src/torznab.rs` fixture + local stub tests                                         |
+| Live Prowlarr verification                                  | **Needs human verification** | No user Prowlarr URL/key in this batch; covered by recorded fixtures and the local Torznab stub         |
+| Live generic Torznab server verification                    | **Needs human verification** | Local stub covers `t=caps` and `t=search`; no user server in this batch                                 |
+| Live Internet Archive web-seed content download             | **Needs human verification** | Live search and `.torrent` download/validation ran (below); full content transfer not run in automation |
+| Manual screen-reader testing (Search + Settings)            | **Needs human verification** | Human-only; automated axe/Playwright checks do not replace it                                           |
+| T4.6 managed Prowlarr sidecar                               | Not approved, not started    | H4 decision; no code                                                                                    |
 
 ## Automated evidence (hermetic)
 
@@ -60,6 +60,36 @@ contacts a real provider.
 - `cargo clippy -p swarm-search --all-targets --all-features -j 2 -- -D
 warnings` and `cargo clippy -p swarm-engine --all-targets -j 2 -- -D
 warnings`: clean.
+
+### T4.4 search settings, secrets, orchestration, IPC, and UI
+
+- `cargo test -p swarm-search -p swarm-core -p swarm-ipc -p swarm-app
+--all-features -j 2`: `swarm-search` 35 passed; `swarm-core` 70 unit tests
+  (search orchestration, infohash dedupe, cancellation/supersede, opaque
+  download resolution, search settings validation, key store/clear/secret
+  errors, connection tests) plus `phase3_e2e` 1 passed; `swarm-ipc` 18 unit
+  tests (search DTO validation and stable error mapping that never echoes key
+  values); `swarm-app` 5 `ipc_roundtrip` tests (search commands, write-only key
+  status, key redaction in errors/responses/serialized settings, provider
+  readiness).
+- Rust gates: `cargo fmt --all -- --check`; `cargo clippy -p swarm-core -p
+swarm-ipc -p swarm-search -p swarm-app --all-targets --all-features -j 2 --
+-D warnings`; `cargo run -p swarm-app --bin export_bindings -j 2 -- --check`;
+  `cargo run -p xtask -j 2 -- hygiene` (341 files); `cargo run -p xtask -j 2 --
+secrets` (451 files); `cargo deny check`; `cargo audit` (exit 0 with two
+  configured allowed warnings) — all pass.
+- UI: `pnpm lint` (0 warnings), `pnpm format:check`, `pnpm typecheck`
+  (0 errors / 0 warnings across workspaces), `pnpm test` (`@swarm/ui` 169 tests
+  in 13 files; `@swarm/app` 150 tests in 19 files, including search view/store,
+  settings, error mapping, and mock IPC), and `pnpm --dir apps/app/ui build`
+  with `production-bundle: OK (29 files checked, no mock IPC markers)`.
+- Playwright: `e2e/phase4.spec.ts` 7 scenarios pass (default Internet Archive
+  search and download into Torrents, Torrents-CSV notice and partial failures,
+  empty/validation/unavailable/recovery states, hostile titles rendered as
+  escaped text with clamped wrapping plus axe, write-only Prowlarr/Torznab keys
+  and connection tests, all-providers-disabled needs-setup, dedupe/filters/
+  sort/in-flight cancel plus axe); full `playwright test --project=chromium`
+  45 passed; `playwright test --project=performance` 2 passed.
 
 Fixtures and their provenance are listed in `fixtures/search/README.md`;
 Prowlarr fixtures live in `fixtures/prowlarr/` (ADR-0005).

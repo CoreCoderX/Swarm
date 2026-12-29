@@ -3,7 +3,23 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { invoke } from "@tauri-apps/api/core";
 
-import { formatError, runSampleRoundtrip, toAppError } from "./index";
+import {
+  cancelSearch,
+  clearProwlarrKey,
+  downloadSearchResult,
+  formatError,
+  getSearchProviders,
+  getSettings,
+  listTorrents,
+  runSampleRoundtrip,
+  runSearch,
+  setProwlarrKey,
+  setSearchSettings,
+  setTorznabKey,
+  testProwlarrConnection,
+  testTorznabConnection,
+  toAppError,
+} from "./index";
 import { installMockIpc } from "./mock";
 
 const VALID_LABEL_LIMIT = 64;
@@ -117,5 +133,264 @@ describe("dev mock IPC", () => {
       message_key: "error.ipc.unavailable",
       details: {},
     });
+  });
+
+  test("search defaults, Internet Archive results, and query validation mirror the core", async () => {
+    const infos = await getSearchProviders();
+    expect(infos.find((info) => info.provider === "internet_archive")).toMatchObject({
+      enabled: true,
+      ready: true,
+    });
+    expect(infos.find((info) => info.provider === "torrents_csv")).toMatchObject({
+      enabled: false,
+      ready: false,
+    });
+    expect(infos.find((info) => info.provider === "prowlarr")).toMatchObject({
+      enabled: false,
+      ready: false,
+      keyConfigured: false,
+    });
+    expect(infos.find((info) => info.provider === "torznab")).toMatchObject({
+      enabled: false,
+      ready: false,
+      keyConfigured: false,
+    });
+    const settings = await getSettings();
+    expect(settings.search).toEqual({
+      torrentsCsvEnabled: false,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: false,
+      prowlarrUrl: null,
+      torznabEnabled: false,
+      torznabUrl: null,
+    });
+
+    const response = await runSearch({ query: "  ubuntu  ", providers: [] });
+    expect(response.query).toBe("ubuntu");
+    expect(response.partial).toBe(false);
+    expect(response.providers).toHaveLength(4);
+    expect(response.providers.find((entry) => entry.provider === "internet_archive")).toMatchObject(
+      { state: "ok", resultCount: 3 },
+    );
+    expect(response.providers.find((entry) => entry.provider === "torrents_csv")).toMatchObject({
+      state: "disabled",
+    });
+    expect(response.releases).toHaveLength(3);
+    for (const release of response.releases) {
+      expect(release.provider).toBe("internet_archive");
+      expect(release.infoHash).toBeNull();
+      expect(release.isMagnet).toBe(false);
+      expect(release.sizeBytes).not.toBeNull();
+      expect(release.publishedUnixSecs).not.toBeNull();
+    }
+
+    const empty = await runSearch({ query: "empty shelf", providers: [] });
+    expect(empty.releases).toHaveLength(0);
+    expect(empty.providers.find((entry) => entry.provider === "internet_archive")).toMatchObject({
+      state: "ok",
+      resultCount: 0,
+    });
+
+    const hostile = await runSearch({ query: "hostile archive", providers: [] });
+    expect(hostile.releases.some((release) => release.title.includes("<img"))).toBe(true);
+
+    await expect(runSearch({ query: "   ", providers: [] })).rejects.toMatchObject({
+      code: "search_invalid_query",
+      message_key: "error.search.invalid_query",
+      details: { field: "query", rule: "empty" },
+    });
+    await expect(runSearch({ query: "bad\u0007query", providers: [] })).rejects.toMatchObject({
+      code: "search_invalid_query",
+      details: { field: "query", rule: "control_character" },
+    });
+    await expect(runSearch({ query: "x".repeat(129), providers: [] })).rejects.toMatchObject({
+      code: "search_invalid_query",
+      details: { field: "query", rule: "too_long" },
+    });
+    await expect(runSearch({ query: "x", providers: ["bogus"] })).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "providers", rule: "invalid" },
+    });
+    await expect(runSearch({ query: "unavailable archive", providers: [] })).rejects.toMatchObject({
+      code: "search_unavailable",
+    });
+  });
+
+  test("api keys stay write-only and search settings validate URLs before saving", async () => {
+    await expect(setProwlarrKey("")).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "api_key", rule: "empty" },
+    });
+    await expect(setProwlarrKey("a".repeat(1025))).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "api_key", rule: "too_long" },
+    });
+    await expect(setProwlarrKey(" leading")).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "api_key", rule: "invalid_character" },
+    });
+
+    const secret = "super-secret-prowlarr-key-123";
+    await setProwlarrKey(secret);
+    await setTorznabKey("torznab-secret-456");
+
+    let infos = await getSearchProviders();
+    expect(infos.find((info) => info.provider === "prowlarr")?.keyConfigured).toBe(true);
+    expect(infos.find((info) => info.provider === "torznab")?.keyConfigured).toBe(true);
+    expect(JSON.stringify(infos)).not.toContain(secret);
+    expect(JSON.stringify(infos)).not.toContain("torznab-secret-456");
+    expect(JSON.stringify(await getSettings())).not.toContain(secret);
+
+    await expect(testProwlarrConnection()).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "prowlarr_url", rule: "required" },
+    });
+    await expect(testTorznabConnection()).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "torznab_url", rule: "required" },
+    });
+
+    await expect(
+      setSearchSettings({
+        torrentsCsvEnabled: false,
+        internetArchiveEnabled: true,
+        prowlarrEnabled: false,
+        prowlarrUrl: "ftp://127.0.0.1:9696",
+        torznabEnabled: false,
+        torznabUrl: null,
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "prowlarr_url", rule: "scheme" },
+    });
+    await expect(
+      setSearchSettings({
+        torrentsCsvEnabled: false,
+        internetArchiveEnabled: true,
+        prowlarrEnabled: false,
+        prowlarrUrl: "http://127.0.0.1:9696/?apikey=leak",
+        torznabEnabled: false,
+        torznabUrl: null,
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "prowlarr_url", rule: "query_or_fragment" },
+    });
+    await expect(
+      setSearchSettings({
+        torrentsCsvEnabled: false,
+        internetArchiveEnabled: true,
+        prowlarrEnabled: true,
+        prowlarrUrl: "   ",
+        torznabEnabled: false,
+        torznabUrl: null,
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "prowlarr_url", rule: "required" },
+    });
+
+    const saved = await setSearchSettings({
+      torrentsCsvEnabled: true,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: true,
+      prowlarrUrl: "  http://127.0.0.1:9696  ",
+      torznabEnabled: true,
+      torznabUrl: "https://indexer.example.test/api",
+    });
+    expect(saved.search).toEqual({
+      torrentsCsvEnabled: true,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: true,
+      prowlarrUrl: "http://127.0.0.1:9696",
+      torznabEnabled: true,
+      torznabUrl: "https://indexer.example.test/api",
+    });
+
+    const prowlarr = await testProwlarrConnection();
+    expect(prowlarr.appName).toBe("Prowlarr");
+    expect(JSON.stringify(prowlarr)).not.toContain(secret);
+    const torznab = await testTorznabConnection();
+    expect(torznab.appName).toBe("Torznab");
+
+    await clearProwlarrKey();
+    infos = await getSearchProviders();
+    expect(infos.find((info) => info.provider === "prowlarr")?.keyConfigured).toBe(false);
+    expect(infos.find((info) => info.provider === "torznab")?.keyConfigured).toBe(true);
+  });
+
+  test("partial failures, shared infohash results, downloads, and cancellation", async () => {
+    await setSearchSettings({
+      torrentsCsvEnabled: true,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: false,
+      prowlarrUrl: null,
+      torznabEnabled: true,
+      torznabUrl: "https://indexer.example.test/api",
+    });
+
+    const partial = await runSearch({ query: "partial archive", providers: [] });
+    expect(partial.partial).toBe(true);
+    expect(partial.providers.find((entry) => entry.provider === "torrents_csv")).toMatchObject({
+      state: "failed",
+      code: "search_rate_limited",
+      retryAfterSecs: 30,
+    });
+    expect(partial.providers.find((entry) => entry.provider === "torznab")).toMatchObject({
+      state: "failed",
+      code: "search_rate_limited",
+    });
+    expect(partial.providers.find((entry) => entry.provider === "internet_archive")).toMatchObject({
+      state: "ok",
+      resultCount: 3,
+    });
+    expect(partial.releases.every((release) => release.provider === "internet_archive")).toBe(true);
+
+    const combined = await runSearch({ query: "ubuntu", providers: [] });
+    expect(combined.partial).toBe(false);
+    const torrents = combined.releases.filter((release) => release.provider === "torrents_csv");
+    const torznab = combined.releases.filter((release) => release.provider === "torznab");
+    expect(torrents).toHaveLength(3);
+    expect(torznab).toHaveLength(3);
+    expect(torrents[0]?.infoHash).toBe(torznab[0]?.infoHash);
+
+    const iaRelease = combined.releases.find((release) => release.provider === "internet_archive");
+    expect(iaRelease).toBeDefined();
+    if (iaRelease === undefined) {
+      return;
+    }
+    const added = await downloadSearchResult("internet_archive", iaRelease.resultId);
+    expect(added.infoHash).toMatch(/^[0-9a-f]{40}$/u);
+    const torrentsAfter = await listTorrents();
+    expect(torrentsAfter.some((torrent) => torrent.infoHash === added.infoHash)).toBe(true);
+
+    await expect(downloadSearchResult("prowlarr", "missing")).rejects.toMatchObject({
+      code: "search_download_failed",
+      details: { reason: "result_not_found" },
+    });
+
+    await setSearchSettings({
+      torrentsCsvEnabled: false,
+      internetArchiveEnabled: true,
+      prowlarrEnabled: false,
+      prowlarrUrl: null,
+      torznabEnabled: false,
+      torznabUrl: "https://indexer.example.test/api",
+    });
+    const torrentsRelease = torrents[0];
+    expect(torrentsRelease).toBeDefined();
+    if (torrentsRelease === undefined) {
+      return;
+    }
+    await expect(
+      downloadSearchResult("torrents_csv", torrentsRelease.resultId),
+    ).rejects.toMatchObject({
+      code: "search_download_failed",
+      details: { reason: "provider_disabled" },
+    });
+
+    const slow = runSearch({ query: "slow archive", providers: [] });
+    await cancelSearch();
+    await expect(slow).rejects.toMatchObject({ code: "search_cancelled" });
   });
 });

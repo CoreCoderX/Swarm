@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Search (Phase 4, T4.1–T4.5; ADR-0014, ADR-0015): the Search screen
+  (`/search`) searches enabled providers with a debounced query, in-flight
+  cancellation, provider/category filters, seeders/size/age sorting,
+  infohash deduplication, provider health badges and per-provider failure
+  reporting, loading/empty/error/needs-setup states, and one-tap Download into
+  Torrents; hostile titles are rendered as plain text. Internet Archive is
+  enabled by default, Torrents-CSV is disabled by default behind an explicit
+  third-party notice, and optional user-configured Prowlarr and generic
+  Torznab providers are disabled by default with write-only API-key fields and
+  "Test connection" in Settings. Provider, torrent-fetch, and web-seed requests
+  honor the configured explicit SOCKS5 proxy and interface binding fail-closed
+  with no implicit system/environment proxy fallback. BEP 19 web-seed
+  downloads are supported through a minimal vendored librqbit patch.
 - Torrent management (Phase 3, T3.1–T3.6; ADR-0013): the Torrents screen
   replaces the Home placeholder at `/` with a virtualized queue list (search,
   state and label filters, single-row selection, move up/down, pause/resume/

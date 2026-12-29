@@ -1892,3 +1892,39 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Sources: ADR-0014, ADR-0005, ADR-0015, fixtures/prowlarr/ (captured 2026-12-27), live provider probes documented in ADR-0014.
 - Commit: this commit (T4.4 settings/secrets/orchestration/IPC/UI remains next).
 - Next: T4.4 SearchSettings, SecretStore keys, core orchestration, IPC DTOs/commands/bindings, Svelte Search screen and Settings Search section, tests and gate evidence.
+
+## 2026-12-29 20:50 - T4.4 Search settings, secrets, orchestration, IPC and UI - Done
+- Last job done: completed the T4.4 slice: `SearchSettings` persisted as
+  `settings.search.v1` (Internet Archive on by default; Torrents-CSV, Prowlarr
+  and generic Torznab off by default; validated optional Prowlarr/Torznab URLs);
+  Prowlarr/Torznab API keys stored only through `SecretStore` under
+  `prowlarr.api_key`/`torznab.api_key` with write-only set/clear IPC and
+  boolean-only `keyConfigured` status; core search orchestration (concurrent
+  providers, supersede/cancel generations, per-provider status/degraded
+  indexers, infohash dedupe with highest seeders winning and merged
+  provider/source labels, 50 per-provider / 200 aggregate caps, opaque
+  `(provider, result_id)` download resolution with torrent byte validation,
+  connection tests); 11 typed IPC commands and regenerated bindings; Search
+  screen (300 ms debounce, cancel, provider/category filters, seeders/size/age
+  sort, defensive dedupe, health badges, partial-failure banner, all states,
+  one-tap Download, plain-text hostile titles) and Settings Search section
+  (toggles, Torrents-CSV notice, optional URLs, write-only key fields, Test
+  connection); mock IPC triggers and i18n/error catalog updates.
+  Session fixes after the first Playwright run: `SearchStore` records
+  `responseReceivedAtMs` for relative publication ages (new Vitest test),
+  result titles are `h2` for heading order, and the "Newest" sort expectation
+  matches the core winner-timestamp merge rule.
+- Files: apps/app/src-tauri/src/{ipc.rs,state.rs}, apps/app/src-tauri/tests/ipc_roundtrip.rs, crates/swarm-core/src/{core.rs,core/search.rs,core_tests.rs,error.rs,lib.rs,settings.rs}, crates/swarm-core/Cargo.toml, crates/swarm-ipc/src/{search.rs,lib.rs,torrent.rs}, crates/swarm-ipc/Cargo.toml, crates/swarm-search/src/model.rs, Cargo.lock, apps/app/ui/src/lib/features/search/**, apps/app/ui/src/lib/features/settings/{SearchSection.svelte,SettingsScreen.svelte,settingsForm.ts,settingsStore.test.ts}, apps/app/ui/src/lib/ipc/{bindings.ts,index.ts,mock.ts,mock.test.ts,errors.ts,errors.test.ts}, apps/app/ui/src/lib/i18n/messages.ts, apps/app/ui/src/lib/state/settings.svelte.ts, apps/app/ui/src/routes/(app)/+layout.svelte, apps/app/ui/src/routes/(app)/search/+page.svelte, apps/app/ui/e2e/phase4.spec.ts, docs/architecture.md, docs/reviews/phase-4/README.md, docs/security/threat-model.md, TASK.md, CHANGELOG.md, PROGRESS.md.
+- Verified (Windows 11, in this session, on final code):
+  - `cargo fmt --all -- --check` → exit 0.
+  - `cargo clippy -p swarm-core -p swarm-ipc -p swarm-search -p swarm-app --all-targets --all-features -j 2 -- -D warnings` → exit 0.
+  - `cargo test -p swarm-search -p swarm-core -p swarm-ipc -p swarm-app --all-features -j 2` → exit 0: `swarm-search` 35 passed; `swarm-core` 70 unit tests + `phase3_e2e` 1 passed; `swarm-ipc` 18 unit tests; `swarm-app` 5 `ipc_roundtrip` tests; 0 ignored.
+  - `cargo run -p swarm-app --bin export_bindings -j 2 -- --check` → exit 0 (bindings current).
+  - `cargo run -p xtask -j 2 -- hygiene` → `hygiene: OK (341 files scanned)`; `cargo run -p xtask -j 2 -- secrets` → `secrets: OK (451 files scanned)`.
+  - `cargo deny check` → `advisories ok, bans ok, licenses ok, sources ok`; `cargo audit` → exit 0, 0 vulnerabilities (2 configured allowed warnings: chrono unmaintained, field-offset yanked).
+  - `pnpm lint` → exit 0; `pnpm format:check` → exit 0; `pnpm typecheck` → 0 errors / 0 warnings; `pnpm test` → `@swarm/ui` 13 files / 169 passed, `@swarm/app` 19 files / 150 passed; `pnpm --dir apps/app/ui build` → exit 0 with `production-bundle: OK (29 files checked, no mock IPC markers)`.
+  - `pnpm --filter @swarm/app exec playwright test --project=chromium e2e/phase4.spec.ts` → 7 passed; full `playwright test --project=chromium` → 45 passed; `playwright test --project=performance` → 2 passed.
+- Not verified: live Prowlarr (no configured endpoint/credentials), live generic Torznab server, full live Archive.org web-seed content download, and manual screen-reader testing of Search/Settings — all recorded as Needs human verification in `docs/reviews/phase-4/README.md`; branch push/PR and GitHub Actions CI results to be recorded in the next entry.
+- Sources: ADR-0014, ADR-0015, ADR-0005, `docs/reviews/phase-4/README.md`, `docs/architecture.md`, `TASK.md` T4.1–T4.5, `AGENTS.md` §§0.5/4/5/12/16.
+- Commit: this commit (docs and gate evidence folded in).
+- Next: push `phase/4-search`, open PR to `main`, verify all six CI jobs, append CI evidence, clean temporary files and large build cache, then stop at the Phase 4 gate awaiting human approval.
