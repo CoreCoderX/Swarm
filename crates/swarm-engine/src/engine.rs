@@ -1692,7 +1692,14 @@ fn build_http_client(config: &EngineConfig) -> Result<reqwest::Client, EngineErr
         let proxy = reqwest::Proxy::all(proxy_url).map_err(start_error)?;
         builder = builder.proxy(proxy);
     }
-    builder = bind_http_client(builder, config)?;
+    #[cfg(not(windows))]
+    {
+        builder = bind_http_client(builder, config);
+    }
+    #[cfg(windows)]
+    {
+        builder = bind_http_client(builder, config)?;
+    }
     builder.build().map_err(start_error)
 }
 
@@ -1700,10 +1707,10 @@ fn build_http_client(config: &EngineConfig) -> Result<reqwest::Client, EngineErr
 fn bind_http_client(
     builder: reqwest::ClientBuilder,
     config: &EngineConfig,
-) -> Result<reqwest::ClientBuilder, EngineError> {
+) -> reqwest::ClientBuilder {
     match config.bind_device_name.as_deref() {
-        Some(name) => Ok(builder.interface(name)),
-        None => Ok(builder),
+        Some(name) => builder.interface(name),
+        None => builder,
     }
 }
 
