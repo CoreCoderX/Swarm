@@ -1,426 +1,335 @@
 {
   "mode": "launch3",
-  "date": "2026-12-29T04:33:04.457Z",
+  "date": "2026-12-29T09:08:59.274Z",
   "platform": "win32",
   "checks": [
     {
-      "name": "restart boot: isTauri, no mock, title",
-      "ok": true
-    },
-    {
-      "name": "restart boot: persisted dark/compact appearance applied",
+      "name": "boot: environment under proxy",
       "ok": true,
       "detail": {
-        "theme": "dark",
-        "density": "compact"
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "hasMetadata": true,
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
       }
     },
     {
-      "name": "restart: seeded torrents restored as Seeding with real data",
+      "name": "proxy: app booted with SOCKS5 proxy persisted",
+      "ok": true,
+      "detail": "Torrents - Swarm"
+    },
+    {
+      "name": "proxy: settings restored with DHT off and proxy supporting hint",
+      "ok": true
+    },
+    {
+      "name": "proxy: app peer listener port is not listening (incoming disabled)",
+      "ok": true,
+      "detail": {
+        "port": 51414,
+        "connected": false
+      }
+    },
+    {
+      "name": "proxy: torrent with HTTP + UDP trackers added",
+      "ok": true
+    },
+    {
+      "name": "proxy: HTTP tracker reports Working through the SOCKS proxy",
       "ok": true,
       "detail": [
-        {
-          "name": "Sample Album",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Album",
-          "labels": ["1080p"],
-          "seedGoal": {
-            "ratio": 2.5,
-            "timeMinutes": 120,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 180278
-        },
-        {
-          "name": "Sample Two",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Two",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 53248
-        },
-        {
-          "name": "Sample Three",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Three",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 24576
-        },
-        {
-          "name": "Sintel",
-          "state": "downloading",
-          "progress": 6.639536155213093,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 8585079
-        },
-        {
-          "name": "Sample Four",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 20480
-        }
+        "Status: Working",
+        "Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."
       ]
     },
     {
-      "name": "restart: labels persisted (1080p only after deletion)",
-      "ok": true,
-      "detail": ["1080p"]
-    },
-    {
-      "name": "restart: per-torrent seed goal override persisted (2.5 / 120)",
-      "ok": true,
-      "detail": {
-        "ratio": 2.5,
-        "timeMinutes": 120,
-        "action": "pause"
-      }
-    },
-    {
-      "name": "restart: Sintel and watch-folder torrents restored with save paths",
-      "ok": true,
-      "detail": {
-        "sintel": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test",
-        "four": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out",
-        "sintelState": "downloading"
-      }
-    },
-    {
-      "name": "restart: session-started with proxy config restored Sintel as downloading (proxy applied at engine start)",
-      "ok": true,
-      "detail": {
-        "state": "downloading",
-        "progressBytes": 8585079
-      }
-    },
-    {
-      "name": "restart: Sintel piece map persisted from partial download",
-      "ok": true,
-      "detail": {
-        "have": 66,
-        "total": 987
-      }
-    },
-    {
-      "name": "restart settings UI: connection port 51413 + proxy persisted",
-      "ok": true,
-      "detail": {
-        "port": "51413",
-        "proxy": "socks5h://127.0.0.1:1080",
-        "iface": ""
-      }
-    },
-    {
-      "name": "restart settings UI: UPnP switch persisted on",
-      "ok": true
-    },
-    {
-      "name": "restart settings UI: speed limits + schedule persisted",
-      "ok": true,
-      "detail": {
-        "download": "256",
-        "upload": "64",
-        "scheduleEnabled": true,
-        "mon": true,
-        "tue": false,
-        "start": "01:00",
-        "end": "08:00"
-      }
-    },
-    {
-      "name": "restart settings UI: queue limits 2/4 persisted",
-      "ok": true,
-      "detail": {
-        "downloads": "2",
-        "seeds": "4"
-      }
-    },
-    {
-      "name": "restart settings UI: seeding goal 1.5/60 persisted",
-      "ok": true,
-      "detail": {
-        "ratio": "1.5",
-        "time": "60"
-      }
-    },
-    {
-      "name": "restart settings UI: completion actions persisted (run program on, notify toggled off)",
-      "ok": true,
-      "detail": {
-        "runProgram": true,
-        "notify": false,
-        "program": "cmd.exe",
-        "args": "/c echo done"
-      }
-    },
-    {
-      "name": "restart settings UI: paths + watch folder persisted",
-      "ok": true,
-      "detail": {
-        "root": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads",
-        "watchEnabled": true,
-        "folder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch",
-        "output": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out"
-      }
-    },
-    {
-      "name": "restart settings UI: dark + compact radios checked",
-      "ok": true
-    },
-    {
-      "name": "restart settings UI: advanced handshake checks 2048 persisted",
-      "ok": true,
-      "detail": "2048"
-    },
-    {
-      "name": "restart settings UI: labels list shows 1080p only (deleted movies stays deleted)",
-      "ok": true
-    },
-    {
-      "name": "restart settings backend: proxy, port, UI, watch, speed all persisted",
-      "ok": true,
-      "detail": {
-        "network": {
-          "listenPort": 51413,
-          "listenMode": "tcpAndUtp",
-          "enableDht": true,
-          "enableTrackers": true,
-          "enableLocalDiscovery": true,
-          "enableUpnp": true,
-          "proxyUrl": "socks5h://127.0.0.1:1080",
-          "bindDeviceName": null
-        },
-        "ui": {
-          "theme": "dark",
-          "density": "compact",
-          "direction": "ltr"
-        },
-        "watch": {
-          "enabled": true,
-          "folder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch",
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out"
-        }
-      }
-    },
-    {
-      "name": "restart settings: proxy cleared and persisted",
-      "ok": true,
-      "detail": null
-    },
-    {
-      "name": "restart settings: appearance restored to light/comfortable",
-      "ok": true
-    },
-    {
-      "name": "restart details: label, ratio goal, time goal restored",
-      "ok": true,
-      "detail": {
-        "labelsValue": "1080p",
-        "ratioValue": "2.5",
-        "timeValue": "120"
-      }
-    },
-    {
-      "name": "remove dialog: names torrent and offers keep/delete choices",
-      "ok": true
-    },
-    {
-      "name": "remove dialog: Cancel keeps the torrent",
-      "ok": true
-    },
-    {
-      "name": "remove keep files: row removed and source files remain on disk",
-      "ok": true
-    },
-    {
-      "name": "remove and delete files: Sintel partial download files deleted from disk",
-      "ok": true,
-      "detail": {
-        "beforeCount": 11,
-        "afterCount": 0,
-        "before": [
-          "poster.jpg",
-          "Sintel.de.srt",
-          "Sintel.en.srt",
-          "Sintel.es.srt",
-          "Sintel.fr.srt",
-          "Sintel.it.srt",
-          "Sintel.mp4",
-          "Sintel.nl.srt",
-          "Sintel.pl.srt",
-          "Sintel.pt.srt",
-          "Sintel.ru.srt"
-        ]
-      }
-    },
-    {
-      "name": "remove and delete files: watch-folder torrent data deleted",
-      "ok": true
-    },
-    {
-      "name": "remove and delete files: seed-source data deleted from disk",
-      "ok": true
-    },
-    {
-      "name": "remove: only Sample Album remains and stays Seeding",
+      "name": "proxy: UDP tracker reports Disabled fail-closed",
       "ok": true,
       "detail": [
-        {
-          "name": "Sample Album",
-          "state": "seeding"
-        }
+        "Status: Working",
+        "Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."
       ]
     },
     {
-      "name": "launch3: no CSP violations",
+      "name": "proxy: download completed via SOCKS (tracker + peer traffic)",
       "ok": true,
-      "detail": []
+      "detail": {
+        "state": "seeding",
+        "downloadedBytes": 2097152
+      }
     },
     {
-      "name": "launch3: no console/page errors",
+      "name": "proxy: default download root used on restart",
       "ok": true,
-      "detail": []
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer"
+    },
+    {
+      "name": "proxy: tracker hostname resolved by the SOCKS proxy (socks5h)",
+      "ok": true,
+      "detail": [
+        "ip:127.0.0.1:50597",
+        "domain:verify-tracker.swarm.test:18081",
+        "ip:198.51.100.10:50325",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081"
+      ]
+    },
+    {
+      "name": "proxy: peer connection tunneled through the SOCKS proxy",
+      "ok": true,
+      "detail": [
+        "ip:127.0.0.1:50597",
+        "domain:verify-tracker.swarm.test:18081",
+        "ip:198.51.100.10:50325",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081"
+      ]
+    },
+    {
+      "name": "proxy: HTTP tracker reached through proxy",
+      "ok": true,
+      "detail": [
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&event=started&port=4240&uploaded=0&downloaded=0&left=2097152&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=491520&left=1605632&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=786432&left=1310720&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1048576&left=1048576&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1310720&left=786432&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1572864&left=524288&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1835008&left=262144&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=6842301 HTTP/1.1"
+      ]
+    },
+    {
+      "name": "proxy: UDP tracker trap received zero datagrams",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "proxy: listener stays disabled while proxied",
+      "ok": true,
+      "detail": {
+        "port": 51414,
+        "connected": false
+      }
+    },
+    {
+      "name": "settings: kill switch enabled on disconnected Windows interface Ethernet, proxy cleared",
+      "ok": true
+    },
+    {
+      "name": "kill switch: saving on disconnected Ethernet pauses the active seeding torrent",
+      "ok": true,
+      "detail": {
+        "state": "paused",
+        "interface": "Ethernet",
+        "name": "Proxied Peer"
+      }
     }
   ],
   "failures": [],
+  "consoleEntries": [],
+  "pageErrors": [],
   "extra": {
-    "restored": {
-      "rows": [
-        {
-          "name": "Sample Album",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Album",
-          "labels": ["1080p"],
-          "seedGoal": {
-            "ratio": 2.5,
-            "timeMinutes": 120,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 180278
-        },
-        {
-          "name": "Sample Two",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Two",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 53248
-        },
-        {
-          "name": "Sample Three",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Three",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 24576
-        },
-        {
-          "name": "Sintel",
-          "state": "downloading",
-          "progress": 6.639536155213093,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 8585079
-        },
-        {
-          "name": "Sample Four",
-          "state": "seeding",
-          "progress": 100,
-          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out",
-          "labels": [],
-          "seedGoal": {
-            "ratio": 1.5,
-            "timeMinutes": 60,
-            "action": "pause"
-          },
-          "forceStart": false,
-          "progressBytes": 20480
+    "proxiedHelper": {
+      "INFO_HASH": "f29c8401516132a49648399b727693ba5eb2b979",
+      "SEEDER_ADDR": "127.0.0.1:50325"
+    },
+    "boot": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "hasMetadata": true,
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+    },
+    "proxyTrackerStatuses": [
+      "Status: Working",
+      "Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."
+    ],
+    "proxyRow": {
+      "infoHash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "name": "Proxied Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer",
+      "queuePosition": 1,
+      "state": "seeding",
+      "forceStart": false,
+      "totalBytes": 2097152,
+      "progressBytes": 2097152,
+      "downloadedBytes": 2097152,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 276533,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798535325439,
+      "rateLimits": null
+    },
+    "proxyGeneral": {
+      "Info hash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "State": "Seeding",
+      "Size": "2 MiB",
+      "Progress": "100%",
+      "Ratio": "0.00",
+      "Downloaded": "2 MiB",
+      "Uploaded": "0 B",
+      "Queue position": "2",
+      "Speed": "270.1 KiB/s / 0 B/s",
+      "Added": "Dec 29, 2026, 2:38 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer"
+    },
+    "socksLog": [
+      {
+        "label": "ip:127.0.0.1:50597",
+        "mapped": null
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
         }
-      ]
-    },
-    "removed": {
-      "keepFilesStillOnDisk": true,
-      "sintelFilesBefore": [
-        "poster.jpg",
-        "Sintel.de.srt",
-        "Sintel.en.srt",
-        "Sintel.es.srt",
-        "Sintel.fr.srt",
-        "Sintel.it.srt",
-        "Sintel.mp4",
-        "Sintel.nl.srt",
-        "Sintel.pl.srt",
-        "Sintel.pt.srt",
-        "Sintel.ru.srt"
-      ],
-      "sintelFilesAfter": []
+      },
+      {
+        "label": "ip:198.51.100.10:50325",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 50325
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      }
+    ],
+    "trackerLog": [
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&event=started&port=4240&uploaded=0&downloaded=0&left=2097152&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=491520&left=1605632&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=786432&left=1310720&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1048576&left=1048576&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1310720&left=786432&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1572864&left=524288&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=1835008&left=262144&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=6842301 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-%0FD%81%26%D6UV%BB%BBN%B0%9A&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=6842301 HTTP/1.1"
+    ],
+    "udpPacketCount": 0,
+    "killSwitchRuntimeRow": {
+      "infoHash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "name": "Proxied Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer",
+      "queuePosition": 1,
+      "state": "paused",
+      "forceStart": false,
+      "totalBytes": 2097152,
+      "progressBytes": 2097152,
+      "downloadedBytes": 2097152,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798535325439,
+      "rateLimits": null
     }
-  },
-  "consoleEntries": [
-    {
-      "type": "warning",
-      "text": "[TAURI] Couldn't find callback id 1201352440. This might happen when the app is reloaded while Rust is running an asynchronous operation."
-    },
-    {
-      "type": "warning",
-      "text": "[TAURI] Couldn't find callback id 1201352440. This might happen when the app is reloaded while Rust is running an asynchronous operation."
-    },
-    {
-      "type": "warning",
-      "text": "[TAURI] Couldn't find callback id 1201352440. This might happen when the app is reloaded while Rust is running an asynchronous operation."
-    },
-    {
-      "type": "warning",
-      "text": "[TAURI] Couldn't find callback id 1201352440. This might happen when the app is reloaded while Rust is running an asynchronous operation."
-    }
-  ]
+  }
 }

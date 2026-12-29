@@ -23,6 +23,7 @@ const SKIPPED_DIRS: &[&str] = &[
     ".pnpm-store",
     "gen",
     ".tauri",
+    "vendor",
 ];
 
 const SKIPPED_EXTENSIONS: &[&str] = &[

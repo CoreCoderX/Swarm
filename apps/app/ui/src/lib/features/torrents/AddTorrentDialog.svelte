@@ -16,7 +16,14 @@
     type TorrentPreviewDto,
   } from "#lib/ipc/index.ts";
 
-  import { parseTrackerLines, selectedBytes, sortedSelection } from "./torrentView.ts";
+  import {
+    FILE_PRIORITIES,
+    filePriorityLabelKey,
+    isFilePriority,
+    parseTrackerLines,
+    selectedBytes,
+    type FilePriority,
+  } from "./torrentView.ts";
 
   type AddMode = "file" | "magnet" | "url";
 
@@ -46,6 +53,7 @@
   let forceStart = $state(false);
   let preview = $state<TorrentPreviewDto | null>(null);
   const selected = new SvelteSet<number>();
+  let priorities = $state<Record<number, FilePriority>>({});
   let errors = $state<Record<string, string>>({});
   let generalError = $state("");
   let previewing = $state(false);
@@ -82,6 +90,28 @@
   function invalidatePreview(): void {
     preview = null;
     selected.clear();
+    priorities = {};
+    clearError("files");
+  }
+
+  function priorityFor(index: number): FilePriority {
+    if (!selected.has(index)) {
+      return "skip";
+    }
+    const value = priorities[index];
+    return value === undefined || value === "skip" ? "normal" : value;
+  }
+
+  function setFilePriority(index: number, raw: string): void {
+    if (!isFilePriority(raw)) {
+      return;
+    }
+    priorities = { ...priorities, [index]: raw };
+    if (raw === "skip") {
+      selected.delete(index);
+    } else {
+      selected.add(index);
+    }
     clearError("files");
   }
 
@@ -179,12 +209,16 @@
       const result = await previewTorrent(request);
       preview = result;
       selected.clear();
+      const initial: Record<number, FilePriority> = {};
       for (const file of result.files) {
         selected.add(file.index);
+        initial[file.index] = isFilePriority(file.priority) ? file.priority : "normal";
       }
+      priorities = initial;
     } catch (caught) {
       preview = null;
       selected.clear();
+      priorities = {};
       applyError(caught);
     } finally {
       previewing = false;
@@ -194,8 +228,16 @@
   function toggleFile(index: number, checked: boolean): void {
     if (checked) {
       selected.add(index);
+      priorities = {
+        ...priorities,
+        [index]:
+          priorities[index] === "skip" || priorities[index] === undefined
+            ? "normal"
+            : priorities[index],
+      };
     } else {
       selected.delete(index);
+      priorities = { ...priorities, [index]: "skip" };
     }
     clearError("files");
   }
@@ -205,11 +247,14 @@
       return;
     }
     selected.clear();
-    if (checked) {
-      for (const file of preview.files) {
+    const next: Record<number, FilePriority> = {};
+    for (const file of preview.files) {
+      next[file.index] = checked ? "normal" : "skip";
+      if (checked) {
         selected.add(file.index);
       }
     }
+    priorities = next;
     clearError("files");
   }
 
@@ -228,12 +273,13 @@
     }
     adding = true;
     try {
-      const all = selected.size === preview.files.length;
+      const filePriorities = preview.files.map((file) => priorityFor(file.index));
       const row = await addTorrent({
         sourceKind: mode,
         source: mode === "file" ? "" : source.trim(),
         fileBytes: mode === "file" ? fileBytes : null,
-        fileSelection: all ? null : sortedSelection(selected),
+        fileSelection: null,
+        filePriorities,
         outputFolder: outputFolder.trim().length > 0 ? outputFolder.trim() : null,
         trackers: parseTrackerLines(trackersText),
         forceStart,
@@ -467,12 +513,29 @@
           {/if}
           <div class="add__file-list" data-file-list>
             {#each preview.files as file (file.index)}
-              <Checkbox
-                checked={selected.has(file.index)}
-                label={file.path}
-                supportingText={formatBytes(file.length)}
-                onchange={(checked) => toggleFile(file.index, checked)}
-              />
+              <div class="add__file-row-item">
+                <Checkbox
+                  checked={selected.has(file.index)}
+                  label={file.path}
+                  supportingText={formatBytes(file.length)}
+                  onchange={(checked) => toggleFile(file.index, checked)}
+                />
+                <label class="add__priority">
+                  <span class="add__priority-label md-typescale-body-small">
+                    {t("add.files.priority")}
+                  </span>
+                  <select
+                    class="add__priority-select md-typescale-body-medium"
+                    aria-label={t("details.files.priorityLabel", { path: file.path })}
+                    value={priorityFor(file.index)}
+                    onchange={(event) => setFilePriority(file.index, event.currentTarget.value)}
+                  >
+                    {#each FILE_PRIORITIES as tier (tier)}
+                      <option value={tier}>{t(filePriorityLabelKey(tier))}</option>
+                    {/each}
+                  </select>
+                </label>
+              </div>
             {/each}
           </div>
           <p class="add__hint md-typescale-body-small" data-selection-summary>{selectionSummary}</p>
@@ -648,6 +711,29 @@
     padding: var(--md-sys-space-2);
     border-radius: var(--md-sys-shape-corner-small);
     background: var(--md-sys-color-surface-container-low);
+  }
+
+  .add__file-row-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--md-sys-space-2);
+  }
+
+  .add__priority {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--md-sys-space-2);
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .add__priority-select {
+    padding: var(--md-sys-space-1) var(--md-sys-space-2);
+    border: var(--md-comp-outline-width) solid var(--md-sys-color-outline);
+    border-radius: var(--md-sys-shape-corner-small);
+    background: var(--md-sys-color-surface);
+    color: var(--md-sys-color-on-surface);
+    font-family: inherit;
   }
 
   .add__error {

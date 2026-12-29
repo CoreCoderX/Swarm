@@ -55,7 +55,7 @@ describe("typed error presentation", () => {
       ["relative", "output_folder"],
       ["encoding", "output_folder"],
       ["nul", "output_folder"],
-      ["platform_unsupported", "bind_device_name"],
+      ["interface_required", "kill_switch"],
       ["missing_port", "proxy_url"],
       ["extra_component", "proxy_url"],
     ] as const) {

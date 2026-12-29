@@ -71,6 +71,7 @@
       enableUpnp: draft.enableUpnp,
       proxyUrl: network.proxyUrl ?? null,
       bindDeviceName: network.bindDeviceName ?? null,
+      killSwitch: network.killSwitch ?? false,
     });
     saving = false;
     if (outcome.ok) {

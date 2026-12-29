@@ -14,11 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   state and label filters, single-row selection, move up/down, pause/resume/
   force-start/force-recheck, remove with or without data, drag-and-drop and
   clipboard intake), an Add dialog for file/magnet/URL sources with metadata
-  preview, per-file selection, save path, and labels, a Create Torrent dialog,
-  and a label assignment dialog. A torrent details sheet exposes General, Files
-  (select/skip), Peers, Trackers (add/remove/edit), Pieces (have-bitfield map),
-  and Speed (history graphs) tabs plus per-torrent rate limits and seed-goal
-  overrides.
+  preview, per-file selection and priority tiers, save path, and labels, a
+  Create Torrent dialog with a BEP 27 private-torrent option, and a label
+  assignment dialog. A torrent details sheet exposes General (including
+  cumulative downloaded bytes), Files (select/skip and skip/low/normal/high
+  priorities), Peers (flags, pieces, rates), Trackers (add/remove/edit and
+  per-tracker announce status/errors), Pieces (have-map with per-piece peer
+  availability shading, summary and legend), and Speed (history graphs) tabs
+  plus per-torrent rate limits and seed-goal overrides.
 - Settings screen (`/settings`) with Connection, BitTorrent, Speed limits
   (weekly alternate-speed schedule), Queue, Seeding goals, On completion,
   Paths and watch folder, Appearance, Advanced, and Labels sections. Every
@@ -31,33 +34,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   persisted in the core with a one-time migration from the Phase 2
   `localStorage` preference.
 - Engine and core management capabilities: metadata/URL preview, torrent
-  creation (validated name, trackers, and piece length 16 KiB–16 MiB),
-  have-bitfield piece maps, tracker editing through a top-level bencode rewrite
-  and tracker-preserving re-add (info hash byte-identical), per-torrent rate
-  limits via the same re-add path, upload-byte banking across pause/re-add/
-  recheck so ratios do not reset, SOCKS5 proxy configuration (no credentials;
-  DHT forced off while proxied), interface binding (Linux/macOS; Windows
-  rejects with `bind_device_name`/`platform_unsupported`), core-side watch
-  folder polling (every 2 s, 16 files per scan, 16 MiB cap), 120-sample speed
-  history per torrent and globally at 1 s, label management, and queue
-  reorder.
+  creation (validated name, trackers, piece length 16 KiB–16 MiB, and BEP 27
+  private flag), have-bitfield piece maps with per-piece peer availability,
+  tracker editing through a top-level bencode rewrite and tracker-preserving
+  re-add (info hash byte-identical), per-torrent rate limits via the same
+  re-add path, per-file priority tiers (`skip`/`low`/`normal`/`high`) at add
+  and runtime with session persistence, tracker announce status/errors
+  (`disabled`/`announcing`/`working`/`error` with sanitized tokens), peer
+  flags/pieces/derived per-peer rates, cumulative upload/download banking
+  persisted across restarts in SQLite schema V3 (ratios, global stats and
+  seed goals use cumulative downloaded bytes; selected progress is counted per
+  selected file so skipped boundary-piece bytes never push it past 100%),
+  SOCKS5 proxy configuration
+  (no credentials) that fails closed — incoming listener/uTP/UPnP, DHT, LSD,
+  and UDP trackers are disabled, while peer connections, HTTP(S) trackers and
+  metadata fetches use the proxy — interface binding on Linux, macOS and
+  Windows, an interface-drop kill switch that pauses active torrents while the
+  bound interface is unavailable and resumes them after it returns, core-side
+  watch folder polling (every 2 s, 16 files per scan, 16 MiB cap), 120-sample
+  speed history per torrent and globally at 1 s, label management, and queue
+  reorder. Engine-internal gaps use small vendored patches to librqbit 9.1.0,
+  librqbit-tracker-comms 9.1.0, and librqbit-dualstack-sockets 0.7.0 with an
+  ADR and rebase plan (ADR-0013).
 - Desktop wiring: `AppState` opens `swarm.sqlite3`, starts the engine from
   persisted settings and the core actor under the app data folder
   (`SWARM_DATA_DIR` override for isolated verification), shuts the engine down
   on core startup failure and shuts the core down on `RunEvent::Exit`;
-  `dragDropEnabled: false` lets HTML5 file drops reach the webview. 35 core
-  commands (36 including the sample command) with regenerated TypeScript
-  bindings and a torrent snapshot+delta projection store.
+  `dragDropEnabled: false` lets HTML5 file drops reach the webview. Core
+  commands (including `torrent_set_file_priorities`) with regenerated
+  TypeScript bindings and a torrent snapshot+delta projection store.
 - Phase 3 test coverage: UI unit tests for formatting, error mapping,
   torrent/settings projections and appearance migration; Playwright
-  `phase3.spec.ts` (6 flows + 2 axe checks) and a separate `performance`
-  project asserting the 2,000-row virtualized list stays within a 60 fps scroll
-  budget (observed ~12.4 ms average) and filters/selects deep rows quickly;
-  Rust `phase3_e2e` add → download → pause → resume → restart →
-  seed-to-ratio → remove-with-data over loopback with the real `Core`;
+  `phase3.spec.ts` (mock IPC flows plus axe checks) and a separate
+  `performance` project asserting the 2,000-row virtualized list stays within
+  a 60 fps scroll budget and filters/selects deep rows quickly; Rust
+  `phase3_e2e` add → download → pause → resume → restart → seed-to-ratio →
+  remove-with-data over loopback with the real `Core`;
   `swarm-engine/tests/management.rs` create/preview/piece-map/tracker-rewrite/
-  limit round-trip and validation-before-network; real-desktop Windows
-  evidence under `docs/reviews/phase-3/`.
+  limit round-trip and validation-before-network;
+  `swarm-engine/tests/phase3_gaps.rs` (private flag, priority tiers, skipped
+  boundary-piece progress, peer stats/availability, tracker status) and
+  `proxy.rs` (proxy fail-closed with a live loopback SOCKS5 proxy);
+  real-desktop Windows evidence under
+  `docs/reviews/phase-3/`.
 - Phase 2 design system foundations in `@swarm/ui`: HCT color roles generated
   from one seed via Material Color Utilities (light, dark, AMOLED), M3
   Expressive type scale with self-hosted Roboto Flex, shape scale and T0.6

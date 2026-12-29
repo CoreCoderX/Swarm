@@ -20,6 +20,7 @@ function row(overrides: Partial<TorrentDto_Serialize> = {}): TorrentDto_Serializ
     forceStart: false,
     totalBytes: 1000,
     progressBytes: 250,
+    downloadedBytes: 300,
     uploadedBytes: 100,
     downloadSpeedBps: 100,
     uploadSpeedBps: 50,

@@ -44,6 +44,7 @@ import {
   type TorrentDto_Serialize,
   type TorrentFileDto,
   type TorrentPreviewDto,
+  type TrackerStatusDto_Serialize,
   type UiSettingsDto,
   type WatchSettingsDto_Deserialize,
 } from "./bindings";
@@ -71,6 +72,13 @@ const TICK_MS = 1000;
 
 const KIB = 1024;
 const MIB = 1024 * KIB;
+const FILE_PRIORITY_TOKENS = ["skip", "low", "normal", "high"] as const;
+
+type MockFilePriority = (typeof FILE_PRIORITY_TOKENS)[number];
+
+function isMockFilePriority(value: unknown): value is MockFilePriority {
+  return typeof value === "string" && (FILE_PRIORITY_TOKENS as readonly string[]).includes(value);
+}
 
 const LEGAL_SAMPLE_NAMES = [
   "ubuntu-24.04.1-desktop-amd64.iso",
@@ -100,6 +108,7 @@ interface MockTorrentSeed {
   readonly totalBytes: number;
   readonly trackers: readonly string[];
   readonly files: readonly MockFileSeed[];
+  readonly private?: boolean;
 }
 
 interface MockTorrentRecord {
@@ -332,6 +341,7 @@ function defaultSettings(): SettingsDto_Serialize {
       enableUpnp: false,
       proxyUrl: null,
       bindDeviceName: null,
+      killSwitch: false,
     },
     paths: { downloadRoot: null },
     ui: { theme: "light", density: "comfortable", direction: "ltr" },
@@ -546,6 +556,7 @@ function parseMockTorrentBytes(bytes: number[]): MockTorrentSeed | null {
       totalBytes,
       trackers: trackers as string[],
       files: seeds,
+      private: record["private"] === true,
     };
   } catch {
     return null;
@@ -560,6 +571,7 @@ function encodeMockTorrentBytes(seed: MockTorrentSeed): number[] {
     totalBytes: seed.totalBytes,
     trackers: seed.trackers,
     files: seed.files.map((file) => ({ path: file.path, length: file.length })),
+    private: seed.private === true,
   });
   return [...new TextEncoder().encode(payload)];
 }
@@ -621,6 +633,11 @@ class MockBackend {
         return this.setFileSelection(
           String(body["infoHash"] ?? ""),
           body["files"] as number[] | null,
+        );
+      case "torrent_set_file_priorities":
+        return this.setFilePriorities(
+          String(body["infoHash"] ?? ""),
+          body["priorities"] as string[],
         );
       case "torrent_details":
         return this.details(String(body["infoHash"] ?? ""));
@@ -806,7 +823,7 @@ class MockBackend {
     const dto = record.dto;
     const total = dto.totalBytes;
     dto.progress = total > 0 ? Math.min(100, (dto.progressBytes / total) * 100) : 0;
-    dto.ratio = dto.progressBytes > 0 ? dto.uploadedBytes / dto.progressBytes : 0;
+    dto.ratio = dto.downloadedBytes > 0 ? dto.uploadedBytes / dto.downloadedBytes : 0;
     dto.etaSeconds =
       dto.state === "downloading" && dto.downloadSpeedBps > 0
         ? Math.ceil(Math.max(0, total - dto.progressBytes) / dto.downloadSpeedBps)
@@ -945,6 +962,7 @@ class MockBackend {
       path: file.path,
       length: file.length,
       selected: true,
+      priority: "normal",
     }));
     const totalBytes = seed.files.reduce((sum, file) => sum + file.length, 0);
     return {
@@ -969,11 +987,32 @@ class MockBackend {
     const outputFolder = requestedFolder.length > 0 ? requestedFolder : this.defaultRoot();
     const trackers = this.resolveTrackers(request.trackers, seed);
     const selection = request.fileSelection ?? null;
-    let selected: Set<number>;
-    if (selection === null) {
-      selected = new Set(seed.files.map((_file, index) => index));
+    const requestedPriorities = request.filePriorities ?? null;
+    if (requestedPriorities !== null) {
+      if (selection !== null) {
+        fail("file_selection", "priority_conflict");
+      }
+      if (requestedPriorities.length !== seed.files.length) {
+        fail("file_selection", "priority_count");
+      }
+      for (const token of requestedPriorities) {
+        if (!isMockFilePriority(token)) {
+          fail("file_priorities", "invalid");
+        }
+      }
+    }
+    const selected = new Set<number>();
+    if (requestedPriorities !== null) {
+      requestedPriorities.forEach((token, index) => {
+        if (token !== "skip") {
+          selected.add(index);
+        }
+      });
+    } else if (selection === null) {
+      for (const index of seed.files.keys()) {
+        selected.add(index);
+      }
     } else {
-      selected = new Set<number>();
       for (const index of selection) {
         if (!Number.isInteger(index) || index < 0 || index >= seed.files.length) {
           fail("file_selection", "out_of_range");
@@ -981,12 +1020,20 @@ class MockBackend {
         selected.add(index);
       }
     }
-    const files: TorrentFileDto[] = seed.files.map((file, index) => ({
-      index,
-      path: file.path,
-      length: file.length,
-      selected: selected.has(index),
-    }));
+    const files: TorrentFileDto[] = seed.files.map((file, index) => {
+      const priority = isMockFilePriority(requestedPriorities?.[index])
+        ? requestedPriorities[index]
+        : selected.has(index)
+          ? "normal"
+          : "skip";
+      return {
+        index,
+        path: file.path,
+        length: file.length,
+        selected: selected.has(index),
+        priority,
+      };
+    });
     const totalBytes = files
       .filter((file) => file.selected)
       .reduce((sum, file) => sum + file.length, 0);
@@ -1004,6 +1051,7 @@ class MockBackend {
         forceStart: request.forceStart,
         totalBytes,
         progressBytes: 0,
+        downloadedBytes: 0,
         uploadedBytes: 0,
         downloadSpeedBps: speedBase,
         uploadSpeedBps: 128 * KIB,
@@ -1083,22 +1131,47 @@ class MockBackend {
     return null;
   }
 
+  private applyMockPriorities(
+    record: MockTorrentRecord,
+    priorities: readonly MockFilePriority[],
+  ): void {
+    if (priorities.length !== record.files.length) {
+      fail("file_selection", "priority_count");
+    }
+    record.files.forEach((file, index) => {
+      const priority = priorities[index] ?? "normal";
+      file.priority = priority;
+      file.selected = priority !== "skip";
+    });
+    const total = record.files
+      .filter((file) => file.selected)
+      .reduce((sum, file) => sum + file.length, 0);
+    record.dto.totalBytes = total;
+    record.dto.progressBytes = Math.min(record.dto.progressBytes, total);
+    this.refreshDerived(record);
+  }
+
   private setFileSelection(rawHash: string, files: number[] | null): TorrentDto_Serialize {
     const record = this.record(rawHash);
-    if (files === null) {
-      for (const file of record.files) {
-        file.selected = true;
-      }
-    } else {
-      const chosen = new Set<number>();
+    let chosen: Set<number> | null = null;
+    if (files !== null) {
+      chosen = new Set<number>();
       for (const index of files) {
         if (!Number.isInteger(index) || index < 0 || index >= record.files.length) {
           fail("file_selection", "out_of_range");
         }
         chosen.add(index);
       }
-      for (const file of record.files) {
-        file.selected = chosen.has(file.index);
+    }
+    for (const file of record.files) {
+      const selected = chosen === null || chosen.has(file.index);
+      file.selected = selected;
+      if (selected) {
+        if (file.priority === "skip") {
+          file.priority = "normal";
+        }
+      } else {
+        file.priority = "skip";
       }
     }
     const total = record.files
@@ -1107,6 +1180,23 @@ class MockBackend {
     record.dto.totalBytes = total;
     record.dto.progressBytes = Math.min(record.dto.progressBytes, total);
     this.refreshDerived(record);
+    this.broadcast();
+    return cloneJson(record.dto);
+  }
+
+  private setFilePriorities(rawHash: string, rawPriorities: string[]): TorrentDto_Serialize {
+    const record = this.record(rawHash);
+    if (!Array.isArray(rawPriorities)) {
+      fail("file_priorities", "invalid");
+    }
+    const priorities: MockFilePriority[] = [];
+    for (const token of rawPriorities) {
+      if (!isMockFilePriority(token)) {
+        fail("file_priorities", "invalid");
+      }
+      priorities.push(token);
+    }
+    this.applyMockPriorities(record, priorities);
     this.broadcast();
     return cloneJson(record.dto);
   }
@@ -1243,24 +1333,46 @@ class MockBackend {
       return [];
     }
     const numeric = Number.parseInt(dto.infoHash.slice(0, 6), 16);
+    const piecesTotal = Math.max(1, Math.ceil(dto.totalBytes / record.pieceLength));
+    const piecesHave = Math.min(piecesTotal, Math.round(((dto.progress ?? 0) / 100) * piecesTotal));
     return [
       {
         address: `198.51.100.${(numeric % 200) + 10}:${40_000 + (numeric % 1000)}`,
         clientName: "Swarm 0.1.0",
         connection: "tcp",
         state: "live",
-        downloadedBytes: Math.floor(dto.progressBytes / 4),
+        downloadedBytes: Math.floor(dto.downloadedBytes / 4),
         uploadedBytes: Math.floor(dto.uploadedBytes / 2),
         errors: 0,
+        incoming: false,
+        seeder: true,
+        piecesHave: piecesTotal,
+        piecesTotal,
+        amChoking: false,
+        amInterested: true,
+        peerChoking: false,
+        peerInterested: true,
+        downloadSpeedBps: Math.floor(dto.downloadSpeedBps * 0.6),
+        uploadSpeedBps: Math.floor(dto.uploadSpeedBps * 0.4),
       },
       {
         address: `203.0.113.${(numeric % 200) + 10}:${50_000 + (numeric % 1000)}`,
         clientName: "libtorrent 2.0",
         connection: "utp",
         state: "live",
-        downloadedBytes: Math.floor(dto.progressBytes / 6),
+        downloadedBytes: Math.floor(dto.downloadedBytes / 6),
         uploadedBytes: Math.floor(dto.uploadedBytes / 3),
         errors: numeric % 2,
+        incoming: true,
+        seeder: false,
+        piecesHave,
+        piecesTotal,
+        amChoking: true,
+        amInterested: true,
+        peerChoking: numeric % 2 === 1,
+        peerInterested: false,
+        downloadSpeedBps: Math.floor(dto.downloadSpeedBps * 0.4),
+        uploadSpeedBps: Math.floor(dto.uploadSpeedBps * 0.6),
       },
     ];
   }
@@ -1278,7 +1390,39 @@ class MockBackend {
     const pieces = Array.from({ length: totalPieces }, (_unused, index) =>
       index < haveCount ? 1 : 0,
     );
-    return { pieceLength, totalPieces, haveCount, pieces };
+    const running = dto.state === "downloading" || dto.state === "seeding";
+    const numeric = Number.parseInt(dto.infoHash.slice(0, 6), 16);
+    const availability = pieces.map((_piece, index) => {
+      if (!running) {
+        return 0;
+      }
+      return (index + numeric) % 3;
+    });
+    return { pieceLength, totalPieces, haveCount, pieces, availability };
+  }
+
+  private trackerStatuses(record: MockTorrentRecord): TrackerStatusDto_Serialize[] {
+    const proxy = this.settings.network.proxyUrl;
+    const now = Date.now();
+    return record.trackers.map((url) => {
+      if (url.startsWith("udp:") && proxy !== null) {
+        return {
+          url,
+          state: "disabled",
+          message: "disabled_for_proxy",
+          updatedAtMs: now,
+        };
+      }
+      if (url.includes("invalid")) {
+        return {
+          url,
+          state: "error",
+          message: "dns_lookup_failed",
+          updatedAtMs: now,
+        };
+      }
+      return { url, state: "working", message: null, updatedAtMs: now };
+    });
   }
 
   private speedHistory(record: MockTorrentRecord): SpeedPointDto[] {
@@ -1304,6 +1448,7 @@ class MockBackend {
       torrent: cloneJson(record.dto),
       files: cloneJson(record.files),
       trackers: [...record.trackers],
+      trackerStatuses: this.trackerStatuses(record),
       peers: this.peers(record),
       pieceMap: this.pieceMap(record),
       speedHistory: this.speedHistory(record),
@@ -1337,8 +1482,11 @@ class MockBackend {
     const leaf = baseName(path);
     const name = requestedName.length > 0 ? requestedName : leaf.length > 0 ? leaf : "torrent";
     const isFile = /\.[A-Za-z0-9]{1,8}$/u.test(leaf);
+    const isPrivate = request.private === true;
     this.createdCounter += 1;
-    const infoHash = hashFromText(`${path}|${name}|${trackers.join(",")}|${this.createdCounter}`);
+    const infoHash = hashFromText(
+      `${path}|${name}|${trackers.join(",")}|${isPrivate ? "private" : "public"}|${this.createdCounter}`,
+    );
     const numeric = Number.parseInt(infoHash.slice(0, 6), 16);
     const totalBytes = (64 + (numeric % 192) + 1) * MIB;
     let files: MockFileSeed[];
@@ -1359,6 +1507,7 @@ class MockBackend {
       totalBytes,
       trackers,
       files,
+      private: isPrivate,
     };
     const magnetParams = [`xt=urn:btih:${infoHash}`, `dn=${encodeURIComponent(name)}`];
     for (const tracker of trackers) {
@@ -1477,7 +1626,9 @@ class MockBackend {
     const bindDeviceName = (network.bindDeviceName ?? "").trim();
     if (bindDeviceName.length > 0) {
       validateInterfaceName(bindDeviceName);
-      fail("bind_device_name", "platform_unsupported");
+    }
+    if (network.killSwitch && bindDeviceName.length === 0) {
+      fail("kill_switch", "interface_required");
     }
     this.settings.network = {
       listenPort,
@@ -1487,7 +1638,8 @@ class MockBackend {
       enableLocalDiscovery: network.enableLocalDiscovery,
       enableUpnp: network.enableUpnp,
       proxyUrl: proxyUrl.length > 0 ? proxyUrl : null,
-      bindDeviceName: null,
+      bindDeviceName: bindDeviceName.length > 0 ? bindDeviceName : null,
+      killSwitch: network.killSwitch,
     };
     return cloneJson(this.settings);
   }
@@ -1573,7 +1725,7 @@ class MockBackend {
       }
       downloadBps += row.downloadSpeedBps;
       uploadBps += row.uploadSpeedBps;
-      downloadedBytes += row.progressBytes;
+      downloadedBytes += row.downloadedBytes;
       uploadedBytes += row.uploadedBytes;
     }
     return {
@@ -1630,9 +1782,12 @@ class MockBackend {
       const speedBase = Math.floor((0.4 + random() * 4.2) * MIB);
       const downloadSpeedBps = downloading ? speedBase : 0;
       const uploadSpeedBps = downloading || seeding ? Math.floor((32 + random() * 320) * KIB) : 0;
+      const downloadedBytes = seeding
+        ? Math.floor(progressBytes * (1 + random() * 0.4))
+        : progressBytes;
       const uploadedBytes = seeding
-        ? Math.floor(progressBytes * (0.1 + random() * 2.4))
-        : Math.floor(progressBytes * random() * 0.2);
+        ? Math.floor(downloadedBytes * (0.1 + random() * 2.4))
+        : Math.floor(downloadedBytes * random() * 0.2);
       const labelPool = ["linux", "iso", "movies", "archive", "favorites"];
       const labels: string[] = [];
       if (random() < 0.35) {
@@ -1652,12 +1807,13 @@ class MockBackend {
         forceStart: false,
         totalBytes,
         progressBytes,
+        downloadedBytes,
         uploadedBytes,
         downloadSpeedBps,
         uploadSpeedBps,
         finished: seeding || fraction >= 1,
         progress: totalBytes > 0 ? (progressBytes / totalBytes) * 100 : 0,
-        ratio: progressBytes > 0 ? uploadedBytes / progressBytes : 0,
+        ratio: downloadedBytes > 0 ? uploadedBytes / downloadedBytes : 0,
         etaSeconds:
           downloading && downloadSpeedBps > 0
             ? Math.ceil((totalBytes - progressBytes) / downloadSpeedBps)
@@ -1669,7 +1825,7 @@ class MockBackend {
         rateLimits: null,
       };
       const files: TorrentFileDto[] = [
-        { index: 0, path: name, length: totalBytes, selected: true },
+        { index: 0, path: name, length: totalBytes, selected: true, priority: "normal" },
       ];
       const record: MockTorrentRecord = {
         dto,
@@ -1720,7 +1876,9 @@ class MockBackend {
           const wave = 0.7 + ((this.tickCount + offset) % 7) * 0.08;
           dto.downloadSpeedBps = Math.round(record.speedBase * wave);
           dto.uploadSpeedBps = Math.round(dto.uploadSpeedBps * 0.9 + 32 * KIB * 0.1);
-          dto.progressBytes = Math.min(dto.totalBytes, dto.progressBytes + dto.downloadSpeedBps);
+          const advanced = Math.min(dto.totalBytes - dto.progressBytes, dto.downloadSpeedBps);
+          dto.progressBytes += advanced;
+          dto.downloadedBytes += advanced;
           dto.uploadedBytes += dto.uploadSpeedBps;
           if (dto.progressBytes >= dto.totalBytes) {
             dto.state = "seeding";
@@ -1753,7 +1911,12 @@ class MockBackend {
         this.refreshDerived(record);
         changed = true;
       } else if (dto.state === "downloading") {
-        dto.progressBytes = Math.min(dto.totalBytes, dto.progressBytes + dto.downloadSpeedBps);
+        const advanced = Math.min(
+          Math.max(0, dto.totalBytes - dto.progressBytes),
+          dto.downloadSpeedBps,
+        );
+        dto.progressBytes += advanced;
+        dto.downloadedBytes += advanced;
         dto.uploadedBytes += dto.uploadSpeedBps;
         if (dto.progressBytes >= dto.totalBytes) {
           dto.state = "seeding";

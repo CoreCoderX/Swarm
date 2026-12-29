@@ -126,6 +126,7 @@ export const CONNECTION_FIELD_MAP = {
   listen_mode: ["listenMode"],
   proxy_url: ["proxyUrl"],
   bind_device_name: ["bindDeviceName"],
+  kill_switch: ["killSwitch"],
 } as const;
 
 export const BITTORRENT_FIELD_MAP = {

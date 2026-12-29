@@ -105,9 +105,10 @@ impl SeedGoal {
     /// Returns `true` when the goal is met by the observed transfer counters
     /// and seeded time.
     ///
-    /// `downloaded_bytes` is the verified selected torrent size (the engine's
-    /// `progress_bytes`), matching `TorrentStats::ratio()`. Ratio goals are
-    /// never satisfied while nothing has been downloaded.
+    /// `downloaded_bytes` is the cumulative payload downloaded over the
+    /// torrent's lifetime (persisted across restarts), matching
+    /// `TorrentStats::ratio()`. Ratio goals are never satisfied while nothing
+    /// has been downloaded.
     #[must_use]
     pub fn is_reached(&self, uploaded_bytes: u64, downloaded_bytes: u64, seeded_ms: u64) -> bool {
         let ratio_reached = self

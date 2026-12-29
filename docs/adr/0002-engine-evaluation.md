@@ -571,34 +571,44 @@ true`, JSON session persistence when a persistence directory is configured,
   helpers) used by `crates/swarm-engine/tests/{download,lifecycle,persistence,
 safety}.rs` and reused by the T1.5 CLI scenario.
 
-## Phase 3 implementation follow-up
+## Phase 3 implementation follow-up (final)
 
-Phase 3 (T3.1–T3.6) keeps librqbit 9.1.0 pinned and applies the ladder without
-patching upstream; ADR-0013 records the rules and remaining gaps in detail.
+Phase 3 (T3.1–T3.6) keeps librqbit 9.1.0 pinned. Core-side gaps are closed in
+`swarm-core`/the adapter; engine-internal gaps use small documented vendored
+patches to librqbit 9.1.0, librqbit-tracker-comms 9.1.0, and
+librqbit-dualstack-sockets 0.7.0 with a rebase plan (ADR-0013). The engine is
+not replaced.
 
 - **Tracker editing and runtime per-torrent limits:** both use the existing
   force-recheck-style forget/re-add primitive while keeping files. Tracker
   edits first rewrite only the top-level `announce`/`announce-list` entries
   (`crates/swarm-engine/src/tracker_edit.rs`), leaving the `info` dictionary
   byte-identical so the info hash is unchanged. Paused state, `only_files`
-  selection, output folder, and limits survive the re-add; a failed re-add
-  restores the previous options.
+  selection, priority tiers, output folder, and limits survive the re-add; a
+  failed re-add restores the previous options.
 - **Preview and piece map:** `preview` reuses the magnet/torrent preparation
-  paths without adding; `piece_map` reads `api_dump_haves` (have-bitfield
-  only, no per-peer availability).
+  paths without adding; `piece_map` reads the have-bitfield via
+  `api_dump_haves` plus per-piece peer availability from the ADR-0013 patch.
+- **File priorities:** per-file tiers (`skip`/`low`/`normal`/`high`) are
+  accepted at add and runtime, ordered by tier then relative filename, and
+  persisted in the handle/session persistence; `skip` files are unselected
+  (ADR-0013).
 - **Create torrent:** `create_torrent` calls librqbit's creator with
   `BlockingSpawner::new(2)` and an explicit power-of-two piece length
-  (16 KiB–16 MiB). The private flag remains unavailable (hardcoded
-  `private: false`); upstream PR #750 is still the follow-up.
-- **Upload accounting:** the adapter banks live `uploaded_bytes` before
-  pause/re-add/recheck so ratios do not reset when librqbit leaves the live
-  state; the counter is session-scoped and resets on app restart.
+  (16 KiB–16 MiB). The BEP 27 private flag is supported through the ADR-0013
+  patch, which also fixes trailing-piece flushing on exact piece multiples.
+- **Accounting:** the adapter banks live uploaded and downloaded bytes across
+  pause/re-add/recheck boundaries; `swarm-core` persists cumulative totals in
+  SQLite schema V3 and derives ratios/global stats/seed goals from cumulative
+  downloaded bytes (ADR-0013).
 - **Proxy and binding:** SOCKS5 URLs (`socks5://`/`socks5h://`, host:port, no
-  credentials) are accepted; DHT is forced off at session start whenever a
-  proxy is configured. UDP trackers remain unproxied per the gap matrix.
-  `bind_device_name` is validated and applied on Linux/macOS; Windows fails
-  with `bind_device_name`/`platform_unsupported`. No interface-drop kill
-  switch was added in Phase 3.
+  credentials) fail closed: listener/incoming/uTP/UPnP, DHT, LSD, and UDP
+  trackers are disabled, peer connections use the patched SOCKS connector,
+  and HTTP(S) tracker/metadata requests use the proxied client. Interface
+  binding works on Linux, macOS, and Windows; an interface-drop kill switch
+  pauses active torrents when the bound interface is down and resumes them
+  when it returns (ADR-0013). `socks5://` resolves target hostnames locally;
+  `socks5h://` resolves them at the proxy.
 - **Watch folder:** implemented as a core poll (at most one scan per 2 s)
   instead of enabling librqbit's `watch`/`notify` feature, so watched torrents
   honour Swarm's output folder and queue rules; the dropped `.torrent` remains
@@ -608,11 +618,10 @@ patching upstream; ADR-0013 records the rules and remaining gaps in detail.
   persistence and mapped to localized inline errors via `details.field` and
   `details.rule`. Per-torrent seed goals and limits persist in versioned JSON
   maps; labels use the existing store schema.
-- **Still open from the matrix:** per-file priority tiers (#744/#762), tracker
-  announce status, peer flags/progress and piece availability (#643/#574),
-  MSE (#633), v2/hybrid/web seeds (#748/#739), proxy UDP support, Windows
-  interface binding, and the create-torrent private flag (#750). These remain
-  upstream/step-2 items or later-phase scope.
+- **Still open from the matrix (out of Phase 3 scope):** MSE/PE encryption
+  (#633), v2/hybrid torrents (#748), web seeds (#739), rarest-first (#732),
+  and proxy UDP support (no SOCKS5 UDP ASSOCIATE; UDP trackers are disabled
+  under a proxy). These remain upstream/later-phase items.
 
 ## Evidence and sources
 

@@ -85,6 +85,8 @@ export type {
   TorrentDto_Serialize,
   TorrentFileDto,
   TorrentPreviewDto,
+  TrackerStatusDto,
+  TrackerStatusDto_Serialize,
   UiSettingsDto,
   WatchSettingsDto,
   WatchSettingsDto_Deserialize,
@@ -318,6 +320,14 @@ export function setFileSelection(
   files: number[] | null,
 ): Promise<TorrentDto_Serialize> {
   return normalized(() => commands.torrentSetFileSelection(infoHash, files));
+}
+
+/** Replaces the per-file priority tiers (`skip`, `low`, `normal`, `high`). */
+export function setFilePriorities(
+  infoHash: string,
+  priorities: readonly string[],
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentSetFilePriorities(infoHash, [...priorities]));
 }
 
 /** Returns files, trackers, peers, piece map, and speed history for a torrent. */

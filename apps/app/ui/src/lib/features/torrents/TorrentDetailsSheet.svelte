@@ -32,7 +32,7 @@
     describeError,
     getTorrentDetails,
     getTorrentTrackers,
-    setFileSelection,
+    setFilePriorities,
     setTorrentRateLimits,
     setTorrentSeedGoal,
     setTorrentTrackers,
@@ -41,18 +41,25 @@
     type SeedGoalDto_Deserialize,
     type TorrentDetailsDto_Serialize,
     type TorrentDto_Serialize,
+    type TrackerStatusDto_Serialize,
   } from "#lib/ipc/index.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
   import { torrents } from "#lib/state/torrents.svelte.ts";
 
   import SpeedGraph from "./SpeedGraph.svelte";
   import {
+    FILE_PRIORITIES,
+    filePriorityLabelKey,
+    isFilePriority,
     parseLabelList,
     parseOptionalInteger,
     parseOptionalNumber,
+    pieceAvailabilityStats,
     selectedBytes,
-    sortedSelection,
     stateLabelKey,
+    trackerStateLabelKey,
+    trackerStatusDetail,
+    type FilePriority,
   } from "./torrentView.ts";
 
   type DetailTab = "general" | "files" | "peers" | "trackers" | "pieces" | "speed";
@@ -84,6 +91,7 @@
   let savingSeed = $state(false);
 
   const selectedFiles = new SvelteSet<number>();
+  let filePriorities = $state<Record<number, FilePriority>>({});
   let filesError = $state("");
   let filesMessage = $state("");
   let savingFiles = $state(false);
@@ -118,6 +126,43 @@
     { value: "remove", label: t("seeding.action.remove") },
   ]);
 
+  function peerFlags(row: PeerDto_Serialize): string {
+    const flags: string[] = [
+      row.incoming ? t("details.peers.flag.incoming") : t("details.peers.flag.outgoing"),
+    ];
+    if (row.seeder) {
+      flags.push(t("details.peers.flag.seeder"));
+    }
+    flags.push(
+      row.amChoking ? t("details.peers.flag.amChoking") : t("details.peers.flag.notAmChoking"),
+    );
+    flags.push(
+      row.amInterested
+        ? t("details.peers.flag.amInterested")
+        : t("details.peers.flag.notAmInterested"),
+    );
+    flags.push(
+      row.peerChoking
+        ? t("details.peers.flag.peerChoking")
+        : t("details.peers.flag.notPeerChoking"),
+    );
+    flags.push(
+      row.peerInterested
+        ? t("details.peers.flag.peerInterested")
+        : t("details.peers.flag.notPeerInterested"),
+    );
+    return flags.join(", ");
+  }
+
+  function peerPieces(row: PeerDto_Serialize): string {
+    const percent = row.piecesTotal > 0 ? Math.round((row.piecesHave / row.piecesTotal) * 100) : 0;
+    return t("details.peers.piecesValue", {
+      have: formatNumber(row.piecesHave),
+      total: formatNumber(row.piecesTotal),
+      percent: String(percent),
+    });
+  }
+
   const peerColumns = $derived<TableColumn<PeerDto_Serialize>[]>([
     {
       id: "address",
@@ -142,6 +187,33 @@
       header: t("details.peers.column.state"),
       cell: (row) => row.state,
       width: "6.5rem",
+    },
+    {
+      id: "flags",
+      header: t("details.peers.column.flags"),
+      cell: (row) => peerFlags(row),
+      width: "minmax(14rem, 2fr)",
+    },
+    {
+      id: "pieces",
+      header: t("details.peers.column.pieces"),
+      cell: (row) => peerPieces(row),
+      numeric: true,
+      width: "7.5rem",
+    },
+    {
+      id: "downRate",
+      header: t("details.peers.column.downRate"),
+      cell: (row) => formatSpeed(row.downloadSpeedBps),
+      numeric: true,
+      width: "6rem",
+    },
+    {
+      id: "upRate",
+      header: t("details.peers.column.upRate"),
+      cell: (row) => formatSpeed(row.uploadSpeedBps),
+      numeric: true,
+      width: "6rem",
     },
     {
       id: "downloaded",
@@ -201,6 +273,54 @@
       percent: String(percent),
     });
   });
+  const purePieceAvailability = $derived(
+    details === null
+      ? { available: 0, max: 0 }
+      : pieceAvailabilityStats(details.pieceMap.availability),
+  );
+  const availabilitySummary = $derived(
+    details === null
+      ? ""
+      : t("details.pieces.availability", {
+          available: formatNumber(purePieceAvailability.available),
+          total: formatNumber(details.pieceMap.totalPieces),
+          max: formatNumber(purePieceAvailability.max),
+        }),
+  );
+
+  function effectivePriority(index: number): FilePriority {
+    const value = filePriorities[index];
+    return value === undefined || value === "skip" ? "normal" : value;
+  }
+
+  function trackerStatusFor(url: string): TrackerStatusDto_Serialize | undefined {
+    const trimmed = url.trim();
+    return details?.trackerStatuses.find((status) => status.url === trimmed);
+  }
+
+  function trackerDetailText(status: TrackerStatusDto_Serialize): string {
+    const detail = trackerStatusDetail(status.message);
+    if (detail === null) {
+      return "";
+    }
+    return detail.values === undefined ? t(detail.key) : t(detail.key, { ...detail.values });
+  }
+
+  const trackerRows = $derived(
+    trackerEdits.map((entry, index) => {
+      const status = trackerStatusFor(entry.value);
+      return {
+        index,
+        value: entry.value,
+        statusState: status?.state,
+        statusLabel:
+          status === undefined
+            ? ""
+            : t("details.trackers.status", { state: t(trackerStateLabelKey(status.state)) }),
+        statusDetail: status === undefined ? "" : trackerDetailText(status),
+      };
+    }),
+  );
 
   function clearFeedback(): void {
     labelsError = "";
@@ -233,11 +353,19 @@
     labelsText = result.torrent.labels.join(", ");
     syncSeedFields(result.torrent);
     selectedFiles.clear();
+    const priorities: Record<number, FilePriority> = {};
     for (const file of result.files) {
+      const priority = isFilePriority(file.priority)
+        ? file.priority
+        : file.selected
+          ? "normal"
+          : "skip";
+      priorities[file.index] = priority;
       if (file.selected) {
         selectedFiles.add(file.index);
       }
     }
+    filePriorities = priorities;
     trackerEdits = result.trackers.map((value) => ({ value }));
     newTracker = "";
     const limits = result.torrent.rateLimits;
@@ -357,8 +485,26 @@
   function toggleFile(index: number, checked: boolean): void {
     if (checked) {
       selectedFiles.add(index);
+      if (filePriorities[index] === undefined || filePriorities[index] === "skip") {
+        filePriorities = { ...filePriorities, [index]: "normal" };
+      }
     } else {
       selectedFiles.delete(index);
+      filePriorities = { ...filePriorities, [index]: "skip" };
+    }
+    filesError = "";
+    filesMessage = "";
+  }
+
+  function changeFilePriority(index: number, raw: string): void {
+    if (!isFilePriority(raw)) {
+      return;
+    }
+    filePriorities = { ...filePriorities, [index]: raw };
+    if (raw === "skip") {
+      selectedFiles.delete(index);
+    } else {
+      selectedFiles.add(index);
     }
     filesError = "";
     filesMessage = "";
@@ -369,11 +515,16 @@
       return;
     }
     selectedFiles.clear();
-    if (checked) {
-      for (const file of details.files) {
+    const next: Record<number, FilePriority> = {};
+    for (const file of details.files) {
+      if (checked) {
         selectedFiles.add(file.index);
+        next[file.index] = "normal";
+      } else {
+        next[file.index] = "skip";
       }
     }
+    filePriorities = next;
     filesError = "";
     filesMessage = "";
   }
@@ -388,20 +539,29 @@
       filesError = t("error.rule.empty");
       return;
     }
+    const currentDetails = details;
     savingFiles = true;
     try {
-      const indices = sortedSelection(selectedFiles);
-      const all = indices.length === details.files.length;
-      const row = await setFileSelection(infoHash, all ? null : indices);
+      const priorities = currentDetails.files.map((file) =>
+        selectedFiles.has(file.index) ? effectivePriority(file.index) : "skip",
+      );
+      const row = await setFilePriorities(infoHash, priorities);
       torrents.upsertLocal(row);
+      const updatedFiles = currentDetails.files.map((file) => ({
+        ...file,
+        selected: selectedFiles.has(file.index),
+        priority: selectedFiles.has(file.index) ? effectivePriority(file.index) : "skip",
+      }));
       details = {
-        ...details,
+        ...currentDetails,
         torrent: row,
-        files: details.files.map((file) => ({
-          ...file,
-          selected: selectedFiles.has(file.index),
-        })),
+        files: updatedFiles,
       };
+      const nextPriorities: Record<number, FilePriority> = {};
+      for (const file of updatedFiles) {
+        nextPriorities[file.index] = file.priority;
+      }
+      filePriorities = nextPriorities;
       filesMessage = t("details.files.applied");
     } catch (caught) {
       filesError = describeError(caught);
@@ -450,8 +610,14 @@
       );
       torrents.upsertLocal(row);
       const normalized = await getTorrentTrackers(infoHash);
+      const refreshed = await getTorrentDetails(infoHash);
       if (details !== null) {
-        details = { ...details, torrent: row, trackers: normalized };
+        details = {
+          ...details,
+          torrent: refreshed.torrent,
+          trackers: normalized,
+          trackerStatuses: refreshed.trackerStatuses,
+        };
       }
       trackerEdits = normalized.map((value) => ({ value }));
       trackersMessage = t("details.trackers.saved");
@@ -538,6 +704,7 @@
     }
     const styles = getComputedStyle(document.documentElement);
     const haveColor = styles.getPropertyValue("--md-sys-color-primary").trim() || "currentColor";
+    const availableColor = styles.getPropertyValue("--md-sys-color-secondary").trim() || haveColor;
     const missingColor =
       styles.getPropertyValue("--md-sys-color-surface-container-highest").trim() || "transparent";
     const width = 640;
@@ -560,7 +727,8 @@
       const col = index % cols;
       const row = Math.floor(index / cols);
       const have = map.pieces[index] === 1;
-      context.fillStyle = have ? haveColor : missingColor;
+      const available = (map.availability[index] ?? 0) > 0;
+      context.fillStyle = have ? haveColor : available ? availableColor : missingColor;
       context.fillRect(
         col * cellWidth,
         row * cellHeight,
@@ -663,7 +831,9 @@
             </div>
             <div class="details__fact">
               <dt class="md-typescale-label-small">{t("details.general.downloaded")}</dt>
-              <dd class="md-typescale-body-medium">{formatBytes(torrent.progressBytes)}</dd>
+              <dd class="md-typescale-body-medium" data-detail-downloaded>
+                {formatBytes(torrent.downloadedBytes)}
+              </dd>
             </div>
             <div class="details__fact">
               <dt class="md-typescale-label-small">{t("details.general.uploaded")}</dt>
@@ -811,12 +981,30 @@
             />
             <div class="details__file-list">
               {#each details.files as file (file.index)}
-                <Checkbox
-                  checked={selectedFiles.has(file.index)}
-                  label={file.path}
-                  supportingText={formatBytes(file.length)}
-                  onchange={(checked) => toggleFile(file.index, checked)}
-                />
+                <div class="details__file-row">
+                  <Checkbox
+                    checked={selectedFiles.has(file.index)}
+                    label={file.path}
+                    supportingText={formatBytes(file.length)}
+                    onchange={(checked) => toggleFile(file.index, checked)}
+                  />
+                  <label class="details__priority">
+                    <span class="details__priority-label md-typescale-body-small">
+                      {t("details.files.priority")}
+                    </span>
+                    <select
+                      class="details__priority-select md-typescale-body-medium"
+                      aria-label={t("details.files.priorityLabel", { path: file.path })}
+                      value={selectedFiles.has(file.index) ? effectivePriority(file.index) : "skip"}
+                      onchange={(event) =>
+                        changeFilePriority(file.index, event.currentTarget.value)}
+                    >
+                      {#each FILE_PRIORITIES as tier (tier)}
+                        <option value={tier}>{t(filePriorityLabelKey(tier))}</option>
+                      {/each}
+                    </select>
+                  </label>
+                </div>
               {/each}
             </div>
             {#if filesError.length > 0}
@@ -857,18 +1045,29 @@
             <p class="details__hint md-typescale-body-medium">{t("details.trackers.empty")}</p>
           {/if}
           <div class="details__tracker-list">
-            {#each trackerEdits as tracker, index (index)}
-              <div class="details__tracker-row">
-                <TextField
-                  label={t("details.trackers.entryLabel", { index: index + 1 })}
-                  value={tracker.value}
-                  oninput={(value) => updateTracker(index, value)}
-                />
-                <IconButton
-                  icon="delete"
-                  label={t("details.trackers.remove", { tracker: tracker.value })}
-                  onclick={() => removeTracker(index)}
-                />
+            {#each trackerRows as tracker (tracker.index)}
+              <div class="details__tracker-item">
+                <div class="details__tracker-row">
+                  <TextField
+                    label={t("details.trackers.entryLabel", { index: tracker.index + 1 })}
+                    value={tracker.value}
+                    oninput={(value) => updateTracker(tracker.index, value)}
+                  />
+                  <IconButton
+                    icon="delete"
+                    label={t("details.trackers.remove", { tracker: tracker.value })}
+                    onclick={() => removeTracker(tracker.index)}
+                  />
+                </div>
+                {#if tracker.statusState !== undefined}
+                  <p
+                    class="details__tracker-status md-typescale-body-small"
+                    data-tracker-status={tracker.statusState}
+                  >
+                    {tracker.statusLabel}{#if tracker.statusDetail.length > 0}
+                      · {tracker.statusDetail}{/if}
+                  </p>
+                {/if}
               </div>
             {/each}
           </div>
@@ -916,6 +1115,9 @@
             </p>
           {:else}
             <p class="md-typescale-body-medium" data-pieces-summary>{pieceSummary}</p>
+            <p class="details__hint md-typescale-body-small" data-pieces-availability>
+              {availabilitySummary}
+            </p>
             <p class="details__hint md-typescale-body-small">
               {t("details.pieces.pieceLength", {
                 size: formatBytes(details.pieceMap.pieceLength),
@@ -928,6 +1130,10 @@
               <span class="details__legend-item">
                 <span class="details__swatch details__swatch--have" aria-hidden="true"></span>
                 {t("details.pieces.have")}
+              </span>
+              <span class="details__legend-item">
+                <span class="details__swatch details__swatch--available" aria-hidden="true"></span>
+                {t("details.pieces.available")}
               </span>
               <span class="details__legend-item">
                 <span class="details__swatch details__swatch--missing" aria-hidden="true"></span>
@@ -1109,7 +1315,7 @@
 
   .details__file-list {
     display: grid;
-    gap: var(--md-sys-space-1);
+    gap: var(--md-sys-space-2);
     max-height: 16rem;
     overflow-y: auto;
     padding: var(--md-sys-space-2);
@@ -1117,9 +1323,37 @@
     background: var(--md-sys-color-surface-container);
   }
 
+  .details__file-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--md-sys-space-2);
+  }
+
+  .details__priority {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--md-sys-space-2);
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .details__priority-select {
+    padding: var(--md-sys-space-1) var(--md-sys-space-2);
+    border: var(--md-comp-outline-width) solid var(--md-sys-color-outline);
+    border-radius: var(--md-sys-shape-corner-small);
+    background: var(--md-sys-color-surface);
+    color: var(--md-sys-color-on-surface);
+    font-family: inherit;
+  }
+
   .details__tracker-list {
     display: grid;
     gap: var(--md-sys-space-2);
+  }
+
+  .details__tracker-item {
+    display: grid;
+    gap: var(--md-sys-space-1);
   }
 
   .details__tracker-row {
@@ -1127,6 +1361,12 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--md-sys-space-2);
+  }
+
+  .details__tracker-status {
+    margin: 0;
+    padding-inline-start: var(--md-sys-space-2);
+    color: var(--md-sys-color-on-surface-variant);
   }
 
   .details__tracker-add {
@@ -1169,6 +1409,10 @@
 
   .details__swatch--have {
     background: var(--md-sys-color-primary);
+  }
+
+  .details__swatch--available {
+    background: var(--md-sys-color-secondary);
   }
 
   .details__swatch--missing {

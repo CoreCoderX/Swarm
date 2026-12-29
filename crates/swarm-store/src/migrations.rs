@@ -11,7 +11,7 @@ use rusqlite::Connection;
 use crate::error::{StoreError, classify_database_error};
 
 /// Schema version created by this build.
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 /// One forward-only schema step.
 #[derive(Debug, Clone, Copy)]
@@ -83,6 +83,15 @@ CREATE TABLE torrent_labels (
 CREATE INDEX idx_torrent_labels_label ON torrent_labels(label_id);
 ";
 
+/// Version 3: cumulative upload/download totals used for ratio and seeding.
+const V3: &str = "\
+ALTER TABLE torrents
+    ADD COLUMN uploaded_bytes INTEGER NOT NULL DEFAULT 0 CHECK (uploaded_bytes >= 0);
+
+ALTER TABLE torrents
+    ADD COLUMN downloaded_bytes INTEGER NOT NULL DEFAULT 0 CHECK (downloaded_bytes >= 0);
+";
+
 /// Ordered list of all migrations. Versions must be contiguous from 1.
 pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
@@ -92,6 +101,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 2,
         sql: V2,
+    },
+    Migration {
+        version: 3,
+        sql: V3,
     },
 ];
 
@@ -356,6 +369,14 @@ mod tests {
             })
             .expect("playback positions preserved");
         assert_eq!(positions, 1);
+        let totals: (i64, i64) = conn
+            .query_row(
+                "SELECT uploaded_bytes, downloaded_bytes FROM torrents WHERE info_hash = ?1",
+                params![HASH_A],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("transfer totals defaulted");
+        assert_eq!(totals, (0, 0));
     }
 
     #[test]

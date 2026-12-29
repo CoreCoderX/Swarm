@@ -36,6 +36,8 @@ pub enum EngineOperation {
     Remove,
     /// Updating the selected files of a torrent.
     SetFileSelection,
+    /// Updating the per-file priority tiers of a torrent.
+    SetFilePriorities,
     /// Re-checking a torrent's files on disk.
     ForceRecheck,
     /// Opening a byte stream for one file.
@@ -80,6 +82,7 @@ impl EngineOperation {
             Self::Resume => "resume",
             Self::Remove => "remove",
             Self::SetFileSelection => "set_file_selection",
+            Self::SetFilePriorities => "set_file_priorities",
             Self::ForceRecheck => "force_recheck",
             Self::OpenStream => "open_stream",
             Self::SetRateLimits => "set_rate_limits",

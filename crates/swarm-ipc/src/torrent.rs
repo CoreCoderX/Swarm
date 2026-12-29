@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use swarm_core::{
     AddTorrentRequest, AdvancedSettings, AppSettings, CompletionActions, CoreError,
-    CreateTorrentRequest, CreatedTorrent, DaySet, FileSelection, GlobalStats, LabelSummary,
-    ListenModeSetting, NetworkSettings, PathsSettings, PeerSnapshot, PieceMap, ProgramAction,
-    QueueLimits, SeedGoal, SeedGoalAction, SpeedLimits, SpeedSample, SpeedSchedule, SpeedSettings,
-    TorrentPreview, TorrentSnapshot, TorrentSource, UiSettings, WatchSettings,
+    CreateTorrentRequest, CreatedTorrent, DaySet, FilePriority, FileSelection, GlobalStats,
+    LabelSummary, ListenModeSetting, NetworkSettings, PathsSettings, PeerSnapshot, PieceMap,
+    ProgramAction, QueueLimits, SeedGoal, SeedGoalAction, SpeedLimits, SpeedSample, SpeedSchedule,
+    SpeedSettings, TorrentPreview, TorrentSnapshot, TorrentSource, TrackerAnnounceState,
+    TrackerStatusSnapshot, UiSettings, WatchSettings,
 };
 use swarm_domain::{
     AppError, CODE_INTERNAL, CODE_INVALID_MAGNET, CODE_TORRENT_EXISTS, CODE_TORRENT_NOT_FOUND,
@@ -158,7 +159,10 @@ pub struct TorrentDto {
     /// Selected bytes verified or downloaded.
     #[specta(type = specta_typescript::Number)]
     pub progress_bytes: u64,
-    /// Bytes uploaded so far.
+    /// Cumulative payload bytes downloaded over the torrent's lifetime.
+    #[specta(type = specta_typescript::Number)]
+    pub downloaded_bytes: u64,
+    /// Cumulative bytes uploaded over the torrent's lifetime.
     #[specta(type = specta_typescript::Number)]
     pub uploaded_bytes: u64,
     /// Current download speed in bytes per second.
@@ -202,6 +206,8 @@ pub struct TorrentFileDto {
     pub length: u64,
     /// Whether the file is selected for download.
     pub selected: bool,
+    /// Priority tier token: `skip`, `low`, `normal`, or `high`.
+    pub priority: String,
 }
 
 /// Metadata preview returned before a torrent is added.
@@ -251,6 +257,10 @@ pub struct AddTorrentRequestDto {
     pub file_bytes: Option<Vec<u8>>,
     /// Selected zero-based file indices; `null` selects every file.
     pub file_selection: Option<Vec<u32>>,
+    /// Optional per-file priority tokens (`skip`, `low`, `normal`, `high`) in
+    /// metadata order; conflicts with an explicit `fileSelection`.
+    #[serde(default)]
+    pub file_priorities: Option<Vec<String>>,
     /// Explicit output folder, or `null` for the engine default.
     pub output_folder: Option<String>,
     /// Additional tracker URLs.
@@ -260,6 +270,7 @@ pub struct AddTorrentRequestDto {
 }
 
 /// Live peer row for the details pane.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerDto {
@@ -279,6 +290,28 @@ pub struct PeerDto {
     pub uploaded_bytes: u64,
     /// Connection or protocol errors observed for this peer.
     pub errors: u32,
+    /// Whether the peer connected to us (inbound).
+    pub incoming: bool,
+    /// Whether the peer advertises the complete torrent.
+    pub seeder: bool,
+    /// Number of pieces the peer advertises.
+    pub pieces_have: u32,
+    /// Total number of pieces in the torrent.
+    pub pieces_total: u32,
+    /// Whether we are choking this peer.
+    pub am_choking: bool,
+    /// Whether we are interested in this peer.
+    pub am_interested: bool,
+    /// Whether this peer is choking us.
+    pub peer_choking: bool,
+    /// Whether this peer is interested in us.
+    pub peer_interested: bool,
+    /// Current download rate from this peer in bytes per second.
+    #[specta(type = specta_typescript::Number)]
+    pub download_speed_bps: u64,
+    /// Current upload rate to this peer in bytes per second.
+    #[specta(type = specta_typescript::Number)]
+    pub upload_speed_bps: u64,
 }
 
 /// Piece have-map for the pieces view.
@@ -293,6 +326,8 @@ pub struct PieceMapDto {
     pub have_count: u32,
     /// One entry per piece: `1` present, `0` missing.
     pub pieces: Vec<u8>,
+    /// One entry per piece: how many connected peers advertise it.
+    pub availability: Vec<u32>,
 }
 
 /// One speed-history point.
@@ -345,16 +380,33 @@ pub struct GlobalStatsDto {
     pub history: Vec<SpeedPointDto>,
 }
 
+/// Last known announce status of one tracker URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackerStatusDto {
+    /// Tracker URL as configured.
+    pub url: String,
+    /// State token: `disabled`, `announcing`, `working`, or `error`.
+    pub state: String,
+    /// Stable, sanitized explanation for disabled or error states.
+    pub message: Option<String>,
+    /// Epoch milliseconds when the state last changed.
+    #[specta(type = specta_typescript::Number)]
+    pub updated_at_ms: u64,
+}
+
 /// Combined details for the torrent details sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TorrentDetailsDto {
     /// Current list row for the torrent.
     pub torrent: TorrentDto,
-    /// Files with current selection flags.
+    /// Files with current selection flags and priority tiers.
     pub files: Vec<TorrentFileDto>,
     /// Tracker URLs.
     pub trackers: Vec<String>,
+    /// Last known announce status for each configured tracker.
+    pub tracker_statuses: Vec<TrackerStatusDto>,
     /// Live peers at the time of the request.
     pub peers: Vec<PeerDto>,
     /// Piece have-map.
@@ -467,8 +519,10 @@ pub struct NetworkSettingsDto {
     pub enable_upnp: bool,
     /// SOCKS5 proxy URL without credentials, or `null`.
     pub proxy_url: Option<String>,
-    /// Network interface name (Linux/macOS only), or `null`.
+    /// Network interface name (Linux, macOS, or Windows), or `null`.
     pub bind_device_name: Option<String>,
+    /// Pause all traffic while the bound interface is not operational.
+    pub kill_switch: bool,
 }
 
 /// Download path settings DTO.
@@ -560,6 +614,9 @@ pub struct CreateTorrentRequestDto {
     pub piece_length: Option<u32>,
     /// Absolute path of the `.torrent` file to write.
     pub output_path: String,
+    /// When `true`, mark the torrent as private (BEP 27).
+    #[serde(default)]
+    pub private: bool,
 }
 
 /// Result of creating a `.torrent` file.
@@ -649,6 +706,7 @@ pub fn torrent_dto(snapshot: &TorrentSnapshot) -> TorrentDto {
         force_start: snapshot.force_start,
         total_bytes: total,
         progress_bytes,
+        downloaded_bytes: stats.downloaded_bytes.get(),
         uploaded_bytes: stats.uploaded_bytes.get(),
         download_speed_bps: download_speed,
         upload_speed_bps: stats.upload_speed_bps.get(),
@@ -674,7 +732,38 @@ pub fn file_to_dto(file: &EngineTorrentFile) -> TorrentFileDto {
         path: file.path.as_str().to_owned(),
         length: file.length.get(),
         selected: file.selected,
+        priority: file_priority_to_token(file.priority).to_owned(),
     }
+}
+
+/// Maps a priority tier to its wire token.
+#[must_use]
+pub fn file_priority_to_token(priority: FilePriority) -> &'static str {
+    match priority {
+        FilePriority::Skip => "skip",
+        FilePriority::Low => "low",
+        FilePriority::Normal => "normal",
+        FilePriority::High => "high",
+    }
+}
+
+/// Parses a priority tier token.
+pub fn file_priority_from_token(token: &str) -> Result<FilePriority, AppError> {
+    match token.trim() {
+        "skip" => Ok(FilePriority::Skip),
+        "low" => Ok(FilePriority::Low),
+        "normal" => Ok(FilePriority::Normal),
+        "high" => Ok(FilePriority::High),
+        _ => Err(invalid("file_priorities", "invalid")),
+    }
+}
+
+/// Parses a list of priority tokens, rejecting unknown tokens.
+pub fn file_priorities_from_tokens(tokens: &[String]) -> Result<Vec<FilePriority>, AppError> {
+    tokens
+        .iter()
+        .map(|token| file_priority_from_token(token))
+        .collect()
 }
 
 /// Converts a metadata preview into its wire DTO.
@@ -729,6 +818,33 @@ pub fn peer_to_dto(peer: &PeerSnapshot) -> PeerDto {
         downloaded_bytes: peer.downloaded_bytes.get(),
         uploaded_bytes: peer.uploaded_bytes.get(),
         errors: peer.errors,
+        incoming: peer.incoming,
+        seeder: peer.seeder,
+        pieces_have: peer.pieces_have,
+        pieces_total: peer.pieces_total,
+        am_choking: peer.am_choking,
+        am_interested: peer.am_interested,
+        peer_choking: peer.peer_choking,
+        peer_interested: peer.peer_interested,
+        download_speed_bps: peer.download_speed_bps.get(),
+        upload_speed_bps: peer.upload_speed_bps.get(),
+    }
+}
+
+/// Converts a tracker status snapshot into its wire DTO.
+#[must_use]
+pub fn tracker_status_to_dto(status: &TrackerStatusSnapshot) -> TrackerStatusDto {
+    let state = match status.state {
+        TrackerAnnounceState::Disabled => "disabled",
+        TrackerAnnounceState::Announcing => "announcing",
+        TrackerAnnounceState::Working => "working",
+        _ => "error",
+    };
+    TrackerStatusDto {
+        url: status.url.clone(),
+        state: state.to_owned(),
+        message: status.message.clone(),
+        updated_at_ms: status.updated_at_ms,
     }
 }
 
@@ -740,6 +856,7 @@ pub fn piece_map_to_dto(map: &PieceMap) -> PieceMapDto {
         total_pieces: map.total_pieces,
         have_count: map.have_count(),
         pieces: map.pieces.clone(),
+        availability: map.availability.clone(),
     }
 }
 
@@ -908,6 +1025,7 @@ pub fn network_from_dto(dto: NetworkSettingsDto) -> Result<NetworkSettings, AppE
             .bind_device_name
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty()),
+        kill_switch: dto.kill_switch,
     })
 }
 
@@ -974,9 +1092,14 @@ pub fn add_request_from_dto(dto: AddTorrentRequestDto) -> Result<AddTorrentReque
                 .collect(),
         ),
     };
+    let file_priorities = match dto.file_priorities {
+        None => None,
+        Some(tokens) => Some(file_priorities_from_tokens(&tokens)?),
+    };
     Ok(AddTorrentRequest {
         source,
         file_selection,
+        file_priorities,
         output_folder: parse_optional_path(dto.output_folder),
         trackers: dto.trackers,
         force_start: dto.force_start,
@@ -994,6 +1117,7 @@ pub fn create_request_from_dto(dto: CreateTorrentRequestDto) -> CreateTorrentReq
         trackers: dto.trackers,
         piece_length: dto.piece_length,
         output_path: PathBuf::from(dto.output_path.trim()),
+        private: dto.private,
     }
 }
 
@@ -1047,6 +1171,7 @@ pub fn settings_to_dto(settings: &AppSettings) -> SettingsDto {
             enable_upnp: settings.network.enable_upnp,
             proxy_url: settings.network.proxy_url.clone(),
             bind_device_name: settings.network.bind_device_name.clone(),
+            kill_switch: settings.network.kill_switch,
         },
         paths: PathsSettingsDto {
             download_root: path_string(&settings.paths.download_root),
@@ -1090,7 +1215,13 @@ mod tests {
     use swarm_domain::{Bytes, Rate};
     use swarm_engine::TorrentStats;
 
-    fn snapshot(state: TorrentState, total: u64, progress: u64, uploaded: u64) -> TorrentSnapshot {
+    fn snapshot(
+        state: TorrentState,
+        total: u64,
+        progress: u64,
+        downloaded: u64,
+        uploaded: u64,
+    ) -> TorrentSnapshot {
         TorrentSnapshot {
             info_hash: InfoHash::from_bytes([7; 20]),
             name: "sample".to_owned(),
@@ -1101,6 +1232,7 @@ mod tests {
                 state,
                 total_bytes: Bytes::new(total),
                 progress_bytes: Bytes::new(progress),
+                downloaded_bytes: Bytes::new(downloaded),
                 uploaded_bytes: Bytes::new(uploaded),
                 download_speed_bps: Rate::new(1_000),
                 upload_speed_bps: Rate::new(50),
@@ -1117,13 +1249,20 @@ mod tests {
 
     #[test]
     fn torrent_dto_computes_progress_ratio_and_eta() {
-        let dto = torrent_dto(&snapshot(TorrentState::Downloading, 4_000, 1_000, 500));
+        let dto = torrent_dto(&snapshot(
+            TorrentState::Downloading,
+            4_000,
+            1_000,
+            1_000,
+            500,
+        ));
         assert_eq!(dto.progress, 25.0);
         assert_eq!(dto.ratio, 0.5);
+        assert_eq!(dto.downloaded_bytes, 1_000);
         assert_eq!(dto.eta_seconds, Some(3));
         assert_eq!(dto.seed_goal.ratio, Some(1.5));
         assert_eq!(dto.seed_goal.action, "pause");
-        let paused = torrent_dto(&snapshot(TorrentState::Paused, 4_000, 1_000, 500));
+        let paused = torrent_dto(&snapshot(TorrentState::Paused, 4_000, 1_000, 4_000, 500));
         assert_eq!(paused.eta_seconds, None);
     }
 
@@ -1172,6 +1311,7 @@ mod tests {
             enable_upnp: false,
             proxy_url: None,
             bind_device_name: None,
+            kill_switch: false,
         };
         let zero = network_from_dto(NetworkSettingsDto {
             listen_port: Some(0),

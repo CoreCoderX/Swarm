@@ -4,14 +4,19 @@ import type { TorrentDto_Serialize } from "#lib/ipc/index.ts";
 
 import {
   classifyTorrentSource,
+  filePriorityLabelKey,
   filterTorrents,
+  isFilePriority,
   parseLabelList,
   parseOptionalInteger,
   parseOptionalNumber,
   parseTrackerLines,
+  pieceAvailabilityStats,
   selectedBytes,
   sortedSelection,
   stateLabelKey,
+  trackerStateLabelKey,
+  trackerStatusDetail,
 } from "./torrentView";
 
 function row(overrides: Partial<TorrentDto_Serialize>): TorrentDto_Serialize {
@@ -24,6 +29,7 @@ function row(overrides: Partial<TorrentDto_Serialize>): TorrentDto_Serialize {
     forceStart: false,
     totalBytes: 1000,
     progressBytes: 250,
+    downloadedBytes: 300,
     uploadedBytes: 100,
     downloadSpeedBps: 100,
     uploadSpeedBps: 50,
@@ -108,5 +114,38 @@ describe("torrent view helpers", () => {
     });
     expect(classifyTorrentSource("not a link")).toBeNull();
     expect(classifyTorrentSource("ftp://example.org/a.torrent")).toBeNull();
+  });
+
+  test("maps file priority and tracker status tokens", () => {
+    expect(isFilePriority("skip")).toBe(true);
+    expect(isFilePriority("normal")).toBe(true);
+    expect(isFilePriority("urgent")).toBe(false);
+    expect(filePriorityLabelKey("skip")).toBe("filePriority.skip");
+    expect(filePriorityLabelKey("low")).toBe("filePriority.low");
+    expect(filePriorityLabelKey("high")).toBe("filePriority.high");
+    expect(filePriorityLabelKey("other")).toBe("filePriority.normal");
+    expect(trackerStateLabelKey("disabled")).toBe("details.trackers.state.disabled");
+    expect(trackerStateLabelKey("working")).toBe("details.trackers.state.working");
+    expect(trackerStateLabelKey("weird")).toBe("details.trackers.state.unknown");
+    expect(trackerStatusDetail("disabled_for_proxy")).toEqual({
+      key: "details.trackers.detail.disabledForProxy",
+    });
+    expect(trackerStatusDetail("http_status_404")).toEqual({
+      key: "details.trackers.detail.httpStatus",
+      values: { status: "404" },
+    });
+    expect(trackerStatusDetail("tracker_failure: nope")).toEqual({
+      key: "details.trackers.detail.trackerFailure",
+      values: { reason: "nope" },
+    });
+    expect(trackerStatusDetail("something_else")).toEqual({
+      key: "details.trackers.detail.failed",
+    });
+    expect(trackerStatusDetail(null)).toBeNull();
+  });
+
+  test("summarizes piece availability from peer counts", () => {
+    expect(pieceAvailabilityStats([0, 1, 3, 2])).toEqual({ available: 3, max: 3 });
+    expect(pieceAvailabilityStats([])).toEqual({ available: 0, max: 0 });
   });
 });

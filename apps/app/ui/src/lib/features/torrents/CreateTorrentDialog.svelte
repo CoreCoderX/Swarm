@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, TextField } from "@swarm/ui";
+  import { Button, Checkbox, Dialog, TextField } from "@swarm/ui";
 
   import { formatBytes } from "#lib/format.ts";
   import { t } from "#lib/i18n/index.svelte.ts";
@@ -28,6 +28,7 @@
   let trackersText = $state("");
   let pieceLengthKib = $state("");
   let outputPath = $state("");
+  let privateTorrent = $state(false);
   let errors = $state<Record<string, string>>({});
   let generalError = $state("");
   let busy = $state(false);
@@ -89,6 +90,7 @@
         trackers: parseTrackerLines(trackersText),
         pieceLength: pieceBytes,
         outputPath: outputPath.trim(),
+        private: privateTorrent,
       });
       result = created;
     } catch (caught) {
@@ -110,6 +112,7 @@
         source: "",
         fileBytes: result.bytes,
         fileSelection: null,
+        filePriorities: null,
         outputFolder: null,
         trackers: [],
         forceStart: false,
@@ -222,6 +225,14 @@
             outputPath = value;
             clearError("output_path");
             generalError = "";
+          }}
+        />
+        <Checkbox
+          checked={privateTorrent}
+          label={t("create.private.label")}
+          supportingText={t("create.private.supporting")}
+          onchange={(checked) => {
+            privateTorrent = checked;
           }}
         />
         {#if generalError.length > 0}

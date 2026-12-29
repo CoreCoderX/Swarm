@@ -157,11 +157,17 @@ session configuration, add from `.torrent`/magnet/URL, metadata-resolved events,
 file selection, pause/resume/remove, the force-recheck forget-and-re-add
 workaround, stats, peers, trackers, global rate limits, on-demand streams, and
 graceful shutdown with fastresume persistence. Phase 3 adds metadata/URL preview,
-torrent creation, have-bitfield piece maps, tracker editing and per-torrent
-rate-limit changes through a tracker-preserving re-add (top-level bencode
-rewrite with the `info` dictionary byte-identical; ADR-0013), upload accounting
-banked across live sessions, and SOCKS5 proxy / interface-binding configuration
-applied at engine start. `resume` defers the backend unpause when the torrent is
+torrent creation (including the BEP 27 private flag), piece maps with
+per-piece peer availability, tracker editing and per-torrent rate-limit
+changes through a tracker-preserving re-add (top-level bencode rewrite with
+the `info` dictionary byte-identical; ADR-0013), per-file priority tiers,
+tracker announce status, per-peer flags and derived rates, cumulative
+upload/download accounting, fail-closed SOCKS5 proxying, and interface
+binding plus an interface-drop kill switch. Engine-internal gaps use small
+vendored patches to librqbit 9.1.0, librqbit-tracker-comms 9.1.0, and
+librqbit-dualstack-sockets 0.7.0 under `vendor/` with `[patch.crates-io]`
+(rebase plan in ADR-0013); the engine itself is still librqbit. `resume`
+defers the backend unpause when the torrent is
 still running librqbit's initial check (a per-torrent token cancels the deferral
 on a later pause, remove, or recheck), avoiding the librqbit 9.1.0
 lost-peer-stream race (ADR-0012). Added torrents are keyed by
@@ -192,10 +198,11 @@ ADR-0004, ADR-0012, and ADR-0013.
   multi-row changes such as queue reordering and label replacement are single
   transactions.
 - Schema migrations are forward-only and versioned through
-  `PRAGMA user_version` (currently 2: torrents with queue position, settings,
-  search history, playback positions, labels and torrent-label links, all
-  `STRICT`). Each migration runs atomically with its version bump; databases
-  from a newer build fail with `SchemaTooNew` and are not modified.
+  `PRAGMA user_version` (currently 3: torrents with queue position and
+  cumulative `uploaded_bytes`/`downloaded_bytes` totals, settings, search
+  history, playback positions, labels and torrent-label links, all `STRICT`).
+  Each migration runs atomically with its version bump; databases from a
+  newer build fail with `SchemaTooNew` and are not modified.
 - Opening checks the SQLite header and `PRAGMA integrity_check` before
   migrating. Unusable databases and orphaned WAL/SHM/journal sidecars are
   renamed to a free `<name>.corrupt[.N]` sibling (never overwritten) and a
@@ -255,10 +262,14 @@ ADR-0004, ADR-0012, and ADR-0013.
   per-torrent and global speed history (one sample per second, capacity 120),
   scans the configured watch folder at most once every 2,000 ms (at most 16
   top-level `.torrent` files of 1 byte to 16 MiB per scan, added once per
-  `path|length|mtime` key), applies per-torrent rate limits and seed goals, and
-  keeps upload/ratio accounting session-scoped. Shared DTO/error conversions
-  for `swarm-ipc` map core and engine validation rules to stable
-  `details.field` + `details.rule` tokens.
+  `path|length|mtime` key), applies per-torrent rate limits and seed goals,
+  persists cumulative upload/download totals (schema V3) and uses cumulative
+  downloaded bytes for ratios/global stats, and runs the interface-drop kill
+  switch (pausing active torrents while the bound interface is not
+  operationally up and resuming them after it returns; unknown/error interface
+  state counts as down). Shared DTO/error conversions for `swarm-ipc` map core
+  and engine validation rules to stable `details.field` + `details.rule`
+  tokens.
 - Completion actions are configuration plus a typed event here; native
   execution (notifications, opening folders, spawning the configured program)
   belongs to the platform shell (T6.1/T7.1). Persistent per-torrent overrides
@@ -411,33 +422,43 @@ ADR-0004, ADR-0012, and ADR-0013.
   list with search/filter/selection, pause/resume/force-start/force-recheck/
   remove (with a keep-data choice) toolbar actions, queue move up/down, label
   filter, drag-and-drop and clipboard .torrent/magnet/URL handling, and the Add
-  dialog (File, Magnet, URL tabs; metadata preview; per-file selection; save
-  path; start-paused/force-start; labels). `CreateTorrentDialog` builds a
-  `.torrent` from a folder/file with name, trackers, piece length, and output
-  path. `LabelDialog` assigns labels.
-- **Details sheet** (`TorrentDetailsSheet.svelte`): General, Files (select/
-  skip, with progress and sizes), Peers, Trackers (add/remove/edit; async
-  re-add), Pieces (have-bitfield grid), and Speed (SVG speed graphs backed by
-  the core's 1 s history samples with textual summaries). Per-torrent limits
-  and seed goal editors validate through the core. Speeds and progress use
+  dialog (File, Magnet, URL tabs; metadata preview; per-file selection and
+  priority tiers; save path; start-paused/force-start; labels).
+  `CreateTorrentDialog` builds a `.torrent` from a folder/file with name,
+  trackers, piece length, output path, and a BEP 27 Private torrent checkbox.
+  `LabelDialog` assigns labels. The Downloaded detail value shows cumulative
+  downloaded bytes, while selected progress is counted per selected file so a
+  skipped file sharing a boundary piece never pushes progress past 100%.
+- **Details sheet** (`TorrentDetailsSheet.svelte`): General, Files (select/skip
+  plus priority tier selects, with progress and sizes), Peers (flags, pieces
+  have/total, rates), Trackers (add/remove/edit; async re-add; per-tracker
+  announce state/error), Pieces (have-bitfield grid with peer-availability
+  shading, summary and legend), and Speed (SVG speed graphs backed by the
+  core's 1 s history samples with textual summaries). Per-torrent limits and
+  seed goal editors validate through the core. Speeds and progress use
   `lib/format.ts`; projections live in `lib/state/torrents.svelte.ts`,
   `lib/ipc/torrentProjection.ts`, and `lib/state/settings.svelte.ts`.
 - **Settings screen** (`lib/features/settings/`): Connection (listen port/mode,
-  proxy, interface binding, DHT/trackers/LSD/UPnP), BitTorrent, Speed limits
-  (normal limits and the weekly alternate-speed schedule), Queue, Seeding
-  goals, On completion, Paths and watch folder, Appearance, Advanced, and
-  Labels. Every field is validated in the core/engine; input errors arrive as
-  `details.field` + `details.rule` and render inline next to the field, while
-  engine-construction settings note "Restart required to take effect."
-- **Engine gaps:** the implemented scope and explicit limitations (no per-file
-  priority tiers, no tracker announce status, no per-peer flags/progress, no
-  piece availability, no private-torrent flag, no interface-drop kill switch,
-  UDP trackers unproxied, Windows interface binding unsupported) are recorded
-  in ADR-0013 and surfaced honestly in the UI rather than stubbed.
+  proxy, interface binding, kill switch, DHT/trackers/LSD/UPnP), BitTorrent,
+  Speed limits (normal limits and the weekly alternate-speed schedule), Queue,
+  Seeding goals, On completion, Paths and watch folder, Appearance, Advanced,
+  and Labels. Every field is validated in the core/engine; input errors arrive
+  as `details.field` + `details.rule` and render inline next to the field,
+  while engine-construction settings note "Restart required to take effect."
+- **Engine gaps:** Phase 3 closes the deferred gaps through core-side work and
+  small documented vendored patches (ADR-0013): proxy fail-closed handling
+  (listener/uTP/UPnP, DHT, LSD, and UDP trackers disabled, proxied TCP peer and
+  HTTP tracker/metadata traffic), per-file priority tiers, tracker announce
+  status/errors, peer flags/rates, per-piece availability, create-torrent
+  private flag, Windows interface binding, interface-drop kill switch, and
+  persistent upload/download totals. Out-of-scope ADR-0002 items remain
+  explicit: MSE/PE encryption, v2/hybrid torrents, web seeds, rarest-first,
+  and SOCKS UDP proxying (UDP trackers are disabled under a proxy).
 - **Testing:** `apps/app/ui/e2e/phase3.spec.ts` (mock IPC flows plus axe),
   `apps/app/ui/e2e/performance.spec.ts` (2,000 synthetic rows, 60 fps scroll
   budget), `crates/swarm-core/tests/phase3_e2e.rs` (real-core add → download →
   pause → resume → restart → seed-to-ratio → remove-with-data over loopback),
-  `crates/swarm-engine/tests/management.rs`, and real-desktop Windows evidence
-  under `docs/reviews/phase-3/`. The `performance` Playwright project runs only
-  the performance spec (separate from the default `chromium` project).
+  `crates/swarm-engine/tests/{management,phase3_gaps,proxy}.rs`, and real-desktop
+  Windows evidence under `docs/reviews/phase-3/`. The `performance` Playwright
+  project runs only the performance spec (separate from the default `chromium`
+  project).

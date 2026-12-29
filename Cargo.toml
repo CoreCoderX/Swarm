@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor"]
 members = [
     "crates/swarm-cli",
     "crates/swarm-core",
@@ -53,3 +54,12 @@ string_slice = "deny"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Small documented patches to librqbit and its sibling crates. See
+# docs/adr/0013-phase3-engine-gap-closures.md for the diff, upstream links and
+# rebase plan. Versions stay pinned to the crates.io releases so the patch
+# surface is an explicit delta.
+[patch.crates-io]
+librqbit = { path = "vendor/librqbit" }
+librqbit-tracker-comms = { path = "vendor/librqbit-tracker-comms" }
+librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }

@@ -5,8 +5,8 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -16,9 +16,11 @@ use librqbit::http_api_types::PeerStatsFilter;
 use librqbit::spawn_utils::BlockingSpawner;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, CloneToOwned,
-    ConnectionOptions, CreateTorrentOptions, DhtSessionConfig, ListenerMode, ListenerOptions,
-    ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig, TorrentMetaV1Info,
-    TorrentStatsState, ValidatedTorrentMetaV1Info, create_torrent, torrent_from_bytes,
+    ConnectionOptions, CreateTorrentOptions, DhtSessionConfig, FilePriority as BackendFilePriority,
+    ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState,
+    TrackerAnnounceState as BackendTrackerAnnounceState, ValidatedTorrentMetaV1Info,
+    create_torrent, torrent_from_bytes,
 };
 use swarm_domain::{
     Bytes as DomainBytes, FileIndex, InfoHash, MagnetLink, Rate, TorrentState,
@@ -36,8 +38,9 @@ use crate::config::{
 use crate::error::{EngineError, EngineOperation};
 use crate::stream::TorrentStream;
 use crate::types::{
-    CreateTorrentRequest, CreatedTorrent, EngineEvent, PeerConnectionKind, PeerSnapshot, PeerState,
-    PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
+    CreateTorrentRequest, CreatedTorrent, EngineEvent, FilePriority, PeerConnectionKind,
+    PeerSnapshot, PeerState, PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
+    TrackerAnnounceState, TrackerStatusSnapshot,
 };
 
 /// Capacity of the bounded engine event broadcast channel.
@@ -81,6 +84,14 @@ pub trait TorrentEngine: Send + Sync {
     /// Returns the bound peer listener address, when a listener is active.
     fn listen_addr(&self) -> Option<SocketAddr>;
 
+    /// Returns whether the named network interface is operationally up.
+    ///
+    /// Unknown interfaces and operating-system errors return `false`, so a
+    /// kill switch using this method fails closed.
+    fn interface_operational(&self, name: &str) -> bool {
+        crate::interface_operational(name)
+    }
+
     /// Subscribes to engine events.
     ///
     /// The channel is bounded (64 events); slow subscribers may observe
@@ -117,6 +128,17 @@ pub trait TorrentEngine: Send + Sync {
         selection: FileSelection,
     ) -> Result<(), EngineError>;
 
+    /// Replaces the per-file priority tiers of a torrent.
+    ///
+    /// `priorities` must contain one entry per metadata file in index order.
+    /// `Skip` files are deselected; `High`, `Normal`, and `Low` files are
+    /// selected and fetched in that tier order.
+    async fn set_file_priorities(
+        &self,
+        info_hash: InfoHash,
+        priorities: Vec<FilePriority>,
+    ) -> Result<(), EngineError>;
+
     /// Re-verifies all files on disk and repairs corrupted or missing data.
     async fn force_recheck(&self, info_hash: InfoHash) -> Result<TorrentSummary, EngineError>;
 
@@ -146,6 +168,12 @@ pub trait TorrentEngine: Send + Sync {
 
     /// Returns the torrent's tracker URLs, sorted and deduplicated.
     fn trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, EngineError>;
+
+    /// Returns the last known announce status of each tracker, sorted by URL.
+    fn tracker_statuses(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<TrackerStatusSnapshot>, EngineError>;
 
     /// Replaces the torrent's tracker list, keeping files and progress.
     async fn set_trackers(
@@ -181,8 +209,8 @@ struct TorrentRecord {
     info_hash: InfoHash,
     name: String,
     output_folder: PathBuf,
-    /// Files in metadata order with `selected = true`; current selection is
-    /// derived from the handle's `only_files` list when a summary is built.
+    /// Files in metadata order; current selection flags and priority tiers
+    /// are derived from the handle when a summary is built.
     files: Vec<TorrentFile>,
     torrent_bytes: Bytes,
     /// Piece length in bytes from the torrent metadata.
@@ -195,43 +223,104 @@ struct TorrentRecord {
     /// reports `uploaded_bytes` while a torrent is live and resets it to zero
     /// on pause, so Swarm banks the live counter before leaving that state.
     uploaded_base: AtomicU64,
-    /// Live-session bytes already folded into `uploaded_base`.
+    /// Live-session uploaded bytes already folded into `uploaded_base`.
     session_harvested: AtomicU64,
+    /// Downloaded bytes committed by completed live sessions. The backend
+    /// resets its cumulative live download counter whenever a new live state
+    /// starts, so Swarm banks it the same way as uploaded bytes.
+    downloaded_base: AtomicU64,
+    /// Live-session downloaded bytes already folded into `downloaded_base`.
+    downloaded_session_harvested: AtomicU64,
+    /// Last byte counters and timestamp used to derive per-peer rates.
+    peer_rates: Mutex<BTreeMap<String, PeerRateSample>>,
     /// Incremented on every pause, resume, removal, or recheck request.
     /// A deferred resume scheduled during initialization only acts while its
     /// token is still current, so a later pause or removal cancels it.
     resume_token: AtomicU64,
 }
 
+/// Previous byte counters for one peer address, used to derive transfer rates.
+#[derive(Debug, Clone, Copy)]
+struct PeerRateSample {
+    downloaded: u64,
+    uploaded: u64,
+    at: Instant,
+    download_bps: u64,
+    upload_bps: u64,
+}
+
 impl TorrentRecord {
-    /// Folds bytes uploaded in the current live session into `uploaded_base`.
-    fn harvest_uploaded(&self) {
+    /// Folds uploaded and downloaded bytes observed in the current live
+    /// session into the record's cumulative bases.
+    fn harvest_live_totals(&self) {
         let raw = self.handle.stats();
         if !matches!(raw.state, TorrentStatsState::Live) {
             return;
         }
-        let harvested = self.session_harvested.load(Ordering::Acquire);
-        let session = raw.uploaded_bytes;
-        if session > harvested {
-            self.uploaded_base
-                .fetch_add(session - harvested, Ordering::AcqRel);
-            self.session_harvested.store(session, Ordering::Release);
-        }
+        harvest_counter(
+            &self.uploaded_base,
+            &self.session_harvested,
+            raw.uploaded_bytes,
+        );
+        harvest_counter(
+            &self.downloaded_base,
+            &self.downloaded_session_harvested,
+            raw.live
+                .as_ref()
+                .map_or(0, |live| live.snapshot.downloaded_and_checked_bytes),
+        );
     }
 
     fn total_uploaded_from(&self, raw: &librqbit::TorrentStats) -> u64 {
-        let base = self.uploaded_base.load(Ordering::Acquire);
-        if matches!(raw.state, TorrentStatsState::Live) {
-            let harvested = self.session_harvested.load(Ordering::Acquire);
-            base.saturating_add(raw.uploaded_bytes.saturating_sub(harvested))
-        } else {
-            base
-        }
+        total_counter(
+            &self.uploaded_base,
+            &self.session_harvested,
+            raw,
+            raw.uploaded_bytes,
+        )
     }
 
-    /// Marks a not-yet-live or resumed session so its counter starts fresh.
+    fn total_downloaded_from(&self, raw: &librqbit::TorrentStats) -> u64 {
+        let live_downloaded = raw
+            .live
+            .as_ref()
+            .map_or(0, |live| live.snapshot.downloaded_and_checked_bytes);
+        total_counter(
+            &self.downloaded_base,
+            &self.downloaded_session_harvested,
+            raw,
+            live_downloaded,
+        )
+    }
+
+    /// Marks a not-yet-live or resumed session so its counters start fresh.
     fn reset_session_harvested(&self) {
         self.session_harvested.store(0, Ordering::Release);
+        self.downloaded_session_harvested
+            .store(0, Ordering::Release);
+    }
+}
+
+fn harvest_counter(base: &AtomicU64, harvested: &AtomicU64, session: u64) {
+    let seen = harvested.load(Ordering::Acquire);
+    if session > seen {
+        base.fetch_add(session - seen, Ordering::AcqRel);
+        harvested.store(session, Ordering::Release);
+    }
+}
+
+fn total_counter(
+    base: &AtomicU64,
+    harvested: &AtomicU64,
+    raw: &librqbit::TorrentStats,
+    session: u64,
+) -> u64 {
+    let committed = base.load(Ordering::Acquire);
+    if matches!(raw.state, TorrentStatsState::Live) {
+        let seen = harvested.load(Ordering::Acquire);
+        committed.saturating_add(session.saturating_sub(seen))
+    } else {
+        committed
     }
 }
 
@@ -250,6 +339,7 @@ struct PreparedTorrent {
     output_folder: PathBuf,
     output_folder_string: String,
     selection: Option<Vec<usize>>,
+    file_priorities: Option<Vec<FilePriority>>,
     trackers: Vec<String>,
     paused: bool,
     initial_peers: Option<Vec<SocketAddr>>,
@@ -293,7 +383,7 @@ impl LibrqbitEngine {
                 })?;
         }
 
-        let http = build_http_client()?;
+        let http = build_http_client(&config)?;
         let shutdown_token = CancellationToken::new();
         let options = build_session_options(&config, &shutdown_token);
         let session = Session::new_with_opts(config.download_root.clone(), options)
@@ -499,7 +589,7 @@ impl LibrqbitEngine {
         operation: EngineOperation,
     ) -> Result<ReaddSnapshot, EngineError> {
         record.resume_token.fetch_add(1, Ordering::AcqRel);
-        record.harvest_uploaded();
+        record.harvest_live_totals();
         let warm_handle = Arc::clone(&record.handle);
         self.bounded(operation, FORCE_RECHECK_INIT_TIMEOUT, async move {
             warm_handle
@@ -527,6 +617,7 @@ impl LibrqbitEngine {
         Ok(ReaddSnapshot {
             paused: record.handle.is_paused(),
             only_files: record.handle.only_files(),
+            file_priorities: record.handle.file_priorities(),
             output_folder_string,
             old_trackers,
         })
@@ -572,6 +663,9 @@ impl LibrqbitEngine {
             ratelimits: rate_limits.to_backend(),
             ..Default::default()
         };
+        if !snapshot.file_priorities.is_empty() {
+            add_options.file_priorities = Some(snapshot.file_priorities.clone());
+        }
         if !trackers.is_empty() {
             add_options.trackers = Some(trackers);
         }
@@ -608,6 +702,9 @@ impl LibrqbitEngine {
             rate_limits,
             uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
             session_harvested: AtomicU64::new(0),
+            downloaded_base: AtomicU64::new(record.downloaded_base.load(Ordering::Acquire)),
+            downloaded_session_harvested: AtomicU64::new(0),
+            peer_rates: Mutex::new(BTreeMap::new()),
             resume_token: AtomicU64::new(0),
         });
         {
@@ -689,6 +786,7 @@ impl LibrqbitEngine {
             output_folder,
             output_folder_string,
             selection,
+            file_priorities,
             trackers,
             paused,
             initial_peers,
@@ -706,6 +804,15 @@ impl LibrqbitEngine {
             ratelimits: rate_limits.to_backend(),
             ..Default::default()
         };
+        if let Some(priorities) = file_priorities.as_deref() {
+            add_options.file_priorities = Some(
+                priorities
+                    .iter()
+                    .copied()
+                    .map(to_backend_priority)
+                    .collect(),
+            );
+        }
         if !trackers.is_empty() {
             add_options.trackers = Some(trackers);
         }
@@ -749,9 +856,12 @@ impl LibrqbitEngine {
             rate_limits,
             uploaded_base: AtomicU64::new(0),
             session_harvested: AtomicU64::new(0),
+            downloaded_base: AtomicU64::new(0),
+            downloaded_session_harvested: AtomicU64::new(0),
+            peer_rates: Mutex::new(BTreeMap::new()),
             resume_token: AtomicU64::new(0),
         });
-        let summary = summary_for_record(&record);
+        let summary = summary_for_record(&record, &self.api);
         {
             let mut records = self
                 .records
@@ -877,7 +987,7 @@ impl TorrentEngine for LibrqbitEngine {
         if matches!(record.handle.stats().state, TorrentStatsState::Paused) {
             return Ok(());
         }
-        record.harvest_uploaded();
+        record.harvest_live_totals();
         let session = Arc::clone(&self.session);
         let handle = Arc::clone(&record.handle);
         self.bounded(operation, ADD_TIMEOUT, async move {
@@ -996,12 +1106,47 @@ impl TorrentEngine for LibrqbitEngine {
         .await
     }
 
+    async fn set_file_priorities(
+        &self,
+        info_hash: InfoHash,
+        priorities: Vec<FilePriority>,
+    ) -> Result<(), EngineError> {
+        let operation = EngineOperation::SetFilePriorities;
+        self.ensure_running(operation)?;
+        let record = self.record(info_hash, operation)?;
+        if priorities.len() != record.files.len() {
+            return Err(EngineError::InvalidSelection {
+                rule: "priority_count",
+            });
+        }
+        let backend: Vec<BackendFilePriority> =
+            priorities.into_iter().map(to_backend_priority).collect();
+        let warm_handle = Arc::clone(&record.handle);
+        self.bounded(operation, ADD_TIMEOUT, async move {
+            warm_handle
+                .wait_until_initialized()
+                .await
+                .map_err(|_| EngineError::Backend { operation })
+        })
+        .await?;
+        let session = Arc::clone(&self.session);
+        let handle = Arc::clone(&record.handle);
+        self.bounded(operation, ADD_TIMEOUT, async move {
+            session
+                .update_file_priorities(&handle, &backend)
+                .await
+                .map_err(|_| EngineError::Backend { operation })
+        })
+        .await
+    }
+
+    #[allow(clippy::too_many_lines)]
     async fn force_recheck(&self, info_hash: InfoHash) -> Result<TorrentSummary, EngineError> {
         let operation = EngineOperation::ForceRecheck;
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
         record.resume_token.fetch_add(1, Ordering::AcqRel);
-        record.harvest_uploaded();
+        record.harvest_live_totals();
 
         let warm_handle = Arc::clone(&record.handle);
         self.bounded(operation, FORCE_RECHECK_INIT_TIMEOUT, async move {
@@ -1014,6 +1159,7 @@ impl TorrentEngine for LibrqbitEngine {
 
         let paused = record.handle.is_paused();
         let only_files = record.handle.only_files();
+        let file_priorities = record.handle.file_priorities();
         let mut trackers: Vec<String> = record
             .handle
             .shared()
@@ -1055,6 +1201,9 @@ impl TorrentEngine for LibrqbitEngine {
             output_folder: Some(output_folder_string),
             ..Default::default()
         };
+        if !file_priorities.is_empty() {
+            add_options.file_priorities = Some(file_priorities);
+        }
         if !trackers.is_empty() {
             add_options.trackers = Some(trackers);
         }
@@ -1089,9 +1238,12 @@ impl TorrentEngine for LibrqbitEngine {
             rate_limits: record.rate_limits,
             uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
             session_harvested: AtomicU64::new(0),
+            downloaded_base: AtomicU64::new(record.downloaded_base.load(Ordering::Acquire)),
+            downloaded_session_harvested: AtomicU64::new(0),
+            peer_rates: Mutex::new(BTreeMap::new()),
             resume_token: AtomicU64::new(0),
         });
-        let summary = summary_for_record(&new_record);
+        let summary = summary_for_record(&new_record, &self.api);
         {
             let mut records = self
                 .records
@@ -1146,18 +1298,18 @@ impl TorrentEngine for LibrqbitEngine {
         })?;
         Ok(records
             .values()
-            .map(|record| summary_for_record(record))
+            .map(|record| summary_for_record(record, &self.api))
             .collect())
     }
 
     fn summary(&self, info_hash: InfoHash) -> Result<TorrentSummary, EngineError> {
         let record = self.record(info_hash, EngineOperation::Summary)?;
-        Ok(summary_for_record(&record))
+        Ok(summary_for_record(&record, &self.api))
     }
 
     fn stats(&self, info_hash: InfoHash) -> Result<TorrentStats, EngineError> {
         let record = self.record(info_hash, EngineOperation::Stats)?;
-        Ok(stats_from_record(&record))
+        Ok(stats_from_record(&record, &self.api))
     }
 
     fn peers(&self, info_hash: InfoHash) -> Result<Vec<PeerSnapshot>, EngineError> {
@@ -1170,7 +1322,13 @@ impl TorrentEngine for LibrqbitEngine {
             .api
             .api_peer_stats(torrent_ref(&record.handle), PeerStatsFilter::default())
             .map_err(|_| EngineError::Backend { operation })?;
+        let now = Instant::now();
+        let mut samples = record
+            .peer_rates
+            .lock()
+            .map_err(|_| EngineError::Backend { operation })?;
         let mut peers = Vec::new();
+        let mut seen = HashSet::new();
         for (address, peer) in snapshot.peers {
             let Some(state) = map_peer_state(peer.state) else {
                 continue;
@@ -1183,6 +1341,14 @@ impl TorrentEngine for LibrqbitEngine {
                     _ => None,
                 }
             });
+            let sample = sample_peer_rates(
+                samples.get(&address).copied(),
+                peer.counters.fetched_bytes,
+                peer.counters.uploaded_bytes,
+                now,
+            );
+            samples.insert(address.clone(), sample);
+            seen.insert(address.clone());
             peers.push(PeerSnapshot {
                 address,
                 client_name: peer.client_name,
@@ -1191,8 +1357,20 @@ impl TorrentEngine for LibrqbitEngine {
                 downloaded_bytes: DomainBytes::new(peer.counters.fetched_bytes),
                 uploaded_bytes: DomainBytes::new(peer.counters.uploaded_bytes),
                 errors: peer.counters.errors,
+                incoming: peer.incoming,
+                seeder: peer.seeder,
+                pieces_have: peer.pieces_have,
+                pieces_total: peer.pieces_total,
+                am_choking: peer.am_choking,
+                am_interested: peer.am_interested,
+                peer_choking: peer.peer_choking,
+                peer_interested: peer.peer_interested,
+                download_speed_bps: Rate::new(sample.download_bps),
+                upload_speed_bps: Rate::new(sample.upload_bps),
             });
         }
+        samples.retain(|address, _| seen.contains(address));
+        drop(samples);
         peers.sort_by(|left, right| left.address.cmp(&right.address));
         Ok(peers)
     }
@@ -1210,6 +1388,32 @@ impl TorrentEngine for LibrqbitEngine {
         trackers.sort();
         trackers.dedup();
         Ok(trackers)
+    }
+
+    fn tracker_statuses(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<TrackerStatusSnapshot>, EngineError> {
+        let operation = EngineOperation::Trackers;
+        let record = self.record(info_hash, operation)?;
+        Ok(record
+            .handle
+            .shared()
+            .tracker_statuses
+            .snapshot()
+            .into_iter()
+            .map(|status| TrackerStatusSnapshot {
+                url: status.url,
+                state: match status.state {
+                    BackendTrackerAnnounceState::Disabled => TrackerAnnounceState::Disabled,
+                    BackendTrackerAnnounceState::Announcing => TrackerAnnounceState::Announcing,
+                    BackendTrackerAnnounceState::Working => TrackerAnnounceState::Working,
+                    BackendTrackerAnnounceState::Error => TrackerAnnounceState::Error,
+                },
+                message: status.message,
+                updated_at_ms: status.updated_at_ms,
+            })
+            .collect())
     }
 
     async fn set_trackers(
@@ -1266,10 +1470,17 @@ impl TorrentEngine for LibrqbitEngine {
                 }
             }
         }
+        let mut availability = vec![0u32; usize::try_from(total_pieces).unwrap_or(0)];
+        if let Some(live) = record.handle.piece_availability() {
+            for (slot, count) in availability.iter_mut().zip(live) {
+                *slot = count;
+            }
+        }
         Ok(PieceMap {
             piece_length: record.piece_length,
             total_pieces,
             pieces,
+            availability,
         })
     }
 
@@ -1310,6 +1521,7 @@ impl TorrentEngine for LibrqbitEngine {
                         name: name.as_deref(),
                         trackers: creator_trackers,
                         piece_length,
+                        private: request.private,
                     },
                     &spawner,
                 )
@@ -1366,6 +1578,7 @@ impl TorrentEngine for LibrqbitEngine {
 struct ReaddSnapshot {
     paused: bool,
     only_files: Option<Vec<usize>>,
+    file_priorities: Vec<BackendFilePriority>,
     output_folder_string: String,
     old_trackers: Vec<String>,
 }
@@ -1466,25 +1679,67 @@ fn preview_from_prepared(prepared: PreparedTorrent) -> TorrentPreview {
     }
 }
 
-fn build_http_client() -> Result<reqwest::Client, EngineError> {
-    reqwest::Client::builder()
+fn build_http_client(config: &EngineConfig) -> Result<reqwest::Client, EngineError> {
+    let start_error = |_| EngineError::Backend {
+        operation: EngineOperation::Start,
+    };
+    let mut builder = reqwest::Client::builder()
         .user_agent(concat!("Swarm/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::limited(5))
         .connect_timeout(URL_CONNECT_TIMEOUT)
-        .timeout(URL_REQUEST_TIMEOUT)
-        .build()
-        .map_err(|_| EngineError::Backend {
-            operation: EngineOperation::Start,
-        })
+        .timeout(URL_REQUEST_TIMEOUT);
+    if let Some(proxy_url) = config.proxy_url.as_deref() {
+        let proxy = reqwest::Proxy::all(proxy_url).map_err(start_error)?;
+        builder = builder.proxy(proxy);
+    }
+    builder = bind_http_client(builder, config)?;
+    builder.build().map_err(start_error)
+}
+
+#[cfg(not(windows))]
+fn bind_http_client(
+    builder: reqwest::ClientBuilder,
+    config: &EngineConfig,
+) -> Result<reqwest::ClientBuilder, EngineError> {
+    match config.bind_device_name.as_deref() {
+        Some(name) => Ok(builder.interface(name)),
+        None => Ok(builder),
+    }
+}
+
+#[cfg(windows)]
+fn bind_http_client(
+    builder: reqwest::ClientBuilder,
+    config: &EngineConfig,
+) -> Result<reqwest::ClientBuilder, EngineError> {
+    let Some(name) = config.bind_device_name.as_deref() else {
+        return Ok(builder);
+    };
+    // reqwest cannot bind a socket to an interface on Windows, so bind the
+    // HTTP client to the interface's primary address. Fail closed if the
+    // interface has no usable address.
+    let device =
+        librqbit::BindDevice::new_from_name(name).map_err(|_| EngineError::InvalidConfig {
+            field: "bind_device_name",
+            rule: "unavailable",
+        })?;
+    let primary_ip = device.primary_ip().ok_or(EngineError::InvalidConfig {
+        field: "bind_device_name",
+        rule: "no_primary_ip",
+    })?;
+    Ok(builder.local_address(primary_ip))
 }
 
 fn build_session_options(
     config: &EngineConfig,
     shutdown_token: &CancellationToken,
 ) -> SessionOptions {
-    // DHT datagrams are not proxied by librqbit, so a configured proxy forces
-    // DHT off at session start (ADR-0002 interim decision).
-    let dht = if config.enable_dht && config.proxy_url.is_none() {
+    // A configured proxy fails closed: the listener (TCP, uTP, and UPnP), DHT,
+    // local service discovery, and UDP trackers are disabled because none of
+    // them can be carried over the SOCKS5 TCP proxy. The vendor session also
+    // rejects any proxy configuration that enables them.
+    let proxied = config.proxy_url.is_some();
+    let dht = if config.enable_dht && !proxied {
         let persistence = config
             .persistence_dir
             .as_ref()
@@ -1500,16 +1755,20 @@ fn build_session_options(
     } else {
         None
     };
-    let listener_mode = match config.listen_mode {
-        ListenMode::TcpOnly => ListenerMode::TcpOnly,
-        ListenMode::TcpAndUtp => ListenerMode::TcpAndUtp,
-    };
-    let listen = ListenerOptions {
-        mode: listener_mode,
-        listen_addr: config.listen_addr,
-        enable_upnp_port_forwarding: config.enable_upnp,
-        max_pending_incoming_handshake_checks: config.max_pending_incoming_handshake_checks,
-        ..Default::default()
+    let listen = if proxied {
+        None
+    } else {
+        let listener_mode = match config.listen_mode {
+            ListenMode::TcpOnly => ListenerMode::TcpOnly,
+            ListenMode::TcpAndUtp => ListenerMode::TcpAndUtp,
+        };
+        Some(ListenerOptions {
+            mode: listener_mode,
+            listen_addr: config.listen_addr,
+            enable_upnp_port_forwarding: config.enable_upnp,
+            max_pending_incoming_handshake_checks: config.max_pending_incoming_handshake_checks,
+            ..Default::default()
+        })
     };
     let persistence = config
         .persistence_dir
@@ -1530,11 +1789,11 @@ fn build_session_options(
         disable_trackers: !config.enable_trackers,
         fastresume: true,
         persistence,
-        listen: Some(listen),
+        listen,
         connect,
         cancellation_token: Some(shutdown_token.clone()),
         ratelimits: config.rate_limits.to_backend(),
-        disable_local_service_discovery: !config.enable_local_discovery,
+        disable_local_service_discovery: proxied || !config.enable_local_discovery,
         ..Default::default()
     }
 }
@@ -1557,7 +1816,8 @@ fn restore_records(
         let info_hash = InfoHash::from_bytes(handle.shared().info_hash.0);
         let parsed = parse_files(&info)?;
         let only_files = handle.only_files();
-        let files = files_for_selection(&parsed.files, only_files.as_deref());
+        let priorities = handle.file_priorities();
+        let files = files_for_selection(&parsed.files, only_files.as_deref(), &priorities);
         let name = display_name(&info, &parsed.files, handle.name().as_deref());
         let output_folder = handle.output_folder().to_path_buf();
         let piece_length = info.info().piece_length;
@@ -1577,6 +1837,9 @@ fn restore_records(
                 rate_limits: RateLimits::UNLIMITED,
                 uploaded_base: AtomicU64::new(0),
                 session_harvested: AtomicU64::new(0),
+                downloaded_base: AtomicU64::new(0),
+                downloaded_session_harvested: AtomicU64::new(0),
+                peer_rates: Mutex::new(BTreeMap::new()),
                 resume_token: AtomicU64::new(0),
             }),
         );
@@ -1624,7 +1887,23 @@ fn prepare_from_torrent_bytes(
 
     let validated = validate_metadata(info)?;
     let parsed_files = parse_files(&validated)?;
-    let selection = options.file_selection.validate(parsed_files.files.len())?;
+    let file_count = parsed_files.files.len();
+    let selection = match &options.file_priorities {
+        Some(priorities) => {
+            if priorities.len() != file_count {
+                return Err(EngineError::InvalidSelection {
+                    rule: "priority_count",
+                });
+            }
+            let selected: Vec<usize> = priorities
+                .iter()
+                .enumerate()
+                .filter_map(|(index, priority)| priority.is_selected().then_some(index))
+                .collect();
+            (selected.len() != file_count).then_some(selected)
+        }
+        None => options.file_selection.validate(file_count)?,
+    };
     let name = display_name(&validated, &parsed_files.files, name_hint);
 
     let output_folder = resolve_output_folder(
@@ -1664,6 +1943,7 @@ fn prepare_from_torrent_bytes(
         output_folder,
         output_folder_string,
         selection,
+        file_priorities: options.file_priorities.clone(),
         trackers,
         paused: options.paused,
         initial_peers: None,
@@ -1748,6 +2028,7 @@ fn parse_files(
             path,
             length: DomainBytes::new(details.len),
             selected: true,
+            priority: FilePriority::Normal,
         });
         padding.push(attrs.padding);
     }
@@ -1868,16 +2149,31 @@ fn map_backend_state(state: TorrentStatsState, finished: bool) -> TorrentState {
     }
 }
 
-fn stats_from_record(record: &TorrentRecord) -> TorrentStats {
+fn stats_from_record(record: &TorrentRecord, api: &Api) -> TorrentStats {
     let raw = record.handle.stats();
     let state = map_backend_state(raw.state, raw.finished);
     let (download_bps, upload_bps) = raw.live.as_ref().map_or((0, 0), |live| {
         (live.download_speed.as_bytes(), live.upload_speed.as_bytes())
     });
+    // The backend only reports the selected total once a torrent is Live or
+    // Paused; while initializing it reports the full metadata length. Compute
+    // the selected total from the file selection so the contract holds in
+    // every state.
+    let only_files = record.handle.only_files();
+    let total_bytes = record
+        .files
+        .iter()
+        .filter(|file| match only_files.as_deref() {
+            None => true,
+            Some(indices) => indices.contains(&file.index.as_usize()),
+        })
+        .fold(0_u64, |total, file| total.saturating_add(file.length.get()));
+    let progress_bytes = selected_progress_bytes(record, api, &raw, total_bytes);
     TorrentStats {
         state,
-        total_bytes: DomainBytes::new(raw.total_bytes),
-        progress_bytes: DomainBytes::new(raw.progress_bytes),
+        total_bytes: DomainBytes::new(total_bytes),
+        progress_bytes: DomainBytes::new(progress_bytes),
+        downloaded_bytes: DomainBytes::new(record.total_downloaded_from(&raw)),
         uploaded_bytes: DomainBytes::new(record.total_uploaded_from(&raw)),
         download_speed_bps: Rate::new(download_bps),
         upload_speed_bps: Rate::new(upload_bps),
@@ -1885,34 +2181,184 @@ fn stats_from_record(record: &TorrentRecord) -> TorrentStats {
     }
 }
 
-fn files_for_selection(files: &[TorrentFile], only_files: Option<&[usize]>) -> Vec<TorrentFile> {
+/// Counts verified bytes that belong to currently selected files.
+///
+/// librqbit reports progress per selected piece, and a piece that straddles
+/// the boundary between a selected and a skipped file counts its skipped tail
+/// too. Recompute progress from the have-piece bitfield per selected file so
+/// it never exceeds [`TorrentStats::total_bytes`].
+fn selected_progress_bytes(
+    record: &TorrentRecord,
+    api: &Api,
+    raw: &librqbit::TorrentStats,
+    total_bytes: u64,
+) -> u64 {
+    if raw.finished {
+        return total_bytes;
+    }
+    if !matches!(
+        raw.state,
+        TorrentStatsState::Live | TorrentStatsState::Paused
+    ) {
+        return raw.progress_bytes.min(total_bytes);
+    }
+    let Ok((haves, _)) = api.api_dump_haves(torrent_ref(&record.handle)) else {
+        return raw.progress_bytes.min(total_bytes);
+    };
+    let only_files = record.handle.only_files();
+    let piece_length = u64::from(record.piece_length);
+    if piece_length == 0 {
+        return raw.progress_bytes.min(total_bytes);
+    }
+    let full_len = record
+        .files
+        .iter()
+        .fold(0_u64, |sum, file| sum.saturating_add(file.length.get()));
+    let raw_bits = haves.as_raw_slice();
+    let mut file_start = 0_u64;
+    let mut progress = 0_u64;
+    for file in &record.files {
+        let len = file.length.get();
+        let selected = only_files
+            .as_ref()
+            .is_none_or(|indices| indices.contains(&file.index.as_usize()));
+        if selected && len > 0 {
+            let file_end = file_start.saturating_add(len);
+            let first_piece = file_start / piece_length;
+            let last_piece = (file_end - 1) / piece_length;
+            for piece in first_piece..=last_piece {
+                let byte_index = usize::try_from(piece / 8).unwrap_or(usize::MAX);
+                let mask = 0x80_u8 >> (piece % 8);
+                if raw_bits.get(byte_index).is_none_or(|byte| byte & mask == 0) {
+                    continue;
+                }
+                let piece_start = piece.saturating_mul(piece_length);
+                let piece_end = piece_start
+                    .saturating_add(full_len.saturating_sub(piece_start).min(piece_length));
+                let overlap_start = file_start.max(piece_start);
+                let overlap_end = file_end.min(piece_end);
+                if overlap_end > overlap_start {
+                    progress = progress.saturating_add(overlap_end - overlap_start);
+                }
+            }
+        }
+        file_start = file_start.saturating_add(len);
+    }
+    progress.min(total_bytes)
+}
+
+fn files_for_selection(
+    files: &[TorrentFile],
+    only_files: Option<&[usize]>,
+    priorities: &[BackendFilePriority],
+) -> Vec<TorrentFile> {
     files
         .iter()
         .map(|file| {
+            let index = file.index.as_usize();
             let selected = match only_files {
                 None => true,
-                Some(indices) => indices.contains(&file.index.as_usize()),
+                Some(indices) => indices.contains(&index),
             };
+            let stored = priorities
+                .get(index)
+                .copied()
+                .map(from_backend_priority)
+                .filter(|priority| priority.is_selected() == selected);
+            let priority = stored.unwrap_or(if selected {
+                FilePriority::Normal
+            } else {
+                FilePriority::Skip
+            });
             TorrentFile {
                 index: file.index,
                 path: file.path.clone(),
                 length: file.length,
                 selected,
+                priority,
             }
         })
         .collect()
 }
 
-fn summary_for_record(record: &TorrentRecord) -> TorrentSummary {
-    let stats = stats_from_record(record);
+fn summary_for_record(record: &TorrentRecord, api: &Api) -> TorrentSummary {
+    let stats = stats_from_record(record, api);
     let only_files = record.handle.only_files();
-    let files = files_for_selection(&record.files, only_files.as_deref());
+    let priorities = record.handle.file_priorities();
+    let files = files_for_selection(&record.files, only_files.as_deref(), &priorities);
     TorrentSummary {
         info_hash: record.info_hash,
         name: record.name.clone(),
         output_folder: record.output_folder.clone(),
         files,
         stats,
+    }
+}
+
+fn to_backend_priority(priority: FilePriority) -> BackendFilePriority {
+    match priority {
+        FilePriority::Skip => BackendFilePriority::Skip,
+        FilePriority::Low => BackendFilePriority::Low,
+        FilePriority::Normal => BackendFilePriority::Normal,
+        FilePriority::High => BackendFilePriority::High,
+    }
+}
+
+fn from_backend_priority(priority: BackendFilePriority) -> FilePriority {
+    match priority {
+        BackendFilePriority::Skip => FilePriority::Skip,
+        BackendFilePriority::Low => FilePriority::Low,
+        BackendFilePriority::Normal => FilePriority::Normal,
+        BackendFilePriority::High => FilePriority::High,
+    }
+}
+
+/// Minimum interval between per-peer rate samples. Calls made sooner reuse the
+/// last computed rate instead of dividing by a near-zero elapsed time.
+const PEER_RATE_MIN_INTERVAL: Duration = Duration::from_millis(250);
+
+fn sample_peer_rates(
+    previous: Option<PeerRateSample>,
+    downloaded: u64,
+    uploaded: u64,
+    now: Instant,
+) -> PeerRateSample {
+    let Some(previous) = previous else {
+        return PeerRateSample {
+            downloaded,
+            uploaded,
+            at: now,
+            download_bps: 0,
+            upload_bps: 0,
+        };
+    };
+    // A counter decrease means the peer slot was reused by a new connection.
+    if downloaded < previous.downloaded || uploaded < previous.uploaded {
+        return PeerRateSample {
+            downloaded,
+            uploaded,
+            at: now,
+            download_bps: 0,
+            upload_bps: 0,
+        };
+    }
+    let elapsed = now.saturating_duration_since(previous.at);
+    if elapsed < PEER_RATE_MIN_INTERVAL {
+        return previous;
+    }
+    let elapsed_ms = elapsed.as_millis().max(1);
+    let download_delta = downloaded - previous.downloaded;
+    let upload_delta = uploaded - previous.uploaded;
+    let per_second = |delta: u64| -> u64 {
+        let scaled = u128::from(delta).saturating_mul(1_000) / elapsed_ms;
+        u64::try_from(scaled).unwrap_or(u64::MAX)
+    };
+    PeerRateSample {
+        downloaded,
+        uploaded,
+        at: now,
+        download_bps: per_second(download_delta),
+        upload_bps: per_second(upload_delta),
     }
 }
 
@@ -1932,12 +2378,18 @@ mod tests {
     use librqbit::TorrentStatsState;
     use swarm_domain::{Bytes, FileIndex, MagnetLink, TorrentState, sanitize_path};
 
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
     use super::{
-        TorrentFile, augmented_magnet_uri, classify_validation_error, fallback_stem,
-        files_for_selection, map_backend_state, map_peer_state,
+        TorrentFile, augmented_magnet_uri, build_session_options, classify_validation_error,
+        fallback_stem, files_for_selection, from_backend_priority, map_backend_state,
+        map_peer_state, sample_peer_rates, to_backend_priority,
     };
+    use crate::config::{EngineConfig, ListenMode};
     use crate::error::EngineError;
-    use crate::types::PeerState;
+    use crate::types::{FilePriority, PeerState};
+    use tokio_util::sync::CancellationToken;
 
     fn file(index: u32, path: &str, length: u64) -> TorrentFile {
         TorrentFile {
@@ -1945,6 +2397,7 @@ mod tests {
             path: sanitize_path(path).expect("valid relative path"),
             length: Bytes::new(length),
             selected: true,
+            priority: FilePriority::Normal,
         }
     }
 
@@ -2011,9 +2464,9 @@ mod tests {
     #[test]
     fn selection_flags_are_derived_from_only_files() {
         let files = vec![file(0, "a.bin", 10), file(1, "b.bin", 20)];
-        let all = files_for_selection(&files, None);
+        let all = files_for_selection(&files, None, &[]);
         assert!(all.iter().all(|entry| entry.selected));
-        let selected = files_for_selection(&files, Some(&[1]));
+        let selected = files_for_selection(&files, Some(&[1]), &[]);
         assert_eq!(selected.iter().filter(|entry| entry.selected).count(), 1);
         assert_eq!(
             selected
@@ -2028,6 +2481,91 @@ mod tests {
     fn fallback_name_uses_longest_file_stem() {
         let files = vec![file(0, "short.bin", 10), file(1, "dir/long.name.bin", 50)];
         assert_eq!(fallback_stem(&files).as_deref(), Some("long.name"));
+    }
+
+    #[test]
+    fn proxy_session_options_fail_closed_for_unproxiable_transports() {
+        let mut config = EngineConfig::new(PathBuf::from("/tmp/swarm-proxy-options"));
+        config.enable_dht = true;
+        config.enable_local_discovery = true;
+        config.enable_upnp = true;
+        config.listen_mode = ListenMode::TcpAndUtp;
+        config.proxy_url = Some("socks5h://127.0.0.1:1080".to_owned());
+        let token = CancellationToken::new();
+        let options = build_session_options(&config, &token);
+        assert!(options.listen.is_none());
+        assert!(options.dht.is_none());
+        assert!(options.disable_local_service_discovery);
+        assert_eq!(
+            options
+                .connect
+                .as_ref()
+                .and_then(|connect| connect.proxy_url.as_deref()),
+            Some("socks5h://127.0.0.1:1080")
+        );
+
+        // Without a proxy the same switches are honored.
+        config.proxy_url = None;
+        let options = build_session_options(&config, &token);
+        assert!(options.listen.is_some());
+        assert!(options.dht.is_some());
+        assert!(!options.disable_local_service_discovery);
+        assert!(options.connect.is_none());
+    }
+
+    #[test]
+    fn priority_tiers_round_trip_to_the_backend() {
+        for priority in [
+            FilePriority::Skip,
+            FilePriority::Low,
+            FilePriority::Normal,
+            FilePriority::High,
+        ] {
+            assert_eq!(
+                from_backend_priority(to_backend_priority(priority)),
+                priority
+            );
+        }
+    }
+
+    #[test]
+    fn files_report_stored_priorities_and_selection() {
+        let files = vec![file(0, "a.bin", 10), file(1, "b.bin", 20)];
+        let priorities = [
+            to_backend_priority(FilePriority::High),
+            to_backend_priority(FilePriority::Skip),
+        ];
+        let mapped = files_for_selection(&files, Some(&[0]), &priorities);
+        assert_eq!(
+            mapped.first().map(|entry| entry.priority),
+            Some(FilePriority::High)
+        );
+        assert_eq!(
+            mapped.get(1).map(|entry| entry.priority),
+            Some(FilePriority::Skip)
+        );
+        assert!(mapped.first().is_some_and(|entry| entry.selected));
+        assert!(mapped.get(1).is_some_and(|entry| !entry.selected));
+    }
+
+    #[test]
+    fn peer_rate_sampling_uses_elapsed_time_and_rejects_counter_resets() {
+        let start = Instant::now();
+        let first = sample_peer_rates(None, 1_000, 500, start);
+        assert_eq!((first.download_bps, first.upload_bps), (0, 0));
+        let second = sample_peer_rates(Some(first), 3_000, 1_500, start + Duration::from_secs(2));
+        assert_eq!((second.download_bps, second.upload_bps), (1_000, 500));
+        // Calls inside the sampling window reuse the previous rate.
+        let early = sample_peer_rates(
+            Some(second),
+            3_100,
+            1_500,
+            start + Duration::from_millis(50),
+        );
+        assert_eq!((early.download_bps, early.upload_bps), (1_000, 500));
+        // A counter decrease indicates a reused peer slot and restarts at zero.
+        let reset = sample_peer_rates(Some(second), 10, 0, start + Duration::from_secs(4));
+        assert_eq!((reset.download_bps, reset.upload_bps), (0, 0));
     }
 
     #[test]

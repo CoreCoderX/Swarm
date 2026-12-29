@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 
 use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
 use swarm_engine::{
-    AddOptions, CreateTorrentRequest, CreatedTorrent, EngineError, FileSelection, PeerSnapshot,
-    PieceMap, PreviewOptions, RateLimits as EngineRateLimits, TorrentEngine, TorrentPreview,
-    TorrentSource, TorrentStats,
+    AddOptions, CreateTorrentRequest, CreatedTorrent, EngineError, FilePriority, FileSelection,
+    PeerSnapshot, PieceMap, PreviewOptions, RateLimits as EngineRateLimits, TorrentEngine,
+    TorrentPreview, TorrentSource, TorrentStats, TrackerStatusSnapshot,
 };
 use swarm_store::{LabelSummary, NewTorrent, Store, TorrentMeta};
 
@@ -91,6 +91,9 @@ pub struct AddTorrentRequest {
     pub source: TorrentSource,
     /// Initial file selection.
     pub file_selection: FileSelection,
+    /// Optional per-file priority tiers (one per file, in metadata order).
+    /// Conflicts with an explicit [`FileSelection::Selected`] list.
+    pub file_priorities: Option<Vec<FilePriority>>,
     /// Explicit output folder; when `None` the engine chooses the default.
     pub output_folder: Option<PathBuf>,
     /// Additional validated tracker URLs.
@@ -106,6 +109,7 @@ impl AddTorrentRequest {
         Self {
             source,
             file_selection: FileSelection::All,
+            file_priorities: None,
             output_folder: None,
             trackers: Vec::new(),
             force_start: false,
@@ -213,6 +217,7 @@ impl Core {
             last_global_history_ms: None,
             watch_seen: BTreeSet::new(),
             last_watch_scan_ms: None,
+            kill_switch_engaged: false,
         };
         state.pause_active_restored().await?;
         state.apply_speed(now)?;
@@ -425,6 +430,22 @@ impl Core {
         .await
     }
 
+    /// Replaces the per-file priority tiers of a managed torrent.
+    ///
+    /// `priorities` must contain one tier per file in metadata order.
+    pub async fn set_file_priorities(
+        &self,
+        info_hash: InfoHash,
+        priorities: Vec<FilePriority>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        self.request(|reply| Command::SetFilePriorities {
+            info_hash,
+            priorities,
+            reply,
+        })
+        .await
+    }
+
     /// Re-verifies a managed torrent's files on disk.
     pub async fn force_recheck(&self, info_hash: InfoHash) -> Result<TorrentSnapshot, CoreError> {
         self.request(|reply| Command::ForceRecheck { info_hash, reply })
@@ -437,7 +458,17 @@ impl Core {
             .await
     }
 
-    /// Returns the torrent's files with their current selection flags.
+    /// Returns each configured tracker's last known announce status.
+    pub async fn tracker_statuses(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<TrackerStatusSnapshot>, CoreError> {
+        self.request(|reply| Command::TrackerStatuses { info_hash, reply })
+            .await
+    }
+
+    /// Returns the torrent's files with their current selection flags and
+    /// priority tiers.
     pub async fn files(
         &self,
         info_hash: InfoHash,
@@ -668,13 +699,32 @@ fn build_restored_state(
     let mut runtimes: BTreeMap<InfoHash, TorrentRuntime> = BTreeMap::new();
     for (meta, summary) in entries {
         queue.insert(meta.info_hash, QueueIntent::Active)?;
+        let mut stats = summary.stats.clone();
+        stats.uploaded_bytes = Bytes::new(
+            summary
+                .stats
+                .uploaded_bytes
+                .get()
+                .saturating_add(meta.uploaded_bytes),
+        );
+        stats.downloaded_bytes = Bytes::new(
+            summary
+                .stats
+                .downloaded_bytes
+                .get()
+                .saturating_add(meta.downloaded_bytes),
+        );
         runtimes.insert(
             meta.info_hash,
             TorrentRuntime {
                 name: meta.name.clone(),
                 output_folder: meta.output_folder.clone(),
                 engine_state: summary.stats.state,
-                stats: summary.stats.clone(),
+                stats,
+                uploaded_base: meta.uploaded_bytes,
+                downloaded_base: meta.downloaded_bytes,
+                persisted_uploaded_bytes: meta.uploaded_bytes,
+                persisted_downloaded_bytes: meta.downloaded_bytes,
                 state: TorrentState::Queued,
                 complete: is_complete(&summary.stats),
                 operation_failed: summary.stats.state == TorrentState::Failed,
@@ -767,6 +817,11 @@ enum Command {
         selection: FileSelection,
         reply: Reply<TorrentSnapshot>,
     },
+    SetFilePriorities {
+        info_hash: InfoHash,
+        priorities: Vec<FilePriority>,
+        reply: Reply<TorrentSnapshot>,
+    },
     ForceRecheck {
         info_hash: InfoHash,
         reply: Reply<TorrentSnapshot>,
@@ -774,6 +829,10 @@ enum Command {
     Trackers {
         info_hash: InfoHash,
         reply: Reply<Vec<String>>,
+    },
+    TrackerStatuses {
+        info_hash: InfoHash,
+        reply: Reply<Vec<TrackerStatusSnapshot>>,
     },
     Files {
         info_hash: InfoHash,
@@ -845,6 +904,10 @@ struct TorrentRuntime {
     name: String,
     output_folder: PathBuf,
     stats: TorrentStats,
+    uploaded_base: u64,
+    downloaded_base: u64,
+    persisted_uploaded_bytes: u64,
+    persisted_downloaded_bytes: u64,
     engine_state: TorrentState,
     state: TorrentState,
     complete: bool,
@@ -879,6 +942,7 @@ struct ActorState {
     last_global_history_ms: Option<u64>,
     watch_seen: BTreeSet<String>,
     last_watch_scan_ms: Option<u64>,
+    kill_switch_engaged: bool,
 }
 
 async fn run_actor(
@@ -1071,11 +1135,24 @@ impl ActorState {
                     self.handle_set_file_selection(info_hash, selection).await,
                 );
             }
+            Command::SetFilePriorities {
+                info_hash,
+                priorities,
+                reply,
+            } => {
+                send_reply(
+                    reply,
+                    self.handle_set_file_priorities(info_hash, priorities).await,
+                );
+            }
             Command::ForceRecheck { info_hash, reply } => {
                 send_reply(reply, self.handle_force_recheck(info_hash).await);
             }
             Command::Trackers { info_hash, reply } => {
                 send_reply(reply, self.handle_trackers(info_hash));
+            }
+            Command::TrackerStatuses { info_hash, reply } => {
+                send_reply(reply, self.handle_tracker_statuses(info_hash));
             }
             Command::Files { info_hash, reply } => {
                 send_reply(reply, self.handle_files(info_hash));
@@ -1203,6 +1280,9 @@ impl ActorState {
         if runtime.operation_failed || runtime.engine_state == TorrentState::Failed {
             return Some(TorrentState::Failed);
         }
+        if self.kill_switch_engaged {
+            return Some(TorrentState::Paused);
+        }
         if self.queue.active_class(info_hash).is_some() {
             Some(match runtime.engine_state {
                 TorrentState::Paused => TorrentState::Checking,
@@ -1256,6 +1336,17 @@ impl ActorState {
         if stats.state == TorrentState::Failed {
             runtime.operation_failed = true;
         }
+        let uploaded = stats
+            .uploaded_bytes
+            .get()
+            .saturating_add(runtime.uploaded_base);
+        let downloaded = stats
+            .downloaded_bytes
+            .get()
+            .saturating_add(runtime.downloaded_base);
+        let mut stats = stats;
+        stats.uploaded_bytes = Bytes::new(uploaded);
+        stats.downloaded_bytes = Bytes::new(downloaded);
         runtime.stats = stats;
         if complete_now && !runtime.complete {
             runtime.complete = true;
@@ -1347,7 +1438,7 @@ impl ActorState {
             let elapsed = runtime.seed_timer.elapsed_ms(now);
             let reached = runtime.seed_goal.is_reached(
                 runtime.stats.uploaded_bytes.get(),
-                runtime.stats.progress_bytes.get(),
+                runtime.stats.downloaded_bytes.get(),
                 elapsed,
             );
             if !reached {
@@ -1480,17 +1571,164 @@ impl ActorState {
         if let Err(error) = self.apply_speed(now) {
             record_error(&mut first_error, error);
         }
-        self.update_seed_timers(now);
-        if let Err(error) = self.evaluate_goals(now).await {
+        let was_killed = self.kill_switch_engaged;
+        let blocked = self.enforce_kill_switch(now).await;
+        if let Err(error) = self.persist_totals().await {
             record_error(&mut first_error, error);
         }
-        if let Err(error) = self.reconcile_queue(now).await {
-            record_error(&mut first_error, error);
+        self.update_seed_timers(now);
+        if !blocked {
+            if let Err(error) = self.evaluate_goals(now).await {
+                record_error(&mut first_error, error);
+            }
+            if let Err(error) = self.reconcile_queue(now).await {
+                record_error(&mut first_error, error);
+            }
+            if was_killed && let Err(error) = self.resume_after_kill_switch(now).await {
+                record_error(&mut first_error, error);
+            }
         }
         self.update_seed_timers(now);
         self.refresh_states(now);
         if emit_stats {
             self.maybe_emit_stats(now);
+        }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// Stops all traffic while the bound interface is down and the kill
+    /// switch is enabled.
+    ///
+    /// Returns `true` when the kill switch is engaged, in which case the
+    /// caller must not resume any torrent. Unknown interfaces count as down
+    /// (fail closed). Pausing all managed torrents keeps the engine from
+    /// opening peer or tracker connections until the interface returns.
+    async fn enforce_kill_switch(&mut self, now: u64) -> bool {
+        let network = &self.settings.network;
+        let engaged = network.kill_switch
+            && network
+                .bind_device_name
+                .as_deref()
+                .is_none_or(|name| !self.engine.interface_operational(name));
+        if !engaged {
+            if self.kill_switch_engaged {
+                self.kill_switch_engaged = false;
+                tracing::info!(
+                    operation = "kill_switch",
+                    rule = "interface_up",
+                    "bound interface is up again; resuming queue rules"
+                );
+            }
+            return false;
+        }
+        if !self.kill_switch_engaged {
+            tracing::warn!(
+                operation = "kill_switch",
+                rule = "interface_down",
+                "bound interface is down; pausing all torrents"
+            );
+            self.kill_switch_engaged = true;
+        }
+        let order = self.queue.order();
+        for info_hash in order {
+            let active = self
+                .runtimes
+                .get(&info_hash)
+                .is_some_and(|runtime| runtime.engine_state.is_active());
+            if !active {
+                continue;
+            }
+            match self.engine.pause(info_hash).await {
+                Ok(()) => {
+                    if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
+                        runtime.engine_state = TorrentState::Paused;
+                        runtime.stats.state = TorrentState::Paused;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        operation = "kill_switch",
+                        rule = "pause_failed",
+                        "could not pause a torrent while the bound interface is down"
+                    );
+                    self.mark_failed(info_hash);
+                    let _ = error;
+                }
+            }
+        }
+        self.refresh_states(now);
+        true
+    }
+
+    /// Resumes torrents the kill switch paused once the bound interface is up
+    /// again and queue reconciliation has run.
+    ///
+    /// Torrents that were paused by the user while the kill switch was engaged
+    /// have already lost their active slot during reconciliation and are left
+    /// paused.
+    async fn resume_after_kill_switch(&mut self, now: u64) -> Result<(), CoreError> {
+        let mut first_error: Option<CoreError> = None;
+        let order = self.queue.order();
+        for info_hash in order {
+            let should_resume = self.queue.active_class(info_hash).is_some()
+                && self.runtimes.get(&info_hash).is_some_and(|runtime| {
+                    runtime.engine_state == TorrentState::Paused
+                        && !runtime.operation_failed
+                        && !runtime.seed_goal_reached
+                });
+            if !should_resume {
+                continue;
+            }
+            match self.engine.resume(info_hash).await {
+                Ok(()) => match self.engine.stats(info_hash) {
+                    Ok(stats) => self.observe_stats(info_hash, stats, now),
+                    Err(error) => {
+                        self.mark_failed(info_hash);
+                        record_error(&mut first_error, CoreError::Engine(error));
+                    }
+                },
+                Err(error) => {
+                    self.mark_failed(info_hash);
+                    record_error(&mut first_error, CoreError::Engine(error));
+                }
+            }
+        }
+        self.refresh_states(now);
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// Persists cumulative transfer totals that changed since the last write.
+    async fn persist_totals(&mut self) -> Result<(), CoreError> {
+        let mut first_error: Option<CoreError> = None;
+        let order = self.queue.order();
+        for info_hash in order {
+            let Some(runtime) = self.runtimes.get_mut(&info_hash) else {
+                continue;
+            };
+            let uploaded = runtime.stats.uploaded_bytes.get();
+            let downloaded = runtime.stats.downloaded_bytes.get();
+            if uploaded == runtime.persisted_uploaded_bytes
+                && downloaded == runtime.persisted_downloaded_bytes
+            {
+                continue;
+            }
+            match self
+                .store
+                .set_transfer_totals(info_hash, uploaded, downloaded)
+                .await
+            {
+                Ok(()) => {
+                    runtime.persisted_uploaded_bytes = uploaded;
+                    runtime.persisted_downloaded_bytes = downloaded;
+                }
+                Err(error) => record_error(&mut first_error, CoreError::Store(error)),
+            }
         }
         match first_error {
             Some(error) => Err(error),
@@ -1697,6 +1935,7 @@ impl ActorState {
         let request = AddTorrentRequest {
             source: TorrentSource::TorrentFile(bytes),
             file_selection: FileSelection::All,
+            file_priorities: None,
             output_folder,
             trackers: Vec::new(),
             force_start: false,
@@ -1732,12 +1971,14 @@ impl ActorState {
         let AddTorrentRequest {
             source,
             file_selection,
+            file_priorities,
             output_folder,
             trackers,
             force_start,
         } = request;
         let options = AddOptions {
             file_selection,
+            file_priorities,
             output_folder,
             paused: true,
             trackers,
@@ -1784,6 +2025,10 @@ impl ActorState {
                 output_folder: meta.output_folder,
                 engine_state: summary.stats.state,
                 stats: summary.stats.clone(),
+                uploaded_base: 0,
+                downloaded_base: 0,
+                persisted_uploaded_bytes: 0,
+                persisted_downloaded_bytes: 0,
                 state: initial_state,
                 complete,
                 operation_failed: false,
@@ -1922,6 +2167,21 @@ impl ActorState {
         self.snapshot(info_hash)
     }
 
+    async fn handle_set_file_priorities(
+        &mut self,
+        info_hash: InfoHash,
+        priorities: Vec<FilePriority>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        let now = self.clock.now_ms();
+        self.require_managed(info_hash)?;
+        self.engine
+            .set_file_priorities(info_hash, priorities)
+            .await?;
+        self.refresh_engine_summary(info_hash, now);
+        self.finalize(now, true).await?;
+        self.snapshot(info_hash)
+    }
+
     fn refresh_engine_summary(&mut self, info_hash: InfoHash, now: u64) {
         if let Ok(summary) = self.engine.summary(info_hash) {
             self.observe_engine_summary(info_hash, &summary, now);
@@ -1950,6 +2210,16 @@ impl ActorState {
     fn handle_trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, CoreError> {
         self.require_managed(info_hash)?;
         self.engine.trackers(info_hash).map_err(CoreError::Engine)
+    }
+
+    fn handle_tracker_statuses(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<TrackerStatusSnapshot>, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine
+            .tracker_statuses(info_hash)
+            .map_err(CoreError::Engine)
     }
 
     fn handle_files(
@@ -2092,7 +2362,8 @@ impl ActorState {
             torrent_count = torrent_count.saturating_add(1);
             download_bps = download_bps.saturating_add(runtime.stats.download_speed_bps.get());
             upload_bps = upload_bps.saturating_add(runtime.stats.upload_speed_bps.get());
-            downloaded_bytes = downloaded_bytes.saturating_add(runtime.stats.progress_bytes.get());
+            downloaded_bytes =
+                downloaded_bytes.saturating_add(runtime.stats.downloaded_bytes.get());
             uploaded_bytes = uploaded_bytes.saturating_add(runtime.stats.uploaded_bytes.get());
             match runtime.state {
                 TorrentState::Downloading => downloading = downloading.saturating_add(1),
@@ -2125,6 +2396,7 @@ impl ActorState {
             .save_network(self.store.as_ref(), &network, now)
             .await?;
         self.settings.network = network;
+        self.finalize(now, true).await?;
         Ok(self.settings.clone())
     }
 
@@ -2278,14 +2550,25 @@ impl ActorState {
     }
 
     async fn teardown(&mut self) -> Result<(), CoreError> {
+        let now = self.clock.now_ms();
+        let mut first_error: Option<CoreError> = None;
+        if let Err(error) = self.sample_torrents(now) {
+            record_error(&mut first_error, error);
+        }
+        let totals_result = self.persist_totals().await;
         let order = self.queue.order();
         let store_result = self
             .store
             .set_queue_order(&order)
             .await
             .map_err(CoreError::Store);
+        let store_result = store_result.and(totals_result);
         let engine_result = self.engine.shutdown().await.map_err(CoreError::Engine);
-        store_result.and(engine_result)
+        let teardown_result = match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        };
+        teardown_result.and(store_result).and(engine_result)
     }
 }
 

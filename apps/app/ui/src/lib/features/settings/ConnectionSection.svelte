@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import { RadioGroup, TextField, type RadioOption } from "@swarm/ui";
+  import { RadioGroup, Switch, TextField, type RadioOption } from "@swarm/ui";
 
   import { t } from "#lib/i18n/index.svelte.ts";
   import type { NetworkSettingsDto_Deserialize } from "#lib/ipc/index.ts";
@@ -30,12 +30,14 @@
     listenMode: network.listenMode,
     proxyUrl: network.proxyUrl ?? "",
     bindDeviceName: network.bindDeviceName ?? "",
+    killSwitch: network.killSwitch,
   }));
 
   let listenPort = $state(initial.listenPort);
   let listenMode = $state(initial.listenMode);
   let proxyUrl = $state(initial.proxyUrl);
   let bindDeviceName = $state(initial.bindDeviceName);
+  let killSwitch = $state(initial.killSwitch);
   let saving = $state(false);
   let status = $state("");
   let error = $state("");
@@ -51,6 +53,7 @@
     listenMode = next.listenMode;
     proxyUrl = next.proxyUrl ?? "";
     bindDeviceName = next.bindDeviceName ?? "";
+    killSwitch = next.killSwitch;
   }
 
   async function save(): Promise<void> {
@@ -81,6 +84,7 @@
       enableUpnp: network.enableUpnp,
       proxyUrl: optionalText(proxyUrl),
       bindDeviceName: optionalText(bindDeviceName),
+      killSwitch,
     });
     saving = false;
     if (outcome.ok) {
@@ -147,6 +151,23 @@
         bindDeviceName = value;
       }}
     />
+    <div class="connection__group">
+      <Switch
+        checked={killSwitch}
+        label={t("settings.connection.killSwitch")}
+        onchange={(checked) => {
+          killSwitch = checked;
+        }}
+      />
+      <p class="connection__hint md-typescale-body-small">
+        {t("settings.connection.killSwitchSupporting")}
+      </p>
+      {#if fieldErrors.killSwitch !== undefined}
+        <p class="connection__field-error md-typescale-body-small" role="alert">
+          {fieldErrors.killSwitch}
+        </p>
+      {/if}
+    </div>
   </div>
 </SettingsSection>
 
@@ -161,8 +182,15 @@
     gap: var(--md-sys-space-2);
   }
 
+  .connection__hint {
+    margin: 0;
+    padding-inline-start: var(--md-sys-space-2);
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
   .connection__field-error {
     margin: 0;
+    padding-inline-start: var(--md-sys-space-2);
     color: var(--md-sys-color-error);
   }
 </style>

@@ -64,7 +64,8 @@ pub use settings::{
     WatchSettings, engine_config_from_settings,
 };
 pub use swarm_engine::{
-    CreateTorrentRequest, CreatedTorrent, FileSelection, PeerConnectionKind, PeerSnapshot,
-    PeerState, PieceMap, RateLimits, TorrentFile, TorrentPreview, TorrentSource,
+    CreateTorrentRequest, CreatedTorrent, FilePriority, FileSelection, PeerConnectionKind,
+    PeerSnapshot, PeerState, PieceMap, RateLimits, TorrentFile, TorrentPreview, TorrentSource,
+    TrackerAnnounceState, TrackerStatusSnapshot,
 };
 pub use swarm_store::LabelSummary;

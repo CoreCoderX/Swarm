@@ -272,6 +272,7 @@ fn core_stream_snapshot_and_settings_round_trip_through_real_state() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn invalid_inputs_and_missing_torrents_return_typed_error_envelopes() {
     let (_dir, app, window, _captured) = build_stateful_app();
 
@@ -310,7 +311,8 @@ fn invalid_inputs_and_missing_torrents_return_typed_error_envelopes() {
                 "enableLocalDiscovery": true,
                 "enableUpnp": true,
                 "proxyUrl": null,
-                "bindDeviceName": null
+                "bindDeviceName": null,
+                "killSwitch": false
             }
         }),
     )
@@ -318,6 +320,28 @@ fn invalid_inputs_and_missing_torrents_return_typed_error_envelopes() {
     assert_eq!(json_str(&error, "/code"), "invalid_request");
     assert_eq!(json_str(&error, "/details/field"), "listen_port");
     assert_eq!(json_str(&error, "/details/rule"), "zero");
+
+    let error = invoke(
+        &window,
+        "settings_set_network",
+        json!({
+            "network": {
+                "listenPort": null,
+                "listenMode": "tcpAndUtp",
+                "enableDht": true,
+                "enableTrackers": true,
+                "enableLocalDiscovery": true,
+                "enableUpnp": true,
+                "proxyUrl": null,
+                "bindDeviceName": null,
+                "killSwitch": true
+            }
+        }),
+    )
+    .expect_err("kill switch requires an interface");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "kill_switch");
+    assert_eq!(json_str(&error, "/details/rule"), "interface_required");
 
     let error = invoke(
         &window,

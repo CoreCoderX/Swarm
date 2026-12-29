@@ -21,11 +21,11 @@ use swarm_ipc::torrent::{
     SeedGoalDto, SettingsDto, SpeedLimitsDto, SpeedPointDto, SpeedSettingsDto, TorrentDetailsDto,
     TorrentDto, TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto,
     add_request_from_dto, advanced_from_dto, completion_from_dto, core_error,
-    create_request_from_dto, created_to_dto, file_to_dto, global_stats_to_dto, label_to_dto,
-    network_from_dto, parse_info_hash, parse_optional_path, parse_source, paths_from_dto,
-    peer_to_dto, piece_map_to_dto, preview_to_dto, queue_limits_from_dto, seed_goal_from_dto,
-    settings_to_dto, speed_point_to_dto, speed_settings_from_dto, torrent_dto, ui_from_dto,
-    watch_from_dto,
+    create_request_from_dto, created_to_dto, file_priorities_from_tokens, file_to_dto,
+    global_stats_to_dto, label_to_dto, network_from_dto, parse_info_hash, parse_optional_path,
+    parse_source, paths_from_dto, peer_to_dto, piece_map_to_dto, preview_to_dto,
+    queue_limits_from_dto, seed_goal_from_dto, settings_to_dto, speed_point_to_dto,
+    speed_settings_from_dto, torrent_dto, tracker_status_to_dto, ui_from_dto, watch_from_dto,
 };
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, SampleRequest, SampleResponse, SampleStreamEvent,
@@ -66,6 +66,7 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             torrent_force_recheck,
             torrent_remove,
             torrent_set_file_selection,
+            torrent_set_file_priorities,
             torrent_details,
             torrent_peers,
             torrent_trackers,
@@ -483,6 +484,27 @@ pub async fn torrent_set_file_selection(
     Ok(torrent_dto(&snapshot))
 }
 
+/// Replaces the per-file priority tiers of a managed torrent.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_set_file_priorities(
+    state: State<'_, AppState>,
+    info_hash: String,
+    priorities: Vec<String>,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let priorities = file_priorities_from_tokens(&priorities)?;
+    let snapshot = state
+        .core()
+        .set_file_priorities(hash, priorities)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
 /// Returns files, trackers, peers, piece map, and speed history for a torrent.
 ///
 /// # Errors
@@ -507,6 +529,13 @@ pub async fn torrent_details(
         .map(file_to_dto)
         .collect();
     let trackers = core.trackers(hash).await.unwrap_or_default();
+    let tracker_statuses = core
+        .tracker_statuses(hash)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(tracker_status_to_dto)
+        .collect();
     let peers: Vec<PeerDto> = core
         .peers(hash)
         .await
@@ -520,6 +549,7 @@ pub async fn torrent_details(
             total_pieces: 0,
             have_count: 0,
             pieces: Vec::new(),
+            availability: Vec::new(),
         },
         |map| piece_map_to_dto(&map),
     );
@@ -534,6 +564,7 @@ pub async fn torrent_details(
         torrent: torrent_dto(&snapshot),
         files,
         trackers,
+        tracker_statuses,
         peers,
         piece_map,
         speed_history,

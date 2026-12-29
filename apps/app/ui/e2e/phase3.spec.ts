@@ -186,6 +186,7 @@ test.describe("phase 3 torrent management", () => {
     await expect(dialog.locator("[data-preview-name]")).toHaveText("Collection");
     await expect(dialog.locator("[data-preview-size]")).toHaveText("7 KiB");
     await expect(dialog.locator("[data-file-list]")).toContainText("Collection/c.bin");
+    await dialog.getByLabel("Priority for Collection/c.bin").selectOption("high");
     await dialog.getByRole("checkbox", { name: "Collection/b.bin" }).uncheck();
     await expect(dialog.locator("[data-selection-summary]")).toContainText("2 of 3 files selected");
     await expect(dialog.locator("[data-selection-summary]")).toContainText("5 KiB");
@@ -201,6 +202,13 @@ test.describe("phase 3 torrent management", () => {
     await expect(sheet.getByRole("checkbox", { name: "Collection/a.bin" })).toBeChecked();
     await expect(sheet.getByRole("checkbox", { name: "Collection/b.bin" })).not.toBeChecked();
     await expect(sheet.getByRole("checkbox", { name: "Collection/c.bin" })).toBeChecked();
+    await expect(sheet.getByLabel("Priority for Collection/a.bin")).toHaveValue("normal");
+    await expect(sheet.getByLabel("Priority for Collection/b.bin")).toHaveValue("skip");
+    await expect(sheet.getByLabel("Priority for Collection/c.bin")).toHaveValue("high");
+    await sheet.getByLabel("Priority for Collection/a.bin").selectOption("low");
+    await sheet.getByRole("button", { name: "Apply selection" }).click();
+    await expect(sheet.locator("[data-files-message]")).toHaveText("File selection saved.");
+    await expect(sheet.getByLabel("Priority for Collection/a.bin")).toHaveValue("low");
     await sheet.getByRole("button", { name: "Close torrent details" }).click();
     await expect(sheet).toBeHidden();
 
@@ -396,6 +404,7 @@ test.describe("phase 3 torrent management", () => {
     // General tab.
     await expect(sheet.locator("[data-detail-hash]")).toHaveText(HASH_DETAILS);
     await expect(sheet.locator("[data-detail-state]")).toHaveText("Downloading");
+    await expect(sheet.locator("[data-detail-downloaded]")).toBeVisible();
     const labelsField = sheet.getByRole("textbox", { name: "Labels" });
     await labelsField.fill("movies, 1080p");
     await sheet.getByRole("button", { name: "Apply labels" }).click();
@@ -436,6 +445,11 @@ test.describe("phase 3 torrent management", () => {
     await expect(
       peersGrid.getByRole("gridcell", { name: "Swarm 0.1.0", exact: true }),
     ).toBeVisible();
+    await expect(peersPane.getByRole("columnheader", { name: "Flags" })).toBeVisible();
+    await expect(peersGrid.getByRole("gridcell", { name: /Outbound, Seeder/u })).toBeVisible();
+    await expect(
+      peersGrid.getByRole("gridcell", { name: /^\d+ \/ \d+ \(\d+%\)$/u }).first(),
+    ).toBeVisible();
 
     // Trackers tab: inline validation, add/remove/edit.
     await sheet.getByRole("tab", { name: "Trackers" }).click();
@@ -470,6 +484,18 @@ test.describe("phase 3 torrent management", () => {
     await expect(trackersPane.getByLabel("Tracker 3")).toHaveValue(
       "https://tracker2.example.org/announce",
     );
+    await expect(trackersPane.locator("[data-tracker-status='working']").first()).toContainText(
+      "Working",
+    );
+    await trackersPane.getByLabel("Add tracker").fill("https://invalid.example.org/announce");
+    await trackersPane.getByRole("button", { name: "Add", exact: true }).click();
+    await trackersPane.getByRole("button", { name: "Save trackers" }).click();
+    await expect(trackersPane.locator("[data-tracker-status='error']")).toContainText(
+      "The tracker host could not be resolved.",
+    );
+    await trackersPane
+      .getByRole("button", { name: "Remove tracker https://invalid.example.org/announce" })
+      .click();
     await trackersPane
       .getByRole("button", { name: "Remove tracker https://tracker2.example.org/announce" })
       .click();
@@ -482,6 +508,9 @@ test.describe("phase 3 torrent management", () => {
     const piecesPane = sheet.locator("[data-tab-pane='pieces']");
     await expect(piecesPane.locator("[data-pieces-summary]")).toContainText(
       "of 512 pieces present",
+    );
+    await expect(piecesPane.locator("[data-pieces-availability]")).toContainText(
+      "pieces are available from connected peers",
     );
     const pieceMap = piecesPane.getByRole("img", { name: "Piece availability map" });
     await expect(pieceMap).toBeVisible();
@@ -536,6 +565,9 @@ test.describe("phase 3 torrent management", () => {
       .fill("udp://tracker.example.org:6969/announce\nhttps://tracker.example.org/announce");
     await dialog.getByLabel("Piece length (KiB)").fill("300");
     await dialog.getByLabel("Output .torrent file").fill("/home/demo/Example Album.torrent");
+    const privateTorrent = dialog.getByRole("checkbox", { name: "Private torrent" });
+    await expect(privateTorrent).not.toBeChecked();
+    await privateTorrent.check();
     await dialog.getByRole("button", { name: "Create torrent", exact: true }).click();
     await expect(dialog.getByLabel("Piece length (KiB)")).toHaveAttribute("aria-invalid", "true");
     await expect(dialog.getByText("Value is out of range.")).toBeVisible();
@@ -608,17 +640,34 @@ test.describe("phase 3 torrent management", () => {
     ).toBeVisible();
 
     await proxy.fill("socks5h://proxy.example.org:1080");
-    await iface.fill("eth0");
+    const killSwitch = connection.getByRole("switch", { name: "Kill switch" });
+    await killSwitch.click();
     await connectionSave.click();
     await expect(
-      connection.getByText("Interface binding is only supported on Linux and macOS."),
+      connection.getByText("Select a network interface to use the kill switch."),
     ).toBeVisible();
 
-    await iface.fill("");
+    await iface.fill("eth0");
     await connectionSave.click();
     await expect(page.getByTestId("settings-status-connection")).toHaveText("Saved.");
     await expect(port).not.toHaveAttribute("aria-invalid", "true");
     await expect(proxy).not.toHaveAttribute("aria-invalid", "true");
+
+    // Reload the settings screen from the mock backend to confirm persistence.
+    const nav = page.getByRole("navigation", { name: "Primary navigation" });
+    await nav.getByRole("button", { name: "Torrents" }).click();
+    await expect(page).toHaveURL(/\/$/u);
+    await nav.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByTestId("settings-loading")).toHaveCount(0);
+    const savedConnection = await settingsSection(page, "connection");
+    await expect(savedConnection.getByRole("switch", { name: "Kill switch" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(savedConnection.getByLabel("Network interface")).toHaveValue("eth0");
+    await expect(savedConnection.getByLabel("SOCKS5 proxy")).toHaveValue(
+      "socks5h://proxy.example.org:1080",
+    );
 
     // BitTorrent toggles.
     const bittorrent = await settingsSection(page, "bittorrent");
@@ -736,6 +785,32 @@ test.describe("phase 3 torrent management", () => {
     await advanced.getByLabel("Pending incoming handshake checks").fill("2048");
     await advanced.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("settings-status-advanced")).toHaveText("Saved.");
+  });
+
+  test("shows UDP trackers as disabled under a SOCKS5 proxy", async ({ page }) => {
+    await openApp(page, "/settings");
+    await expect(page.getByTestId("settings-loading")).toHaveCount(0);
+    const connection = await settingsSection(page, "connection");
+    await connection.getByLabel("SOCKS5 proxy").fill("socks5h://proxy.example.org:1080");
+    await connection.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByTestId("settings-status-connection")).toHaveText("Saved.");
+
+    await page
+      .getByRole("navigation", { name: "Primary navigation" })
+      .getByRole("button", { name: "Torrents" })
+      .click();
+    await expect(page).toHaveURL(/\/$/u);
+    await addMagnet(page, HASH_ALPHA, "Proxied", ["udp://tracker.example.org:6969/announce"]);
+    await selectTorrent(page, "Proxied");
+    await openDetails(page);
+    const sheet = detailsSheet(page);
+    await sheet.getByRole("tab", { name: "Trackers" }).click();
+    const trackersPane = sheet.locator("[data-tab-pane='trackers']");
+    await expect(trackersPane.locator("[data-tracker-status='disabled']")).toContainText(
+      "UDP trackers are disabled while a SOCKS5 proxy is configured.",
+    );
+    await sheet.getByRole("button", { name: "Close torrent details" }).click();
+    await expect(sheet).toBeHidden();
   });
 
   test("deletes a label from settings and updates torrents on return", async ({ page }) => {

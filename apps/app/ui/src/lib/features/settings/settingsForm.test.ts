@@ -98,9 +98,14 @@ describe("settings field error mapping", () => {
       listenPort: "Value is out of range.",
     });
     expect(
-      fieldErrorsFor(apiError("bind_device_name", "platform_unsupported"), CONNECTION_FIELD_MAP),
+      fieldErrorsFor(apiError("bind_device_name", "whitespace"), CONNECTION_FIELD_MAP),
     ).toEqual({
-      bindDeviceName: "Interface binding is only supported on Linux and macOS.",
+      bindDeviceName: "Remove spaces from this value.",
+    });
+    expect(
+      fieldErrorsFor(apiError("kill_switch", "interface_required"), CONNECTION_FIELD_MAP),
+    ).toEqual({
+      killSwitch: "Select a network interface to use the kill switch.",
     });
     expect(fieldErrorsFor(apiError("proxy_url", "scheme"), CONNECTION_FIELD_MAP)).toEqual({
       proxyUrl: "Only socks5:// and socks5h:// addresses are supported.",

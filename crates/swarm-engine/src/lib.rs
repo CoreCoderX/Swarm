@@ -33,6 +33,16 @@ pub use engine::{LibrqbitEngine, TorrentEngine};
 pub use error::{EngineError, EngineOperation};
 pub use stream::TorrentStream;
 pub use types::{
-    CreateTorrentRequest, CreatedTorrent, EngineEvent, PeerConnectionKind, PeerSnapshot, PeerState,
-    PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
+    CreateTorrentRequest, CreatedTorrent, EngineEvent, FilePriority, PeerConnectionKind,
+    PeerSnapshot, PeerState, PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
+    TrackerAnnounceState, TrackerStatusSnapshot,
 };
+
+/// Returns whether the named network interface is operationally up.
+///
+/// Unknown interfaces and operating-system errors return `false`, so callers
+/// implementing an interface-drop kill switch fail closed.
+#[must_use]
+pub fn interface_operational(name: &str) -> bool {
+    librqbit::interface_operational(name).unwrap_or(false)
+}

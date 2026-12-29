@@ -60,9 +60,9 @@ pub struct GlobalStats {
     pub download_bps: Rate,
     /// Current aggregate upload speed.
     pub upload_bps: Rate,
-    /// Sum of progress bytes across managed torrents.
+    /// Sum of cumulative downloaded payload bytes across managed torrents.
     pub downloaded_bytes: Bytes,
-    /// Sum of uploaded bytes across managed torrents.
+    /// Sum of cumulative uploaded bytes across managed torrents.
     pub uploaded_bytes: Bytes,
     /// Number of managed torrents.
     pub torrent_count: u64,

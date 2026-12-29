@@ -1,0 +1,102 @@
+{
+  "mode": "launch4",
+  "date": "2026-12-29T09:09:25.644Z",
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "boot: environment with kill switch engaged",
+      "ok": true,
+      "detail": {
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "hasMetadata": true,
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+      }
+    },
+    {
+      "name": "kill switch: app booted with Windows binding to disconnected Ethernet",
+      "ok": true,
+      "detail": "Torrents - Swarm"
+    },
+    {
+      "name": "kill switch: settings persisted (interface Ethernet, kill switch on)",
+      "ok": true
+    },
+    {
+      "name": "kill switch: previously seeding torrent paused while interface is down",
+      "ok": true,
+      "detail": {
+        "state": "paused",
+        "interface": "Ethernet"
+      }
+    },
+    {
+      "name": "kill switch: details state shows Paused",
+      "ok": true,
+      "detail": "Paused"
+    }
+  ],
+  "failures": [],
+  "consoleEntries": [],
+  "pageErrors": [],
+  "extra": {
+    "boot": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "hasMetadata": true,
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+    },
+    "killSwitchRow": {
+      "infoHash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "name": "Proxied Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer",
+      "queuePosition": 1,
+      "state": "paused",
+      "forceStart": false,
+      "totalBytes": 2097152,
+      "progressBytes": 2097152,
+      "downloadedBytes": 2097152,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798535325439,
+      "rateLimits": null
+    },
+    "killSwitchGeneral": {
+      "Info hash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "State": "Paused",
+      "Size": "2 MiB",
+      "Progress": "100%",
+      "Ratio": "0.00",
+      "Downloaded": "2 MiB",
+      "Uploaded": "0 B",
+      "Queue position": "2",
+      "Speed": "0 B/s / 0 B/s",
+      "Added": "Dec 29, 2026, 2:38 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer"
+    }
+  }
+}

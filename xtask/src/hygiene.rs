@@ -29,6 +29,9 @@ const SKIPPED_DIRS: &[&str] = &[
     // Tauri CLI copies its Android API project into plugin projects during
     // `tauri android build`; it is generated third-party code, not ours.
     ".tauri",
+    // Vendored librqbit crates carry upstream unfinished notes and ignored
+    // tests; they are third-party source under patch, not hand-written here.
+    "vendor",
 ];
 
 /// Extensions that are scanned at all.

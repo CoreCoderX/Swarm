@@ -119,6 +119,14 @@ export const commands = {
 	 */
 	torrentSetFileSelection: (infoHash: string, files: number[] | null, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_file_selection", { infoHash, files }, options),
 	/**
+	 * Replaces the per-file priority tiers of a managed torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentSetFilePriorities: (infoHash: string, priorities: string[], options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_file_priorities", { infoHash, priorities }, options),
+	/**
 	 * Returns files, trackers, peers, piece map, and speed history for a torrent.
 	 * 
 	 * # Errors
@@ -357,6 +365,11 @@ export type AddTorrentRequestDto_Deserialize = {
 	fileBytes?: number[] | null,
 	/**  Selected zero-based file indices; `null` selects every file. */
 	fileSelection?: number[] | null,
+	/**
+	 *  Optional per-file priority tokens (`skip`, `low`, `normal`, `high`) in
+	 *  metadata order; conflicts with an explicit `fileSelection`.
+	 */
+	filePriorities?: string[] | null,
 	/**  Explicit output folder, or `null` for the engine default. */
 	outputFolder?: string | null,
 	/**  Additional tracker URLs. */
@@ -375,6 +388,11 @@ export type AddTorrentRequestDto_Serialize = {
 	fileBytes: number[] | null,
 	/**  Selected zero-based file indices; `null` selects every file. */
 	fileSelection: number[] | null,
+	/**
+	 *  Optional per-file priority tokens (`skip`, `low`, `normal`, `high`) in
+	 *  metadata order; conflicts with an explicit `fileSelection`.
+	 */
+	filePriorities: string[] | null,
 	/**  Explicit output folder, or `null` for the engine default. */
 	outputFolder: string | null,
 	/**  Additional tracker URLs. */
@@ -521,6 +539,8 @@ export type CreateTorrentRequestDto_Deserialize = {
 	pieceLength?: number | null,
 	/**  Absolute path of the `.torrent` file to write. */
 	outputPath: string,
+	/**  When `true`, mark the torrent as private (BEP 27). */
+	private?: boolean,
 };
 
 /**  Request to create a `.torrent` file. */
@@ -535,6 +555,8 @@ export type CreateTorrentRequestDto_Serialize = {
 	pieceLength: number | null,
 	/**  Absolute path of the `.torrent` file to write. */
 	outputPath: string,
+	/**  When `true`, mark the torrent as private (BEP 27). */
+	private: boolean,
 };
 
 /**  Result of creating a `.torrent` file. */
@@ -654,8 +676,10 @@ export type NetworkSettingsDto_Deserialize = {
 	enableUpnp: boolean,
 	/**  SOCKS5 proxy URL without credentials, or `null`. */
 	proxyUrl?: string | null,
-	/**  Network interface name (Linux/macOS only), or `null`. */
+	/**  Network interface name (Linux, macOS, or Windows), or `null`. */
 	bindDeviceName?: string | null,
+	/**  Pause all traffic while the bound interface is not operational. */
+	killSwitch: boolean,
 };
 
 /**  Network, BitTorrent, proxy, and interface binding settings DTO. */
@@ -679,8 +703,10 @@ export type NetworkSettingsDto_Serialize = {
 	enableUpnp: boolean,
 	/**  SOCKS5 proxy URL without credentials, or `null`. */
 	proxyUrl: string | null,
-	/**  Network interface name (Linux/macOS only), or `null`. */
+	/**  Network interface name (Linux, macOS, or Windows), or `null`. */
 	bindDeviceName: string | null,
+	/**  Pause all traffic while the bound interface is not operational. */
+	killSwitch: boolean,
 };
 
 /**  Download path settings DTO. */
@@ -717,6 +743,26 @@ export type PeerDto_Deserialize = {
 	uploadedBytes: number,
 	/**  Connection or protocol errors observed for this peer. */
 	errors: number,
+	/**  Whether the peer connected to us (inbound). */
+	incoming: boolean,
+	/**  Whether the peer advertises the complete torrent. */
+	seeder: boolean,
+	/**  Number of pieces the peer advertises. */
+	piecesHave: number,
+	/**  Total number of pieces in the torrent. */
+	piecesTotal: number,
+	/**  Whether we are choking this peer. */
+	amChoking: boolean,
+	/**  Whether we are interested in this peer. */
+	amInterested: boolean,
+	/**  Whether this peer is choking us. */
+	peerChoking: boolean,
+	/**  Whether this peer is interested in us. */
+	peerInterested: boolean,
+	/**  Current download rate from this peer in bytes per second. */
+	downloadSpeedBps: number,
+	/**  Current upload rate to this peer in bytes per second. */
+	uploadSpeedBps: number,
 };
 
 /**  Live peer row for the details pane. */
@@ -735,6 +781,26 @@ export type PeerDto_Serialize = {
 	uploadedBytes: number,
 	/**  Connection or protocol errors observed for this peer. */
 	errors: number,
+	/**  Whether the peer connected to us (inbound). */
+	incoming: boolean,
+	/**  Whether the peer advertises the complete torrent. */
+	seeder: boolean,
+	/**  Number of pieces the peer advertises. */
+	piecesHave: number,
+	/**  Total number of pieces in the torrent. */
+	piecesTotal: number,
+	/**  Whether we are choking this peer. */
+	amChoking: boolean,
+	/**  Whether we are interested in this peer. */
+	amInterested: boolean,
+	/**  Whether this peer is choking us. */
+	peerChoking: boolean,
+	/**  Whether this peer is interested in us. */
+	peerInterested: boolean,
+	/**  Current download rate from this peer in bytes per second. */
+	downloadSpeedBps: number,
+	/**  Current upload rate to this peer in bytes per second. */
+	uploadSpeedBps: number,
 };
 
 /**  Piece have-map for the pieces view. */
@@ -747,6 +813,8 @@ export type PieceMapDto = {
 	haveCount: number,
 	/**  One entry per piece: `1` present, `0` missing. */
 	pieces: number[],
+	/**  One entry per piece: how many connected peers advertise it. */
+	availability: number[],
 };
 
 /**  Source of a preview request. */
@@ -958,10 +1026,12 @@ export type TorrentDetailsDto = TorrentDetailsDto_Serialize | TorrentDetailsDto_
 export type TorrentDetailsDto_Deserialize = {
 	/**  Current list row for the torrent. */
 	torrent: TorrentDto_Deserialize,
-	/**  Files with current selection flags. */
+	/**  Files with current selection flags and priority tiers. */
 	files: TorrentFileDto[],
 	/**  Tracker URLs. */
 	trackers: string[],
+	/**  Last known announce status for each configured tracker. */
+	trackerStatuses: TrackerStatusDto_Deserialize[],
 	/**  Live peers at the time of the request. */
 	peers: PeerDto_Deserialize[],
 	/**  Piece have-map. */
@@ -974,10 +1044,12 @@ export type TorrentDetailsDto_Deserialize = {
 export type TorrentDetailsDto_Serialize = {
 	/**  Current list row for the torrent. */
 	torrent: TorrentDto_Serialize,
-	/**  Files with current selection flags. */
+	/**  Files with current selection flags and priority tiers. */
 	files: TorrentFileDto[],
 	/**  Tracker URLs. */
 	trackers: string[],
+	/**  Last known announce status for each configured tracker. */
+	trackerStatuses: TrackerStatusDto_Serialize[],
 	/**  Live peers at the time of the request. */
 	peers: PeerDto_Serialize[],
 	/**  Piece have-map. */
@@ -1007,7 +1079,9 @@ export type TorrentDto_Deserialize = {
 	totalBytes: number,
 	/**  Selected bytes verified or downloaded. */
 	progressBytes: number,
-	/**  Bytes uploaded so far. */
+	/**  Cumulative payload bytes downloaded over the torrent's lifetime. */
+	downloadedBytes: number,
+	/**  Cumulative bytes uploaded over the torrent's lifetime. */
 	uploadedBytes: number,
 	/**  Current download speed in bytes per second. */
 	downloadSpeedBps: number,
@@ -1051,7 +1125,9 @@ export type TorrentDto_Serialize = {
 	totalBytes: number,
 	/**  Selected bytes verified or downloaded. */
 	progressBytes: number,
-	/**  Bytes uploaded so far. */
+	/**  Cumulative payload bytes downloaded over the torrent's lifetime. */
+	downloadedBytes: number,
+	/**  Cumulative bytes uploaded over the torrent's lifetime. */
 	uploadedBytes: number,
 	/**  Current download speed in bytes per second. */
 	downloadSpeedBps: number,
@@ -1087,6 +1163,8 @@ export type TorrentFileDto = {
 	length: number,
 	/**  Whether the file is selected for download. */
 	selected: boolean,
+	/**  Priority tier token: `skip`, `low`, `normal`, or `high`. */
+	priority: string,
 };
 
 /**  Metadata preview returned before a torrent is added. */
@@ -1103,6 +1181,33 @@ export type TorrentPreviewDto = {
 	totalBytes: number,
 	/**  Merged, validated tracker URLs. */
 	trackers: string[],
+};
+
+/**  Last known announce status of one tracker URL. */
+export type TrackerStatusDto = TrackerStatusDto_Serialize | TrackerStatusDto_Deserialize;
+
+/**  Last known announce status of one tracker URL. */
+export type TrackerStatusDto_Deserialize = {
+	/**  Tracker URL as configured. */
+	url: string,
+	/**  State token: `disabled`, `announcing`, `working`, or `error`. */
+	state: string,
+	/**  Stable, sanitized explanation for disabled or error states. */
+	message?: string | null,
+	/**  Epoch milliseconds when the state last changed. */
+	updatedAtMs: number,
+};
+
+/**  Last known announce status of one tracker URL. */
+export type TrackerStatusDto_Serialize = {
+	/**  Tracker URL as configured. */
+	url: string,
+	/**  State token: `disabled`, `announcing`, `working`, or `error`. */
+	state: string,
+	/**  Stable, sanitized explanation for disabled or error states. */
+	message: string | null,
+	/**  Epoch milliseconds when the state last changed. */
+	updatedAtMs: number,
 };
 
 /**  Desktop appearance preferences DTO. */

@@ -18,6 +18,109 @@ export const TORRENT_STATE_FILTERS = [
   "checking",
 ] as const;
 
+/** Per-file priority tiers mirrored from the engine. */
+export type FilePriority = "skip" | "low" | "normal" | "high";
+
+/** Priority tiers in selector order. */
+export const FILE_PRIORITIES = ["skip", "low", "normal", "high"] as const;
+
+/** Narrows a wire priority token to a known tier. */
+export function isFilePriority(value: string): value is FilePriority {
+  return value === "skip" || value === "low" || value === "normal" || value === "high";
+}
+
+/** Returns the catalog key for a priority tier token. */
+export function filePriorityLabelKey(priority: string): MessageKey {
+  switch (priority) {
+    case "skip":
+      return "filePriority.skip";
+    case "low":
+      return "filePriority.low";
+    case "high":
+      return "filePriority.high";
+    default:
+      return "filePriority.normal";
+  }
+}
+
+/** Returns the catalog key for a tracker announce state token. */
+export function trackerStateLabelKey(state: string): MessageKey {
+  switch (state) {
+    case "disabled":
+      return "details.trackers.state.disabled";
+    case "announcing":
+      return "details.trackers.state.announcing";
+    case "working":
+      return "details.trackers.state.working";
+    case "error":
+      return "details.trackers.state.error";
+    default:
+      return "details.trackers.state.unknown";
+  }
+}
+
+/** Mapped tracker status explanation, ready for `t(key, values)`. */
+export interface TrackerStatusDetail {
+  readonly key: MessageKey;
+  readonly values?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Maps the backend's stable tracker status message tokens to catalog keys.
+ * Unknown messages fall back to a generic sentence instead of showing raw text.
+ */
+export function trackerStatusDetail(
+  message: string | null | undefined,
+): TrackerStatusDetail | null {
+  if (message === null || message === undefined || message.trim().length === 0) {
+    return null;
+  }
+  const trimmed = message.trim();
+  switch (trimmed) {
+    case "disabled_for_proxy":
+      return { key: "details.trackers.detail.disabledForProxy" };
+    case "timeout":
+      return { key: "details.trackers.detail.timeout" };
+    case "dns_lookup_failed":
+      return { key: "details.trackers.detail.dnsLookupFailed" };
+    case "request_failed":
+      return { key: "details.trackers.detail.requestFailed" };
+    case "invalid_response":
+      return { key: "details.trackers.detail.invalidResponse" };
+    default:
+      break;
+  }
+  const httpStatus = /^http_status_(\d{3})$/u.exec(trimmed);
+  if (httpStatus?.[1] !== undefined) {
+    return { key: "details.trackers.detail.httpStatus", values: { status: httpStatus[1] } };
+  }
+  if (trimmed.startsWith("tracker_failure:")) {
+    const reason = trimmed.slice("tracker_failure:".length).trim();
+    if (reason.length > 0) {
+      return { key: "details.trackers.detail.trackerFailure", values: { reason } };
+    }
+  }
+  return { key: "details.trackers.detail.failed" };
+}
+
+/** Counts pieces available from at least one peer and the highest peer count. */
+export function pieceAvailabilityStats(availability: readonly number[]): {
+  readonly available: number;
+  readonly max: number;
+} {
+  let available = 0;
+  let max = 0;
+  for (const count of availability) {
+    if (count > 0) {
+      available += 1;
+    }
+    if (count > max) {
+      max = count;
+    }
+  }
+  return { available, max };
+}
+
 /** Returns the catalog key for a Rust lifecycle state token. */
 export function stateLabelKey(state: string): MessageKey {
   switch (state) {

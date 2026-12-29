@@ -10,6 +10,7 @@ use swarm_domain::{FileIndex, MagnetLink, Rate};
 use url::Url;
 
 use crate::error::EngineError;
+use crate::types::FilePriority;
 
 /// Largest rate limit accepted by the engine, in bytes per second.
 ///
@@ -147,10 +148,17 @@ pub struct EngineConfig {
     /// Optional SOCKS5 proxy URL (`socks5://host:port` or `socks5h://host:port`).
     ///
     /// Credentials are rejected here so proxy secrets never travel through
-    /// persisted settings. When set, DHT is disabled at session start because
-    /// DHT datagrams are not proxied (ADR-0002).
+    /// persisted settings. When set, the engine fails closed: the peer
+    /// listener (TCP, uTP, UPnP), DHT, local service discovery, and UDP
+    /// trackers are all disabled, peer connections go through the proxy over
+    /// TCP, and HTTP(S) tracker and metadata requests use the proxy client.
+    /// `socks5h://` resolves remote hostnames at the proxy.
     pub proxy_url: Option<String>,
-    /// Optional network interface name for Linux/macOS binding.
+    /// Optional network interface name for interface binding.
+    ///
+    /// Supported on Linux and macOS through the socket bind-device option and
+    /// on Windows through `IP_UNICAST_IF`/`IPV6_UNICAST_IF` plus local address
+    /// binding for HTTP clients (ADR-0013).
     pub bind_device_name: Option<String>,
 }
 
@@ -355,7 +363,16 @@ impl FileSelection {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AddOptions {
     /// Initial file selection. Defaults to all files.
+    ///
+    /// Mutually exclusive with [`AddOptions::file_priorities`]; when priority
+    /// tiers are provided, files with [`FilePriority::Skip`] are not selected.
     pub file_selection: FileSelection,
+    /// Initial per-file priority tiers in metadata order.
+    ///
+    /// When set, the length must match the torrent's file count and
+    /// `Skip` files are excluded from the selected set. `High`, `Normal`, and
+    /// `Low` files are downloaded in that tier order.
+    pub file_priorities: Option<Vec<FilePriority>>,
     /// Explicit output folder.
     ///
     /// When set, torrent files are written directly below this directory (no
@@ -386,6 +403,11 @@ impl AddOptions {
         self.rate_limits.validate()?;
         let trackers = validate_trackers(&self.trackers)?;
         if let FileSelection::Selected(indices) = &self.file_selection {
+            if self.file_priorities.is_some() {
+                return Err(EngineError::InvalidSelection {
+                    rule: "priority_conflict",
+                });
+            }
             if indices.is_empty() {
                 return Err(EngineError::InvalidSelection { rule: "empty" });
             }
@@ -431,6 +453,7 @@ impl PreviewOptions {
     pub(crate) fn to_add_options(&self) -> AddOptions {
         AddOptions {
             file_selection: FileSelection::All,
+            file_priorities: None,
             output_folder: self.output_folder.clone(),
             paused: true,
             trackers: self.trackers.clone(),

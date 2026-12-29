@@ -40,6 +40,7 @@ async fn create_preview_piece_map_trackers_and_limits_round_trip() -> Result<(),
             trackers: vec!["http://tracker.example:8080/announce".to_owned()],
             piece_length: Some(32 * 1_024),
             output_path: output_torrent.clone(),
+            private: false,
         })
         .await
         .expect("create torrent");
@@ -59,6 +60,7 @@ async fn create_preview_piece_map_trackers_and_limits_round_trip() -> Result<(),
             trackers: Vec::new(),
             piece_length: Some(3_000),
             output_path: workspace.path().join("bad.torrent"),
+            private: false,
         })
         .await;
     assert_eq!(

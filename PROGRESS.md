@@ -1616,3 +1616,135 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: await explicit human approval of the Phase 3 gate (including ADR-0013
   and ADR-0012 sign-off); after approval merge PR #3 to `main`, then start
   Phase 4 (T4.1).
+
+## 2026-12-29 14:50 - T3.6 Phase 3 gap closures and fail-closed proxy - In progress (verification complete; remote CI pending)
+
+- Last job done: closed every previously deferred Phase 3 engine gap and
+  enforced fail-closed proxy behavior on `phase/3-torrent-management`, then
+  re-verified the final tree with workspace tests, UI/Playwright gates, and
+  four real-desktop Windows launches.
+  - **Vendored patches (ADR-0013, pinned releases through `[patch.crates-io]`):**
+    `librqbit` 9.1.0 (11 source files, +452/-81) rejects proxy + listener/DHT/LSD,
+    makes the UDP tracker client `None` under a proxy, dials peers through a
+    SOCKS5 stream built on the bind-device socket (`socks5h://` remote DNS;
+    `socks5://` local DNS by definition), adds priority tiers and session
+    persistence, tracker status plumbing, peer flags/bitfields, piece
+    availability, the create-torrent private flag, and the trailing-piece fix.
+    `librqbit-tracker-comms` 9.1.0 (+224/-41) adds a per-torrent tracker status
+    store, registers UDP trackers as `Disabled`/`disabled_for_proxy` before DNS
+    or socket work, and sanitizes error messages to bounded tokens.
+    `librqbit-dualstack-sockets` 0.7.0 (+240/-10 `bind_device.rs`, +1/-1
+    `lib.rs`, +9 `Cargo.toml`) adds Windows `BindDevice` (`IP_UNICAST_IF` /
+    `IPV6_UNICAST_IF`), a primary-IP accessor, and the
+    `interface_operational` probe. Workspace `unsafe_code = "forbid"` stays in
+    force; the only new `unsafe` FFI is in the vendored Windows binding.
+    Hygiene, secrets, Prettier, ESLint, and pre-commit Clippy skip `vendor/`;
+    `Cargo.lock` loses the checksums for the three patched crates and adds
+    `windows` 0.62.2 and `network-interface` 2.0.5.
+  - **Core/adapter/store/UI:** proxy mode forces `listen: None` (no TCP/uTP/
+    incoming/UPnP listener), `dht: None`, LSD off, and keeps HTTP(S) tracker/
+    metadata traffic on proxied `reqwest` clients (adapter client enables
+    `reqwest` feature `socks`); file priority tiers (`Skip`/`Low`/`Normal`/
+    `High`) validate and persist across initial add, runtime updates, tracker
+    edits, rechecks, and restarts; tracker status tokens surface in the
+    Trackers tab; per-peer direction/seeder/progress/interest-choke flags and
+    derived rates (250 ms minimum interval, counter decrease resets, stale
+    peers pruned) surface in Peers; per-piece peer availability (bit-rounded
+    bitfield fix) surfaces in Pieces; create-torrent private flag (BEP 27)
+    flows from the UI checkbox through IPC; the kill switch requires an
+    interface, immediately finalizes on save, pauses active torrents while the
+    interface is down/unknown/error, suppresses queue/goal reconciliation, and
+    resumes previously active torrents when the interface returns (pause failure
+    marks the torrent failed); Windows binding resolves the named interface and
+    primary IP, passes it to vendored librqbit, pins HTTP clients to the
+    primary address (`local_address`), and fails engine startup closed when
+    missing; SQLite migration V3 adds cumulative `uploaded_bytes`/
+    `downloaded_bytes` (non-negative), the adapter banks live-session counters,
+    the core restores/persists them on finalize and shutdown, and ratio, seed
+    goals, and global stats use cumulative downloaded bytes. Selected progress
+    is recomputed per selected file from the have-piece bitfield so a skipped
+    file sharing a boundary piece cannot push progress past 100% (cumulative
+    downloaded bytes may legitimately exceed the selected total by that
+    skipped tail).
+  - **Docs:** `docs/adr/0013-phase3-engine-gap-closures.md` (decision, delta
+    table, rebase/upstream plan, risk assessment), `docs/adr/0012-librqbit-resume-during-initialization.md`
+    (re-reviewed; still no accepted privacy/security/data-loss risk),
+    `docs/adr/0002-engine-evaluation.md`, `docs/architecture.md`,
+    `CHANGELOG.md`, and regenerated `docs/reviews/phase-3/` (README, 22
+    screenshots, 4 launch evidence JSONs, 4 run logs).
+- Files: `Cargo.toml`, `Cargo.lock`, `.githooks/pre-commit`, `.prettierignore`,
+  `eslint.config.js`, `xtask/src/{hygiene.rs,secrets.rs}`, `vendor/**`,
+  `crates/swarm-engine/{Cargo.toml,src/{config.rs,engine.rs,error.rs,lib.rs,types.rs,testing.rs},tests/{management.rs,phase3_gaps.rs,proxy.rs}}`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs,events.rs,goals.rs,lib.rs,settings.rs}`,
+  `crates/swarm-store/src/{migrations.rs,model.rs,sqlite.rs,store.rs}`,
+  `crates/swarm-ipc/src/torrent.rs`,
+  `apps/app/src-tauri/{src/ipc.rs,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/{e2e/phase3.spec.ts,src/lib/features/{settings,torrents}/*,src/lib/i18n/messages.ts,src/lib/ipc/{bindings,errors,index,mock}.ts,src/lib/ipc/*.test.ts}`,
+  `docs/**`, `TASK.md`, `PROGRESS.md`.
+- Verified:
+  - **Rust (final tree):** `cargo fmt --all -- --check` exit 0; `cargo clippy
+    --workspace --all-targets --all-features -j 2 -- -D warnings` exit 0;
+    `cargo test --workspace --all-features -j 2` exit 0 (all workspace tests
+    incl. `swarm-engine` `phase3_gaps` 5 tests, `proxy` 3 tests, `management`
+    2, lifecycle 3, safety 3, download 6, persistence 2; `swarm-core` unit
+    tests plus `phase3_e2e`; `swarm-store` V3 migration tests; IPC/Tauri
+    roundtrip; `xtask` hygiene 9 and secrets 7); `cargo run -p swarm-app --bin
+    export_bindings -j 2 -- --check` exit 0; `cargo run -p xtask -j 2 --
+    hygiene` OK (315 files); `cargo run -p xtask -j 2 -- secrets` OK (418
+    files); `cargo deny check bans licenses sources` exit 0; `cargo audit
+    --no-fetch` exit 0 with the 2 allowed warnings. `cargo deny check
+    advisories` could not fetch the RustSec DB in this sandbox (GitHub fetch
+    through the environment proxy returned HTTP 502); online CI runs full
+    `cargo deny check` and `cargo audit`. `cargo +1.95.0 check --workspace
+    --all-targets --all-features --locked -j 2` exit 0 (MSRV).
+  - **UI (final tree):** `pnpm exec eslint . --max-warnings=0` exit 0;
+    `pnpm format:check` clean; `pnpm typecheck` exit 0 (0 errors/0 warnings);
+    `pnpm test` `@swarm/ui` 13 files / 169 tests + `@swarm/app` 17 files / 117
+    tests passed; `PLAYWRIGHT_CHANNEL=chrome pnpm --dir apps/app/ui test:e2e`
+    38 functional tests and 2 performance tests passed (2,000-row scroll
+    average 14.0 ms under the 17.5 ms cap, p95 20.9 ms under the 21 ms cap).
+    `pnpm --dir apps/app/ui build` (run by the Tauri build) passed with no
+    mock IPC markers.
+  - **Real desktop (Windows 11, debug `swarm-app.exe` rebuilt with `pnpm --dir
+    apps/app exec tauri build --debug --no-bundle` after all Cargo checks,
+    WebView2 CDP + Playwright at 1440x1000 DPR 1, isolated profile,
+    `CloseMainWindow` graceful shutdown):** `docs/reviews/phase-3/`. Launch 1
+    **38/38** checks: fresh profile, settings validation/persistence (port
+    51414, Windows interface Wi-Fi, proxy cleared, kill switch requires an
+    interface; validation toast dismissible), private vs public create (BEP 27
+    `private=1` and different hashes), add with high/low/skip priority tiers,
+    runtime low→normal tier update, tracker Working, peer flags/pieces
+    `97 / 97 (100%)`/rates, piece availability `97 of 97` from 1 peer,
+    download completion at Seeding with selected progress clamped to 3 MiB
+    while cumulative downloaded/uploaded are `3153920` each and ratio `1.00`
+    after the helper leecher upload, no error toast. Launch 2 **16/16**:
+    restart with persisted Windows Wi-Fi binding, settings/speed/paths, torrent
+    total counters `3153920/3153920` ratio `1.00`, priority tiers
+    high/normal/skip, proxy saved for launch 3. Launch 3 **16/16**: proxy
+    persisted, DHT off with hint, port 51414 not listening, HTTP tracker
+    Working through SOCKS, UDP tracker Disabled with exact message, proxy log
+    shows `domain:verify-tracker.swarm.test:18081` (remote DNS) and peer
+    `198.51.100.10` tunneled, UDP trap 0 datagrams, proxied 2 MiB download
+    completed in Seeding, saving kill switch on disconnected Ethernet paused
+    the active torrent at runtime. Launch 4 **5/5**: boots with persisted
+    Ethernet binding while disconnected, kill switch persisted, restored
+    torrent Paused (`state=paused`), details shows Paused. Total **75/75**,
+    0 console entries, 0 page errors.
+- Not verified / Needs human verification: manual screen-reader pass
+  (NVDA/VoiceOver/Orca) on the Phase 3 screens and dialogs; human visual
+  approval of the Phase 3 screens; real-desktop smoke on macOS and Linux
+  (CI runs workspace tests incl. `phase3_e2e`, `phase3_gaps`, `proxy` and
+  Linux Playwright/performance); earlier Phase 0/1/2 carryovers (T0.1 branch
+  protection/bad PR, T0.6 physical low-end 60 fps, T1.2 manual recheck/live
+  Linux Secret Service/interactive public-swarm CLI, real-router UPnP).
+  Kill-switch resume after the interface physically returns and pause-failure
+  handling are covered by `swarm-core` tests, not a physical adapter reconnect
+  in the desktop run. Proxy mode disables UDP trackers fail-closed rather than
+  implementing SOCKS5 UDP ASSOCIATE; `socks5://` uses local DNS by protocol
+  definition while `socks5h://` is recommended and verified.
+- Sources: `docs/reviews/phase-3/README.md` and `logs/`; ADR-0012, ADR-0013,
+  ADR-0002; vendored sources under `vendor/`; `docs/adr/0013` upstream links;
+  `TASK.md` §3.4/§6 Phase 3/§9; `AGENT.md` §0.2–0.5, §12.
+- Commit: this entry is committed with the Phase 3 gap-closure implementation.
+- Next: push to PR #3, wait for green CI on all six jobs, then record the
+  Phase 3 gate decision in `TASK.md` / `PROGRESS.md`.

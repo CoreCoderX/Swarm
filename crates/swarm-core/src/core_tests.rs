@@ -8,8 +8,9 @@ use tempfile::TempDir;
 use async_trait::async_trait;
 use swarm_domain::{Bytes, FileIndex, InfoHash, Rate, Ratio, TorrentState};
 use swarm_engine::{
-    AddOptions, EngineError, EngineEvent, EngineOperation, FileSelection, MAX_RATE_BPS, RateLimits,
-    TorrentEngine, TorrentFile, TorrentSource, TorrentStats, TorrentStream, TorrentSummary,
+    AddOptions, EngineError, EngineEvent, EngineOperation, FilePriority, FileSelection,
+    MAX_RATE_BPS, RateLimits, TorrentEngine, TorrentFile, TorrentSource, TorrentStats,
+    TorrentStream, TorrentSummary, TrackerAnnounceState, TrackerStatusSnapshot,
 };
 use swarm_store::{
     DatabaseErrorKind, LabelSummary, NewTorrent, PlaybackPosition, SearchHistoryEntry, SqliteStore,
@@ -56,6 +57,7 @@ fn stats(
         state,
         total_bytes: Bytes::new(total),
         progress_bytes: Bytes::new(progress),
+        downloaded_bytes: Bytes::new(progress),
         uploaded_bytes: Bytes::new(uploaded),
         download_speed_bps: Rate::ZERO,
         upload_speed_bps: Rate::ZERO,
@@ -135,6 +137,9 @@ struct FakeEngineInner {
     trackers: BTreeMap<InfoHash, Vec<String>>,
     torrent_limits: BTreeMap<InfoHash, RateLimits>,
     selections: BTreeMap<InfoHash, FileSelection>,
+    priorities: BTreeMap<InfoHash, Vec<FilePriority>>,
+    tracker_statuses: BTreeMap<InfoHash, Vec<TrackerStatusSnapshot>>,
+    interfaces: BTreeMap<String, bool>,
     failures: Vec<(&'static str, EngineError)>,
     events: broadcast::Sender<EngineEvent>,
     shutdown: bool,
@@ -158,6 +163,9 @@ impl FakeEngine {
                 trackers: BTreeMap::new(),
                 torrent_limits: BTreeMap::new(),
                 selections: BTreeMap::new(),
+                priorities: BTreeMap::new(),
+                tracker_statuses: BTreeMap::new(),
+                interfaces: BTreeMap::new(),
                 failures: Vec::new(),
                 events,
                 shutdown: false,
@@ -231,6 +239,10 @@ impl FakeEngine {
     fn clear_shutdown_for_restart(&self) {
         self.lock().shutdown = false;
     }
+
+    fn set_interface_up(&self, name: &str, up: bool) {
+        self.lock().interfaces.insert(name.to_owned(), up);
+    }
 }
 
 fn parse_source(bytes: &[u8]) -> Result<(InfoHash, String), EngineError> {
@@ -252,6 +264,13 @@ fn parse_source(bytes: &[u8]) -> Result<(InfoHash, String), EngineError> {
 impl TorrentEngine for FakeEngine {
     fn listen_addr(&self) -> Option<SocketAddr> {
         None
+    }
+
+    fn interface_operational(&self, name: &str) -> bool {
+        let up = self.lock().interfaces.get(name).copied().unwrap_or(false);
+        self.log
+            .push(format!("engine.interface_operational:{name}:{up}"));
+        up
     }
 
     fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
@@ -366,6 +385,25 @@ impl TorrentEngine for FakeEngine {
         Ok(())
     }
 
+    async fn set_file_priorities(
+        &self,
+        info_hash: InfoHash,
+        priorities: Vec<FilePriority>,
+    ) -> Result<(), EngineError> {
+        tokio::task::yield_now().await;
+        self.log
+            .push(format!("engine.set_file_priorities:{}", info_hash.to_hex()));
+        let mut inner = self.lock();
+        if let Some(error) = Self::take_failure(&mut inner, "set_file_priorities") {
+            return Err(error);
+        }
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        inner.priorities.insert(info_hash, priorities);
+        Ok(())
+    }
+
     async fn force_recheck(&self, info_hash: InfoHash) -> Result<TorrentSummary, EngineError> {
         tokio::task::yield_now().await;
         self.log
@@ -449,6 +487,21 @@ impl TorrentEngine for FakeEngine {
         Ok(inner.trackers.get(&info_hash).cloned().unwrap_or_default())
     }
 
+    fn tracker_statuses(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<TrackerStatusSnapshot>, EngineError> {
+        let inner = self.lock();
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        Ok(inner
+            .tracker_statuses
+            .get(&info_hash)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     async fn set_trackers(
         &self,
         info_hash: InfoHash,
@@ -477,6 +530,7 @@ impl TorrentEngine for FakeEngine {
             piece_length: 1_024,
             total_pieces: 2,
             pieces: vec![1, 0],
+            availability: vec![2, 0],
         })
     }
 
@@ -634,6 +688,18 @@ impl Store for RecordingStore {
     async fn set_queue_order(&self, order: &[InfoHash]) -> Result<(), StoreError> {
         self.start("set_queue_order")?;
         self.inner.set_queue_order(order).await
+    }
+
+    async fn set_transfer_totals(
+        &self,
+        info_hash: InfoHash,
+        uploaded_bytes: u64,
+        downloaded_bytes: u64,
+    ) -> Result<(), StoreError> {
+        self.start("set_transfer_totals")?;
+        self.inner
+            .set_transfer_totals(info_hash, uploaded_bytes, downloaded_bytes)
+            .await
     }
 
     async fn set_torrent_labels(
@@ -1980,6 +2046,7 @@ async fn shutdown_failure_still_orders_teardown_and_second_call_is_noop() {
         })
     );
     let entries = vec![
+        format!("engine.stats:{}", hash(0).to_hex()),
         "store.set_queue_order".to_owned(),
         "engine.shutdown".to_owned(),
     ];
@@ -2280,6 +2347,7 @@ async fn trackers_pieces_files_speed_history_and_global_stats() {
             trackers: Vec::new(),
             piece_length: None,
             output_path: output_path.clone(),
+            private: false,
         })
         .await
         .expect("create torrent");
@@ -2484,6 +2552,7 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
         enable_upnp: true,
         proxy_url: Some("socks5://127.0.0.1:1080".into()),
         bind_device_name: None,
+        kill_switch: false,
     };
     let saved = core
         .set_network_settings(network.clone())
@@ -2491,32 +2560,37 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
         .expect("valid network settings");
     assert_eq!(saved.network, network);
 
-    if cfg!(windows) {
-        let error = core
-            .set_network_settings(NetworkSettings {
-                bind_device_name: Some("eth0".into()),
-                ..NetworkSettings::default()
-            })
-            .await
-            .expect_err("interface binding unsupported on Windows");
-        assert_eq!(
-            error,
-            CoreError::InvalidInput {
-                field: "bind_device_name",
-                rule: "platform_unsupported"
-            }
-        );
-    } else {
-        core.set_network_settings(NetworkSettings {
-            bind_device_name: Some("eth0".into()),
+    core.set_network_settings(NetworkSettings {
+        bind_device_name: Some("eth0".into()),
+        ..network.clone()
+    })
+    .await
+    .expect("interface binding is accepted on every desktop platform");
+    let error = core
+        .set_network_settings(NetworkSettings {
+            kill_switch: true,
+            bind_device_name: None,
             ..network.clone()
         })
         .await
-        .expect("interface binding on unix");
-        core.set_network_settings(network.clone())
-            .await
-            .expect("restore network without interface binding");
-    }
+        .expect_err("kill switch requires an interface");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "kill_switch",
+            rule: "interface_required"
+        }
+    );
+    core.set_network_settings(NetworkSettings {
+        kill_switch: true,
+        bind_device_name: Some("eth0".into()),
+        ..network.clone()
+    })
+    .await
+    .expect("kill switch with interface binding");
+    core.set_network_settings(network.clone())
+        .await
+        .expect("restore network without interface binding");
 
     let error = core
         .set_paths_settings(PathsSettings {
@@ -2627,4 +2701,333 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
     assert_eq!(config.proxy_url, network.proxy_url);
     assert_eq!(config.max_pending_incoming_handshake_checks, 128);
     assert_eq!(config.rate_limits, SpeedLimits::UNLIMITED.to_engine());
+}
+
+#[tokio::test]
+async fn file_priorities_and_tracker_statuses_forward_with_management_checks() {
+    let (engine, store, clock, log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+
+    let h0 = hash(0);
+    let priorities = vec![FilePriority::High, FilePriority::Skip];
+    let snapshot = core
+        .add(AddTorrentRequest {
+            source: source(h0, "alpha"),
+            file_selection: FileSelection::All,
+            file_priorities: Some(priorities.clone()),
+            output_folder: None,
+            trackers: Vec::new(),
+            force_start: false,
+        })
+        .await
+        .expect("add with priorities");
+    assert_eq!(snapshot.info_hash, h0);
+    assert_eq!(
+        engine
+            .added_options()
+            .last()
+            .expect("add forwarded")
+            .file_priorities,
+        Some(priorities.clone())
+    );
+
+    log.clear();
+    let updated = core
+        .set_file_priorities(h0, vec![FilePriority::Low, FilePriority::Normal])
+        .await
+        .expect("priorities update");
+    assert_eq!(updated.info_hash, h0);
+    assert_eq!(
+        engine.lock().priorities.get(&h0),
+        Some(&vec![FilePriority::Low, FilePriority::Normal])
+    );
+    assert!(
+        log.entries()
+            .contains(&engine_call("set_file_priorities", h0))
+    );
+
+    let missing = hash(99);
+    assert_eq!(
+        core.set_file_priorities(missing, vec![FilePriority::Normal])
+            .await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    engine.queue_failure(
+        "set_file_priorities",
+        EngineError::InvalidSelection {
+            rule: "priority_count",
+        },
+    );
+    assert_eq!(
+        core.set_file_priorities(h0, vec![FilePriority::Normal])
+            .await,
+        Err(CoreError::Engine(EngineError::InvalidSelection {
+            rule: "priority_count"
+        }))
+    );
+
+    let status = TrackerStatusSnapshot {
+        url: "udp://tracker.example:6969/announce".to_owned(),
+        state: TrackerAnnounceState::Disabled,
+        message: Some("disabled_for_proxy".to_owned()),
+        updated_at_ms: 42,
+    };
+    engine
+        .lock()
+        .tracker_statuses
+        .insert(h0, vec![status.clone()]);
+    assert_eq!(
+        core.tracker_statuses(h0).await.expect("tracker statuses"),
+        vec![status]
+    );
+    assert_eq!(
+        core.tracker_statuses(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn kill_switch_pauses_active_torrents_and_resumes_when_interface_returns() {
+    let (engine, store, clock, log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    core.set_queue_limits(super::QueueLimits::new(1, 1))
+        .await
+        .expect("queue limits");
+    let (h0, snap0) = add_torrent(&core, 0, "alpha", false).await;
+    assert_eq!(snap0.state, TorrentState::Downloading);
+    let (h1, snap1) = add_torrent(&core, 1, "beta", false).await;
+    assert_eq!(snap1.state, TorrentState::Queued);
+    assert_eq!(
+        engine.stats_of(h0).map(|s| s.state),
+        Some(TorrentState::Downloading)
+    );
+    assert_eq!(
+        engine.stats_of(h1).map(|s| s.state),
+        Some(TorrentState::Paused)
+    );
+
+    let network = NetworkSettings {
+        kill_switch: true,
+        bind_device_name: Some("wg0".to_owned()),
+        ..NetworkSettings::default()
+    };
+    engine.set_interface_up("wg0", false);
+    core.set_network_settings(network.clone())
+        .await
+        .expect("enable kill switch");
+    let down = core.list().await.expect("list while down");
+    assert!(
+        down.iter()
+            .all(|snapshot| snapshot.state == TorrentState::Paused),
+        "kill switch shows every torrent paused: {down:?}"
+    );
+    assert_eq!(
+        engine.stats_of(h0).map(|s| s.state),
+        Some(TorrentState::Paused)
+    );
+    assert_eq!(
+        engine.stats_of(h1).map(|s| s.state),
+        Some(TorrentState::Paused)
+    );
+    log.clear();
+    core.sample().await.expect("sample while down");
+    assert!(
+        !log.entries()
+            .iter()
+            .any(|entry| entry.starts_with("engine.resume:")),
+        "no torrent resumes while the interface is down"
+    );
+    // A user resume click during the outage must not start traffic either.
+    let _ = core.resume(h0).await.expect("resume while down");
+    assert!(
+        !log.entries()
+            .iter()
+            .any(|entry| entry.starts_with("engine.resume:"))
+    );
+
+    engine.set_interface_up("wg0", true);
+    core.sample().await.expect("sample after interface returns");
+    let up = core.list().await.expect("list after interface returns");
+    let h0_state = up
+        .iter()
+        .find(|snapshot| snapshot.info_hash == h0)
+        .map(|snapshot| snapshot.state);
+    let h1_state = up
+        .iter()
+        .find(|snapshot| snapshot.info_hash == h1)
+        .map(|snapshot| snapshot.state);
+    assert_eq!(h0_state, Some(TorrentState::Downloading));
+    assert_eq!(h1_state, Some(TorrentState::Queued));
+    assert_eq!(
+        engine.stats_of(h0).map(|s| s.state),
+        Some(TorrentState::Downloading)
+    );
+    assert_eq!(
+        engine.stats_of(h1).map(|s| s.state),
+        Some(TorrentState::Paused)
+    );
+    assert!(log.entries().contains(&engine_call("resume", h0)));
+
+    // A torrent paused by the user while the interface is down stays paused
+    // after the interface returns, and its slot goes to the waiting torrent.
+    engine.set_interface_up("wg0", false);
+    core.sample().await.expect("sample while down again");
+    assert_eq!(
+        engine.stats_of(h0).map(|s| s.state),
+        Some(TorrentState::Paused)
+    );
+    core.pause(h0).await.expect("pause during outage");
+    engine.set_interface_up("wg0", true);
+    core.sample().await.expect("sample after second recovery");
+    let h0_snap = core.snapshot(h0).await.expect("h0 snapshot");
+    let h1_snap = core.snapshot(h1).await.expect("h1 snapshot");
+    assert_eq!(h0_snap.state, TorrentState::Paused);
+    assert_eq!(h0_snap.stats.state, TorrentState::Paused);
+    assert_eq!(h1_snap.state, TorrentState::Downloading);
+    assert_eq!(
+        engine.stats_of(h1).map(|s| s.state),
+        Some(TorrentState::Downloading)
+    );
+
+    // Disabling the kill switch restores normal behavior.
+    core.set_network_settings(NetworkSettings::default())
+        .await
+        .expect("disable kill switch");
+    core.resume(h0).await.expect("resume after disable");
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn persistent_transfer_totals_are_persisted_restored_and_feed_global_stats() {
+    let (engine, store, clock, log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let mut first = downloading(1_000);
+    first.downloaded_bytes = Bytes::new(1_200);
+    first.uploaded_bytes = Bytes::new(400);
+    assert!(engine.set_stats(h0, first));
+    let listed = core.sample().await.expect("sample totals");
+    assert_eq!(
+        listed
+            .first()
+            .expect("one torrent")
+            .stats
+            .downloaded_bytes
+            .get(),
+        1_200
+    );
+    assert_eq!(
+        listed
+            .first()
+            .expect("one torrent")
+            .stats
+            .uploaded_bytes
+            .get(),
+        400
+    );
+    let meta = store
+        .get_torrent(h0)
+        .await
+        .expect("stored torrent")
+        .expect("meta");
+    assert_eq!(meta.uploaded_bytes, 400);
+    assert_eq!(meta.downloaded_bytes, 1_200);
+
+    log.clear();
+    core.sample().await.expect("unchanged sample");
+    assert!(
+        !log.entries()
+            .iter()
+            .any(|entry| entry == "store.set_transfer_totals"),
+        "unchanged totals are not rewritten"
+    );
+
+    // The engine reports only cumulative bytes since its own process start;
+    // core persists updates whenever totals change.
+    let mut second = downloading(300);
+    second.downloaded_bytes = Bytes::new(1_500);
+    second.uploaded_bytes = Bytes::new(500);
+    assert!(engine.set_stats(h0, second));
+    core.sample().await.expect("sample updated totals");
+    let meta = store
+        .get_torrent(h0)
+        .await
+        .expect("stored torrent")
+        .expect("meta");
+    assert_eq!(meta.uploaded_bytes, 500);
+    assert_eq!(meta.downloaded_bytes, 1_500);
+
+    // Teardown samples once more so bytes transferred between the last sample
+    // and shutdown are not lost.
+    let mut final_stats = downloading(300);
+    final_stats.downloaded_bytes = Bytes::new(1_800);
+    final_stats.uploaded_bytes = Bytes::new(600);
+    assert!(engine.set_stats(h0, final_stats));
+    let global = core
+        .global_stats()
+        .await
+        .expect("global stats before shutdown");
+    assert_eq!(global.downloaded_bytes.get(), 1_500);
+    core.shutdown().await.expect("shutdown");
+    let meta = store
+        .get_torrent(h0)
+        .await
+        .expect("stored torrent")
+        .expect("meta");
+    assert_eq!(meta.uploaded_bytes, 600);
+    assert_eq!(meta.downloaded_bytes, 1_800);
+
+    // Simulate a fresh engine process reporting zero lifetime bytes: the
+    // displayed totals and ratios add the persisted base.
+    engine.clear_shutdown_for_restart();
+    assert!(engine.set_stats(h0, stats(TorrentState::Paused, 4_096, 0, 0, false)));
+    let (restarted, _report) = start_core(&engine, &store, &clock).await;
+    let restored = restarted.snapshot(h0).await.expect("restored snapshot");
+    assert_eq!(restored.stats.downloaded_bytes.get(), 1_800);
+    assert_eq!(restored.stats.uploaded_bytes.get(), 600);
+    let mut session = downloading(200);
+    session.downloaded_bytes = Bytes::new(200);
+    session.uploaded_bytes = Bytes::new(100);
+    assert!(engine.set_stats(h0, session));
+    restarted.sample().await.expect("sample after restart");
+    let after = restarted
+        .snapshot(h0)
+        .await
+        .expect("snapshot after restart");
+    assert_eq!(after.stats.downloaded_bytes.get(), 2_000);
+    assert_eq!(after.stats.uploaded_bytes.get(), 700);
+    assert_eq!(after.stats.progress_bytes.get(), 200);
+    let global = restarted.global_stats().await.expect("global stats");
+    assert_eq!(global.downloaded_bytes.get(), 2_000);
+    let meta = store
+        .get_torrent(h0)
+        .await
+        .expect("stored torrent")
+        .expect("meta");
+    assert_eq!(meta.uploaded_bytes, 700);
+    assert_eq!(meta.downloaded_bytes, 2_000);
+    restarted.shutdown().await.expect("shutdown restarted");
+}
+
+#[tokio::test]
+async fn ratio_goal_uses_cumulative_downloaded_bytes_not_progress() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    core.set_seeding_default(SeedGoal::pause_at_ratio(ratio(25)))
+        .await
+        .expect("ratio goal");
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let mut completed = complete(600);
+    completed.downloaded_bytes = Bytes::new(2_000);
+    assert!(engine.set_stats(h0, completed));
+    let snapshots = core.sample().await.expect("sample");
+    let snapshot = snapshots.first().expect("one torrent");
+    // 600 / 2_000 = 0.30 >= 0.25, whereas 600 / 4_096 progress bytes would
+    // not have reached the goal.
+    assert!(snapshot.seed_goal_reached);
+    assert_eq!(snapshot.state, TorrentState::Paused);
+    core.shutdown().await.expect("shutdown");
 }

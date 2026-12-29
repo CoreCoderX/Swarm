@@ -199,8 +199,12 @@ pub struct NetworkSettings {
     pub enable_upnp: bool,
     /// Optional SOCKS5 proxy URL without credentials.
     pub proxy_url: Option<String>,
-    /// Optional network interface name (Linux/macOS only).
+    /// Optional network interface name (Linux, macOS, or Windows).
     pub bind_device_name: Option<String>,
+    /// When `true`, all traffic stops (active torrents pause) while the bound
+    /// interface is not operationally up. Requires `bind_device_name`.
+    #[serde(default)]
+    pub kill_switch: bool,
 }
 
 impl Default for NetworkSettings {
@@ -214,6 +218,7 @@ impl Default for NetworkSettings {
             enable_upnp: false,
             proxy_url: None,
             bind_device_name: None,
+            kill_switch: false,
         }
     }
 }
@@ -232,12 +237,12 @@ impl NetworkSettings {
         }
         if let Some(interface) = &self.bind_device_name {
             map_engine_validation(&validate_interface_name(interface))?;
-            if cfg!(windows) {
-                return Err(CoreError::InvalidInput {
-                    field: "bind_device_name",
-                    rule: "platform_unsupported",
-                });
-            }
+        }
+        if self.kill_switch && self.bind_device_name.is_none() {
+            return Err(CoreError::InvalidInput {
+                field: "kill_switch",
+                rule: "interface_required",
+            });
         }
         Ok(())
     }

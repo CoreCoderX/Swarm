@@ -5,6 +5,7 @@ PROGRESS.md
 
 # Generated and third-party content
 pnpm-lock.yaml
+vendor/
 **/target/
 **/node_modules/
 **/dist/

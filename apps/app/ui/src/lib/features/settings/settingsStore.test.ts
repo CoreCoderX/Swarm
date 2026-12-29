@@ -28,6 +28,7 @@ function settingsFixture(ui?: UiSettingsDto): SettingsDto {
       enableUpnp: false,
       proxyUrl: null,
       bindDeviceName: null,
+      killSwitch: false,
     },
     paths: { downloadRoot: null },
     ui: ui ?? { theme: "light", density: "comfortable", direction: "ltr" },

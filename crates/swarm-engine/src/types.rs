@@ -7,6 +7,43 @@ use swarm_domain::{
     TorrentState,
 };
 
+/// Per-file download priority tier.
+///
+/// `Skip` files are not selected for download. `High` files are fetched before
+/// `Normal` files, which are fetched before `Low` files. `Normal` is the
+/// default for selected files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum FilePriority {
+    /// Do not download this file.
+    Skip,
+    /// Download after normal and high priority files.
+    Low,
+    /// Default priority for selected files.
+    #[default]
+    Normal,
+    /// Download before normal and low priority files.
+    High,
+}
+
+impl FilePriority {
+    /// Returns `true` when the tier selects the file for download.
+    #[must_use]
+    pub const fn is_selected(self) -> bool {
+        !matches!(self, Self::Skip)
+    }
+
+    /// Stable lowercase token used on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::Low => "low",
+            Self::Normal => "normal",
+            Self::High => "high",
+        }
+    }
+}
+
 /// One entry in a torrent's file list.
 ///
 /// Entries mirror the torrent metadata order one-to-one, including BEP 47
@@ -21,8 +58,11 @@ pub struct TorrentFile {
     pub path: SafeRelativePath,
     /// File length in bytes.
     pub length: Bytes,
-    /// Whether this file is currently selected for download.
+    /// Whether this file is currently selected for download
+    /// (`priority != FilePriority::Skip`).
     pub selected: bool,
+    /// Current download priority tier.
+    pub priority: FilePriority,
 }
 
 /// Point-in-time statistics for one torrent.
@@ -36,7 +76,10 @@ pub struct TorrentStats {
     pub total_bytes: Bytes,
     /// Selected bytes verified or downloaded so far.
     pub progress_bytes: Bytes,
-    /// Bytes uploaded so far.
+    /// Cumulative payload bytes downloaded over the torrent's lifetime,
+    /// persisted across restarts and used as the seed-ratio denominator.
+    pub downloaded_bytes: Bytes,
+    /// Cumulative bytes uploaded over the torrent's lifetime.
     pub uploaded_bytes: Bytes,
     /// Current download speed in bytes per second.
     pub download_speed_bps: Rate,
@@ -55,12 +98,14 @@ impl TorrentStats {
 
     /// Returns the seed ratio (`uploaded / downloaded`) in hundredths.
     ///
-    /// The division uses integer arithmetic and clamps at
+    /// The denominator is [`TorrentStats::downloaded_bytes`], the cumulative
+    /// payload downloaded over the torrent's lifetime, not the selected-size
+    /// progress. The division uses integer arithmetic and clamps at
     /// [`RATIO_MAX_HUNDREDTHS`]. When nothing has been downloaded, any upload
     /// yields the maximum ratio and no upload yields zero.
     #[must_use]
     pub fn ratio(&self) -> Ratio {
-        let downloaded = self.progress_bytes.get();
+        let downloaded = self.downloaded_bytes.get();
         let uploaded = self.uploaded_bytes.get();
         let raw = if downloaded == 0 {
             if uploaded > 0 {
@@ -89,7 +134,7 @@ pub struct TorrentSummary {
     pub name: String,
     /// Directory below which this torrent's relative file paths are written.
     pub output_folder: PathBuf,
-    /// Files in metadata order with their current selection flags.
+    /// Files in metadata order with their current selection flags and priorities.
     pub files: Vec<TorrentFile>,
     /// Latest statistics snapshot.
     pub stats: TorrentStats,
@@ -97,8 +142,8 @@ pub struct TorrentSummary {
 
 /// Metadata preview for a torrent source before it is added.
 ///
-/// Every file carries `selected = true`; the caller chooses a subset when the
-/// torrent is eventually added.
+/// Every file carries `selected = true` and `priority = Normal`; the caller
+/// chooses a subset when the torrent is eventually added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TorrentPreview {
     /// Canonical v1 info hash.
@@ -115,11 +160,11 @@ pub struct TorrentPreview {
     pub trackers: Vec<String>,
 }
 
-/// Have-map of a torrent's pieces.
+/// Have-map and peer availability of a torrent's pieces.
 ///
 /// `pieces` holds one byte per piece (`1` when the piece is verified on disk,
-/// `0` otherwise) in piece-index order. Availability (peer counts per piece)
-/// is not exposed by the backend and is therefore not part of this map.
+/// `0` otherwise) in piece-index order. `availability` holds one count per
+/// piece: how many connected peers advertise having that piece.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PieceMap {
     /// Piece length in bytes from the torrent metadata.
@@ -128,6 +173,8 @@ pub struct PieceMap {
     pub total_pieces: u32,
     /// One flag byte per piece: `1` present, `0` missing.
     pub pieces: Vec<u8>,
+    /// One peer-availability count per piece, in piece-index order.
+    pub availability: Vec<u32>,
 }
 
 impl PieceMap {
@@ -152,6 +199,8 @@ pub struct CreateTorrentRequest {
     pub piece_length: Option<u32>,
     /// Absolute path of the `.torrent` file to write.
     pub output_path: PathBuf,
+    /// When `true`, mark the torrent as private (BEP 27, no DHT/PEX/LSD).
+    pub private: bool,
 }
 
 /// Result of creating a torrent file.
@@ -202,6 +251,7 @@ pub enum PeerState {
 }
 
 /// Snapshot of one peer known to a live torrent.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerSnapshot {
     /// Peer address as reported by the backend (for example `ip:port`).
@@ -218,6 +268,54 @@ pub struct PeerSnapshot {
     pub uploaded_bytes: Bytes,
     /// Number of connection or protocol errors observed for this peer.
     pub errors: u32,
+    /// Whether the peer connected to us (inbound) rather than us dialing it.
+    pub incoming: bool,
+    /// Whether the peer advertises the complete torrent.
+    pub seeder: bool,
+    /// Number of pieces the peer's bitfield advertises.
+    pub pieces_have: u32,
+    /// Total number of pieces in the torrent.
+    pub pieces_total: u32,
+    /// Whether we are choking the peer (currently always `false`).
+    pub am_choking: bool,
+    /// Whether we are interested in the peer.
+    pub am_interested: bool,
+    /// Whether the peer is choking us.
+    pub peer_choking: bool,
+    /// Whether the peer is interested in us.
+    pub peer_interested: bool,
+    /// Current download rate from this peer in bytes per second.
+    pub download_speed_bps: Rate,
+    /// Current upload rate to this peer in bytes per second.
+    pub upload_speed_bps: Rate,
+}
+
+/// Last known announce state of one tracker URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TrackerAnnounceState {
+    /// The tracker was not contacted because the active privacy policy
+    /// disables its transport (for example UDP while a proxy is configured).
+    Disabled,
+    /// An announce is in flight.
+    Announcing,
+    /// The most recent announce succeeded.
+    Working,
+    /// The most recent announce failed.
+    Error,
+}
+
+/// Snapshot of one tracker's announce status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackerStatusSnapshot {
+    /// Tracker URL as configured.
+    pub url: String,
+    /// Last known announce state.
+    pub state: TrackerAnnounceState,
+    /// Stable, sanitized explanation for disabled or error states.
+    pub message: Option<String>,
+    /// Epoch milliseconds when the state last changed.
+    pub updated_at_ms: u64,
 }
 
 /// Events emitted by the engine on its bounded broadcast channel.
@@ -238,13 +336,14 @@ pub enum EngineEvent {
 mod tests {
     use swarm_domain::{Bytes, RATIO_MAX_HUNDREDTHS, Rate, Ratio, TorrentState};
 
-    use super::TorrentStats;
+    use super::{FilePriority, TorrentStats};
 
-    fn stats(progress: u64, uploaded: u64) -> TorrentStats {
+    fn stats(progress: u64, downloaded: u64, uploaded: u64) -> TorrentStats {
         TorrentStats {
             state: TorrentState::Downloading,
             total_bytes: Bytes::new(1_000),
             progress_bytes: Bytes::new(progress),
+            downloaded_bytes: Bytes::new(downloaded),
             uploaded_bytes: Bytes::new(uploaded),
             download_speed_bps: Rate::ZERO,
             upload_speed_bps: Rate::ZERO,
@@ -254,29 +353,41 @@ mod tests {
 
     #[test]
     fn progress_uses_basis_points_and_handles_zero_total() {
-        assert_eq!(stats(0, 0).progress().basis_points(), 0);
-        assert_eq!(stats(500, 0).progress().basis_points(), 5_000);
-        assert_eq!(stats(1_000, 0).progress().basis_points(), 10_000);
-        let mut empty = stats(0, 0);
+        assert_eq!(stats(0, 0, 0).progress().basis_points(), 0);
+        assert_eq!(stats(500, 500, 0).progress().basis_points(), 5_000);
+        assert_eq!(stats(1_000, 1_000, 0).progress().basis_points(), 10_000);
+        let mut empty = stats(0, 0, 0);
         empty.total_bytes = Bytes::ZERO;
         assert_eq!(empty.progress().basis_points(), 0);
     }
 
     #[test]
-    fn ratio_uses_integer_hundredths_and_clamps() {
-        assert_eq!(stats(1_000, 0).ratio().hundredths(), 0);
-        assert_eq!(stats(1_000, 500).ratio().hundredths(), 50);
-        assert_eq!(stats(1_000, 1_500).ratio().hundredths(), 150);
+    fn ratio_uses_cumulative_downloaded_bytes_not_progress() {
+        assert_eq!(stats(1_000, 1_000, 0).ratio().hundredths(), 0);
+        assert_eq!(stats(1_000, 1_000, 500).ratio().hundredths(), 50);
+        assert_eq!(stats(1_000, 1_000, 1_500).ratio().hundredths(), 150);
         assert_eq!(
-            stats(1_000, 1_500).ratio(),
+            stats(1_000, 1_000, 1_500).ratio(),
             Ratio::from_hundredths(150).unwrap_or(Ratio::ONE)
         );
-        assert_eq!(stats(0, 100).ratio().hundredths(), RATIO_MAX_HUNDREDTHS);
-        assert_eq!(stats(0, 0).ratio().hundredths(), 0);
+        // A deselect and reselect changes progress_bytes, not cumulative
+        // downloaded bytes, so the ratio baseline stays honest.
+        assert_eq!(stats(200, 1_000, 1_500).ratio().hundredths(), 150);
+        assert_eq!(stats(0, 0, 100).ratio().hundredths(), RATIO_MAX_HUNDREDTHS);
+        assert_eq!(stats(0, 0, 0).ratio().hundredths(), 0);
         assert_eq!(
-            stats(1, u64::MAX).ratio().hundredths(),
+            stats(1, 1, u64::MAX).ratio().hundredths(),
             RATIO_MAX_HUNDREDTHS
         );
-        assert_eq!(stats(u64::MAX, u64::MAX).ratio().hundredths(), 100);
+        assert_eq!(stats(1, u64::MAX, u64::MAX).ratio().hundredths(), 100);
+    }
+
+    #[test]
+    fn file_priorities_report_selection() {
+        assert!(!FilePriority::Skip.is_selected());
+        assert!(FilePriority::Low.is_selected());
+        assert!(FilePriority::Normal.is_selected());
+        assert!(FilePriority::High.is_selected());
+        assert_eq!(FilePriority::default(), FilePriority::Normal);
     }
 }
