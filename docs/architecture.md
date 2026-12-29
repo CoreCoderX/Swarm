@@ -10,7 +10,7 @@
 
 - **Rust owns all logic.** The Svelte UI renders state and dispatches intents;
   parsing, validation, queue/limit rules, state machines, retries, and persistence
-  live in Rust (`AGENT.md` §2.1, D1).
+  live in Rust (`AGENTS.md` §2.1, D1).
 - **Four seams, no more:** `TorrentEngine`, `SearchProvider`, `PlayerBackend`, and
   `Store`/`SecretStore` (`TASK.md` §3.2). Third-party types stay inside the crate
   that owns the dependency.
@@ -18,7 +18,7 @@
   bindings (D9, ADR-0007).
 - **Fail closed on privacy and security:** no telemetry, no network calls the user
   did not trigger, loopback-only stream server with per-session tokens
-  (`AGENT.md` §5).
+  (`AGENTS.md` §5).
 
 ## 2. Crate and package map
 
@@ -36,7 +36,7 @@
 | `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                    | present: typed IPC module, mock IPC (dev/mock only), Torrents and Settings screens, shell, gallery, Vitest/Playwright |
 | `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                 | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection)       |
 | `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                  | present                                                                                                               |
-| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENT.md` §5.3) _(planned)_                                                                                                       | absent                                                                                                                |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENTS.md` §5.3) _(planned)_                                                                                                      | absent                                                                                                                |
 | `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                                               | present: `platform-android` (T0.3); player plugins later                                                              |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
@@ -55,7 +55,7 @@ is the only crate that imports `librqbit`; its public API is expressed in
 ## 3. Tooling and quality gates
 
 - Pinned toolchain: Rust 1.99.0 (`rust-toolchain.toml`), edition 2024, MSRV 1.95.
-- `xtask hygiene` fails on forbidden markers (`AGENT.md` §0.2) and skipped or
+- `xtask hygiene` fails on forbidden markers (`AGENTS.md` §0.2) and skipped or
   ignored tests; `xtask secrets` fails on high-signal credential patterns.
 - Clippy runs with `-D warnings`; production code denies `unwrap`/`expect`/`panic`/
   `todo`/`unimplemented`/`dbg!`/prints/panicking indexing/string slicing.

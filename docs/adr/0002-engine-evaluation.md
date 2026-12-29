@@ -476,7 +476,7 @@ installation`. `cargo tree -i openssl-sys --target aarch64-linux-android` traced
   `unsafe extern "system"` FFI block (`GetCurrentProcess`,
   `K32GetProcessMemoryInfo`, `GetProcessIoCounters`) used solely for memory and I/O
   sampling, with a zero-stub fallback on other OSes. It is not shipped; production
-  crates keep `unsafe_code = "forbid"` (AGENT.md §8).
+  crates keep `unsafe_code = "forbid"` (AGENTS.md §8).
 - **Harness scope:** `spikes/engine` is a separate Cargo workspace (not a member of
   the root workspace), licensed GPL-3.0-or-later, and gitignores `out/` and `target/`.
 
@@ -625,7 +625,7 @@ not replaced.
 
 ## Evidence and sources
 
-- `TASK.md` §3.4 (ladder), §5 (feature requirements), §6 T0.2; `AGENT.md` §8, §12, §16.
+- `TASK.md` §3.4 (ladder), §5 (feature requirements), §6 T0.2; `AGENTS.md` §8, §12, §16.
 - Harness: `spikes/engine/Cargo.toml`, `Cargo.lock`, `src/{main,util,local,scale,persist,public}.rs`,
   `spikes/engine/README.md`; reports `local-report.json`, `scale-report.json`,
   `persist-report.json`, `public-report.json`, `seed-report.json`,

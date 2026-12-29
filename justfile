@@ -1,5 +1,5 @@
 # Developer workflows for Swarm. Run `just --list` for an overview.
-# Every Cargo command that builds or runs code passes `-j 2` (AGENT.md §16).
+# Every Cargo command that builds or runs code passes `-j 2` (AGENTS.md §16).
 # `just check` with no argument targets the whole workspace (CI); pass a package
 # name locally, e.g. `just check xtask`, to keep builds narrow.
 

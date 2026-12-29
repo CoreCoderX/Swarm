@@ -1832,3 +1832,28 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: gate documentation and evidence committed after `ebe2bf0`.
 - Next: merge PR #3 to `main`, create `phase/4-search`, then start Phase 4
   (T4.1–T4.5) after obtaining the Prowlarr URL and local API-key setup.
+
+## 2026-12-29 16:30 — Housekeeping (AGENTS.md rename, Svelte-only rule, remove unused upstream webui) — In progress
+- Last job done: PR #3 merged to `main` (`063e56c`); Phase 3 verified on main
+  (CI run `52499864636` all six jobs success). Renamed `AGENT.md` to
+  `AGENTS.md` with `git mv` and updated live references across docs, configs,
+  comments, and CI; left historical `PROGRESS.md` entries untouched. Added the
+  Svelte 5-only/no-React and Rust-heavy-work rules to `AGENTS.md` §4. Verified
+  `vendor/librqbit/webui` is unused (`git grep webui`, `cargo tree --workspace
+  -e features -i librqbit` shows only `http-api-client` and `rust-tls`) and
+  removed it (83 files, ~377 KB), with the removal recorded in
+  `vendor/librqbit/README.md` and ADR-0013.
+- Files: `AGENTS.md` (renamed from `AGENT.md`), live doc/config references,
+  `vendor/librqbit/README.md`, `docs/adr/0013-phase3-engine-gap-closures.md`,
+  removed `vendor/librqbit/webui/`.
+- Verified: `cargo test --workspace --all-features -j 2 --locked` exit 0;
+  `cargo fmt --all -- --check` exit 0; `xtask hygiene` (315 files) and `xtask
+  secrets` (418 files) clean; Prettier check on edited ADR passed; Phase 3
+  main CI run `52499864636` success.
+- Not verified: PR CI for this housekeeping branch (pending push); macOS/Linux
+  clean builds are covered by that CI.
+- Sources: `AGENTS.md` §4/§5.4, ADR-0013, `vendor/librqbit/Cargo.toml`,
+  `vendor/librqbit/build.rs`; GitHub Actions run `52499864636`.
+- Commit: this housekeeping commit.
+- Next: push the separate housekeeping PR, merge only after all checks and CI
+  are green, then start the revised Phase 4.

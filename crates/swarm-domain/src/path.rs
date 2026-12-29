@@ -1,6 +1,6 @@
 //! Pure path sanitization and lexical containment checks for torrent paths.
 //!
-//! Torrent file lists are hostile input (`AGENT.md` §5.2): every relative path
+//! Torrent file lists are hostile input (`AGENTS.md` §5.2): every relative path
 //! is validated before it is joined to the download root. Validation is a
 //! pure function of the path string so it can be property-tested and fuzzed;
 //! containment against symlinks takes an injected probe so the same logic is

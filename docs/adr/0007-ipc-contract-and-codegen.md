@@ -10,7 +10,7 @@
   errors)
 - **Related ADRs:** ADR-0001 (foundations and tooling), ADR-0003 (Tauri mobile
   spike and the temporary hello commands), ADR-0006 (recent ADR format);
-  `TASK.md` D9 and §3.3; `AGENT.md` §4, §7, §9, §11, §12
+  `TASK.md` D9 and §3.3; `AGENTS.md` §4, §7, §9, §11, §12
 
 ## Context
 
@@ -30,7 +30,7 @@ The repository at the start of T0.7 had a hand-written
 (including optionality and `HelloError { code, message }`), plus thirteen
 `#[tauri::command]` functions registered with `tauri::generate_handler!`. That
 predates D9: the UI types can drift from Rust silently, and `HelloError`
-serialized English prose from Rust, which `AGENT.md` §11 forbids for
+serialized English prose from Rust, which `AGENTS.md` §11 forbids for
 user-facing text.
 
 Constraints that shaped the decision:
@@ -41,7 +41,7 @@ stream | store → core → ipc → src-tauri`).
 - `apps/app/src-tauri` is a thin shell: plugin registration, command
   forwarding, capability wiring; no business logic.
 - `apps/app/ui/src/lib/ipc/` is the only place in the UI allowed to call
-  Tauri (`AGENT.md` §4). The generated file must be consumed through that
+  Tauri (`AGENTS.md` §4). The generated file must be consumed through that
   module, not sprinkled across components.
 - Production Rust code denies `unwrap`, `expect`, `panic`, prints, panicking
   indexing, and string slicing; the generator binary must obey the same rules.

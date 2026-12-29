@@ -1,7 +1,7 @@
 /**
  * Truncates untrusted display text (torrent names, file names, indexer titles)
  * to a bounded number of user-perceived characters without splitting grapheme
- * clusters such as combining marks or emoji sequences (AGENT.md §4).
+ * clusters such as combining marks or emoji sequences (AGENTS.md §4).
  */
 export function truncateText(
   text: string,

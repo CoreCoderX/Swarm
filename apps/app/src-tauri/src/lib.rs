@@ -1,7 +1,7 @@
 //! Thin Tauri 2 shell for Swarm.
 //!
 //! This crate only wires plugins, capabilities, and command forwarding to the
-//! core crates. Business logic never lives here (`AGENT.md` A2.2). Command and
+//! core crates. Business logic never lives here (`AGENTS.md` A2.2). Command and
 //! event types come from `swarm-ipc` and are exported to TypeScript through
 //! `ipc` (ADR-0007).
 

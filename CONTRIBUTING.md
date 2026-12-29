@@ -1,6 +1,6 @@
 # Contributing to Swarm
 
-Read `AGENT.md` first. It is the engineering contract for this repository; `TASK.md`
+Read `AGENTS.md` first. It is the engineering contract for this repository; `TASK.md`
 says what to build and in which order.
 
 ## Development setup
@@ -21,7 +21,7 @@ says what to build and in which order.
   fixes start with a failing regression test.
 - Record non-trivial technical decisions as an ADR in `docs/adr/` (copy
   `docs/adr/template.md`; the next free four-digit number wins).
-- Append an entry to `PROGRESS.md` after each task using the format in `AGENT.md`
+- Append an entry to `PROGRESS.md` after each task using the format in `AGENTS.md`
   §0.5. The file is append-only.
 
 ## Checks
@@ -42,7 +42,7 @@ just check <crate>  # narrow Rust check (fmt, clippy, tests for one package) + a
 The pre-commit hook runs formatting, the hygiene and secret scanners, Clippy on
 changed Rust packages, and Prettier/ESLint on staged frontend files.
 
-### Shared-machine etiquette (`AGENT.md` §16)
+### Shared-machine etiquette (`AGENTS.md` §16)
 
 - Pass `-j 2` to every `cargo` command.
 - Run one Cargo process at a time; never queue background builds.
@@ -57,7 +57,7 @@ changed Rust packages, and Prettier/ESLint on staged frontend files.
 - TypeScript/Svelte: strict mode with `noUncheckedIndexedAccess` and
   `exactOptionalPropertyTypes`; no `any`, no non-null assertions, no `@ts-ignore`.
 - Untrusted input (torrent names, file paths, tracker URLs, indexer results, peer
-  data) is always treated as hostile. See `AGENT.md` §5.
+  data) is always treated as hostile. See `AGENTS.md` §5.
 - Never add an outbound network call that `TASK.md` does not specify.
 
 ## Legal and licensing
@@ -67,7 +67,7 @@ changed Rust packages, and Prettier/ESLint on staged frontend files.
   docs, or examples. Use legal content only (Linux ISOs, Blender open movies,
   public-domain media, or generated media).
 - New dependencies must pass `cargo deny check` / `pnpm audit` and follow
-  `AGENT.md` §3.5. Generated fixtures must have secrets scrubbed before commit.
+  `AGENTS.md` §3.5. Generated fixtures must have secrets scrubbed before commit.
 
 ## Reporting security issues
 

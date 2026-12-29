@@ -49,14 +49,14 @@ const noHardcodedDesignValues = {
     type: "problem",
     docs: {
       description:
-        "Disallow hard-coded colors and border radii outside @swarm/ui token definitions (AGENT.md §10.2).",
+        "Disallow hard-coded colors and border radii outside @swarm/ui token definitions (AGENTS.md §10.2).",
     },
     schema: [],
     messages: {
       color:
-        "Hard-coded color '{{value}}' is not allowed; use a --md-sys-color-* token (AGENT.md §10.2).",
+        "Hard-coded color '{{value}}' is not allowed; use a --md-sys-color-* token (AGENTS.md §10.2).",
       radius:
-        "Hard-coded border radius '{{value}}' is not allowed; use a --md-sys-shape-corner-* token (AGENT.md §10.2).",
+        "Hard-coded border radius '{{value}}' is not allowed; use a --md-sys-shape-corner-* token (AGENTS.md §10.2).",
     },
   },
   create(context) {
@@ -175,7 +175,7 @@ export default defineConfig(
       },
     },
     rules: {
-      // AGENT.md §4: TypeScript strictness beyond the compiler.
+      // AGENTS.md §4: TypeScript strictness beyond the compiler.
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       "@typescript-eslint/consistent-type-imports": "error",
@@ -193,12 +193,12 @@ export default defineConfig(
       "no-implied-eval": "error",
       "no-var": "error",
       "prefer-const": "error",
-      // AGENT.md §10.2: zero hard-coded colors/radii outside tokens.
+      // AGENTS.md §10.2: zero hard-coded colors/radii outside tokens.
       "swarm/no-hardcoded-design-values": "error",
     },
   },
   {
-    // AGENT.md §2.5 / §4: only apps/app/ui/src/lib/ipc may import Tauri APIs.
+    // AGENTS.md §2.5 / §4: only apps/app/ui/src/lib/ipc may import Tauri APIs.
     files: ["apps/app/ui/src/**/*.{ts,js,svelte}", "packages/ui/src/**/*.{ts,js,svelte}"],
     ignores: ["apps/app/ui/src/lib/ipc/**"],
     rules: {
@@ -208,7 +208,8 @@ export default defineConfig(
           patterns: [
             {
               group: ["@tauri-apps/*"],
-              message: "Only apps/app/ui/src/lib/ipc/** may import Tauri APIs (AGENT.md §2.5, §4).",
+              message:
+                "Only apps/app/ui/src/lib/ipc/** may import Tauri APIs (AGENTS.md §2.5, §4).",
             },
           ],
         },

@@ -1,6 +1,6 @@
 //! Scans repository text files for forbidden markers and skipped tests.
 //!
-//! `AGENT.md` §0.2 forbids leaving completion markers, stubs, or skipped/ignored tests
+//! `AGENTS.md` §0.2 forbids leaving completion markers, stubs, or skipped/ignored tests
 //! in committed code, and requires CI to fail when they appear. This module implements
 //! that gate without third-party dependencies so it runs fast on every platform.
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-28
-- **Deciders:** Engineering agent (T1.4), per `TASK.md` T1.4 and `AGENT.md` §2/§3/§5
+- **Deciders:** Engineering agent (T1.4), per `TASK.md` T1.4 and `AGENTS.md` §2/§3/§5
 - **Related tasks:** T1.4 (follow-ups: T3.3, T3.4, T6.1, T7.1)
 - **Related ADRs:** ADR-0002, ADR-0007, ADR-0008
 
@@ -180,7 +180,7 @@ at_ms }`; the platform shell performs the requested actions. The program
 
 ## Evidence and sources
 
-- `TASK.md` T1.4; `AGENT.md` §2.6/§2.7, §3.2, §5.2.8.
+- `TASK.md` T1.4; `AGENTS.md` §2.6/§2.7, §3.2, §5.2.8.
 - `crates/swarm-core/src/{queue,scheduler,goals,actions,clock,settings,events}.rs`
   unit tests and the queue proptest (`queue_rules_hold_under_arbitrary_operation_sequences`);
   `crates/swarm-core/src/core_tests.rs` fake-engine/fake-store tests;

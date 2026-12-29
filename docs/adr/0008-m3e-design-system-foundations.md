@@ -13,7 +13,7 @@ shape, elevation, state-layer and motion tokens, how the strict Content Security
 Policy (`style-src 'self'`, no inline styles) is respected, and how the
 component gallery is verified by axe and visual regression.
 
-Constraints from `AGENT.md`:
+Constraints from `AGENTS.md`:
 
 - Colors must be HCT-based M3 roles generated from one seed with a maintained
   library, supporting light, dark and AMOLED themes with WCAG AA contrast.

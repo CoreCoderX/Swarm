@@ -4,7 +4,7 @@
 > Stack: **Rust core + Svelte 5 UI + Tauri 2** (desktop + mobile).
 > "Swarm" is a placeholder. The name lives in one place (`branding.toml`) so it can be renamed in one commit.
 
-You are the engineering agent. **Read `AGENT.md` first and follow it on every task.** This file says *what* to build and in *what order*. `AGENT.md` says *how well* it must be built. If the two conflict, stop and raise it (see 0.3). Do not resolve it silently.
+You are the engineering agent. **Read `AGENTS.md` first and follow it on every task.** This file says *what* to build and in *what order*. `AGENTS.md` says *how well* it must be built. If the two conflict, stop and raise it (see 0.3). Do not resolve it silently.
 
 ---
 
@@ -13,16 +13,16 @@ You are the engineering agent. **Read `AGENT.md` first and follow it on every ta
 ### 0.1 Autonomous batches (one phase at a time)
 1. **A batch is one complete phase** (all of its `T.X.*` tasks). When the human approves a phase, work through every task in it, in dependency order, **without asking for approval between tasks**. A task whose dependency is `Blocked` does not start. If the dependency is `Needs human verification`, continue only if its code and automated checks pass, and list the risk in the phase report.
 2. **Stop at the phase gate.** After the last task, send the phase report (0.2) and wait. Never start the next phase without explicit approval.
-3. **Before starting a batch,** read `AGENT.md`, this file, and `PROGRESS.md`, then list every human decision or access the phase needs (section 2.2, devices, keys, accounts) in **one** message. If none block the start, begin immediately.
+3. **Before starting a batch,** read `AGENTS.md`, this file, and `PROGRESS.md`, then list every human decision or access the phase needs (section 2.2, devices, keys, accounts) in **one** message. If none block the start, begin immediately.
 4. **Optional tasks** that need an approval (T4.6, and all of Phase 8) are not part of a batch unless the human has approved them.
 5. **Batch order:** Phase 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 9. Phase 8 only if H3 becomes "go".
-6. Every task ends with code, tests, docs, the Definition of Done (`AGENT.md` §12), a commit, a Status Board update, and a new `PROGRESS.md` entry. Only then start the next task.
+6. Every task ends with code, tests, docs, the Definition of Done (`AGENTS.md` §12), a commit, a Status Board update, and a new `PROGRESS.md` entry. Only then start the next task.
 7. Git: work on branch `phase/<n>-<name>`, at least one commit per task. Push the phase branch if a remote is configured. **Never merge into `main`** until the human approves the phase.
 8. Record every non-trivial technical choice as an ADR in `docs/adr/NNNN-title.md`. Each Phase-0 spike ends in an ADR.
-9. Follow the strict instructions in `AGENT.md` §0 at all times.
+9. Follow the strict instructions in `AGENTS.md` §0 at all times.
 
 ### 0.2 Reporting
-After **each task**, append to `PROGRESS.md` (format in `AGENT.md` §0.5) and continue. At the **phase gate**, send one report:
+After **each task**, append to `PROGRESS.md` (format in `AGENTS.md` §0.5) and continue. At the **phase gate**, send one report:
 - **Tasks:** each task ID with its true status (Done / Blocked / Needs human verification).
 - **Verified by:** commands run and their actual results.
 - **Not verified:** what you could not run, why, and the exact steps for the human to check it.
@@ -59,7 +59,7 @@ A fast, trustworthy, no-nonsense torrent client in the spirit of uTorrent/BitTor
 - **Core in Rust, UI is a view.** Svelte renders state and dispatches user intents. All logic, validation, persistence, networking, and orchestration is Rust.
 - **Honest and private by default.** No telemetry, no ads, no accounts, no network calls the user did not trigger (the update check is a visible, switchable setting).
 - **Reliable over clever.** Prefer proven components (librqbit, mpv, Media3, ExoPlayer-class players) over custom engines.
-- **Designed, not generated.** Material 3 Expressive, custom-built. See `AGENT.md` §10.
+- **Designed, not generated.** Material 3 Expressive, custom-built. See `AGENTS.md` §10.
 
 ### 1.3 Non-goals (v1)
 - Building our own BitTorrent engine, media decoder, or transcoder.
@@ -384,7 +384,7 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 **T6.1 Native integration** (P1, 4d): tray/menu bar, start-on-login, single instance, `magnet:`/`.torrent` association, notifications, window state.
 **T6.2 Packaging** (P1, 4d): installers (MSI/NSIS, DMG, AppImage/deb/rpm, Flatpak manifest), reproducible-build notes, SBOM, third-party license report generation.
 **T6.3 Updater** (P1, 3d): signed updates, user-switchable, release-channel aware, rollback guidance.
-**T6.4 Performance pass** (P1, 3d): against budgets in `AGENT.md` §9, with profiles attached to the PR.
+**T6.4 Performance pass** (P1, 3d): against budgets in `AGENTS.md` §9, with profiles attached to the PR.
 
 ### Phase 7 — Android
 
@@ -406,7 +406,7 @@ Only if H3 flips to "go": foreground-only operation, streaming-first, explicit u
 
 ## 7. Cross-cutting requirements (apply to every task)
 - **No UI logic leaks:** parsing, validation, state machines, rate math, queue rules, URL/magnet handling are Rust. The UI formats numbers/dates for display (Intl) and nothing more.
-- **Untrusted input everywhere:** torrent names, file paths, tracker URLs, peer data, indexer results, subtitle files, and Prowlarr responses are hostile until validated. See `AGENT.md` §5.
+- **Untrusted input everywhere:** torrent names, file paths, tracker URLs, peer data, indexer results, subtitle files, and Prowlarr responses are hostile until validated. See `AGENTS.md` §5.
 - **Resilience:** every long operation is cancellable, has a timeout, and reports progress. App kill at any instant must not corrupt state or lose a completed download.
 - **Privacy:** the only outbound connections are torrent-protocol traffic, user-configured Prowlarr, user-initiated downloads, and the optional update check.
 - **Cross-platform parity:** if a feature differs by platform, the difference is explicit in code (`cfg`), in settings UI, and in docs.
