@@ -47,3 +47,14 @@ pub use types::{
 pub fn interface_operational(name: &str) -> bool {
     librqbit::interface_operational(name).unwrap_or(false)
 }
+
+/// Resolves the primary IP address of the named network interface.
+///
+/// Returns `None` for unknown or unavailable interfaces so callers binding
+/// HTTP clients to an interface fail closed instead of connecting directly.
+#[must_use]
+pub fn bind_device_primary_ip(name: &str) -> Option<std::net::IpAddr> {
+    librqbit::BindDevice::new_from_name(name)
+        .ok()
+        .and_then(|device| device.primary_ip())
+}

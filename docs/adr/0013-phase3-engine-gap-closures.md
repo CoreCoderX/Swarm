@@ -375,3 +375,7 @@ Upstream references (checked for ADR-0002 on 2026-12-27):
   migration tests.
 - Real desktop evidence: `docs/reviews/phase-3/README.md` and logged
   launches under `docs/reviews/phase-3/logs/`.
+- Phase 4 extension: ADR-0015 adds the BEP 19 web-seed port from upstream PR
+  #739 on top of these patches and vendors `librqbit-core` 9.1.0 for the
+  `url-list`/`ws=` metadata fields. Follow its rebase plan together with this
+  one.

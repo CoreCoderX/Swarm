@@ -460,11 +460,11 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T3.4 | Done |
 | T3.5 | Done |
 | T3.6 | Done |
-| T4.1 | Not started |
-| T4.2 | Not started |
-| T4.3 | Not started |
+| T4.1 | Done |
+| T4.2 | Done |
+| T4.3 | Done |
 | T4.4 | Not started |
-| T4.5 | Not started |
+| T4.5 | Done |
 | T4.6 | Not started |
 | T5.1 | Not started |
 | T5.2 | Not started |

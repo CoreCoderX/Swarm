@@ -1,0 +1,46 @@
+[package]
+name = "swarm-search"
+description = "Search provider clients, untrusted-result validation and fail-closed HTTP transport for Swarm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = []
+# Adds test-only constructors and base-URL overrides for loopback provider
+# stubs. Never enabled in production builds.
+testing = []
+# Builds the manual live provider check binary. Never used by automated tests.
+live-check = []
+
+[[bin]]
+name = "live_search_check"
+path = "src/bin/live_search_check.rs"
+required-features = ["live-check"]
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+quick-xml = "0.41"
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "socks", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+sha1 = "0.10"
+swarm-domain = { path = "../swarm-domain", version = "0.1.0" }
+swarm-engine = { path = "../swarm-engine", version = "0.1.0" }
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true
