@@ -95,6 +95,84 @@ pub struct TorrentSummary {
     pub stats: TorrentStats,
 }
 
+/// Metadata preview for a torrent source before it is added.
+///
+/// Every file carries `selected = true`; the caller chooses a subset when the
+/// torrent is eventually added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentPreview {
+    /// Canonical v1 info hash.
+    pub info_hash: InfoHash,
+    /// Display name derived from the metadata.
+    pub name: String,
+    /// Resolved output folder the torrent would be written to.
+    pub output_folder: PathBuf,
+    /// Files in metadata order.
+    pub files: Vec<TorrentFile>,
+    /// Sum of all file lengths in bytes.
+    pub total_bytes: Bytes,
+    /// Merged, validated, deduplicated tracker URLs.
+    pub trackers: Vec<String>,
+}
+
+/// Have-map of a torrent's pieces.
+///
+/// `pieces` holds one byte per piece (`1` when the piece is verified on disk,
+/// `0` otherwise) in piece-index order. Availability (peer counts per piece)
+/// is not exposed by the backend and is therefore not part of this map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceMap {
+    /// Piece length in bytes from the torrent metadata.
+    pub piece_length: u32,
+    /// Total number of pieces in the torrent.
+    pub total_pieces: u32,
+    /// One flag byte per piece: `1` present, `0` missing.
+    pub pieces: Vec<u8>,
+}
+
+impl PieceMap {
+    /// Returns how many pieces are present.
+    #[must_use]
+    pub fn have_count(&self) -> u32 {
+        let present = self.pieces.iter().filter(|flag| **flag != 0).count();
+        u32::try_from(present).unwrap_or(u32::MAX)
+    }
+}
+
+/// Torrent file creation request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreateTorrentRequest {
+    /// Absolute path of the file or directory to include.
+    pub path: PathBuf,
+    /// Optional display name override (single safe path component).
+    pub name: Option<String>,
+    /// Tracker URLs written into the torrent's announce list.
+    pub trackers: Vec<String>,
+    /// Explicit piece length in bytes; `None` uses the engine's 2 MiB default.
+    pub piece_length: Option<u32>,
+    /// Absolute path of the `.torrent` file to write.
+    pub output_path: PathBuf,
+}
+
+/// Result of creating a torrent file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedTorrent {
+    /// Canonical v1 info hash of the created torrent.
+    pub info_hash: InfoHash,
+    /// Canonical display name from the created metadata.
+    pub name: String,
+    /// Total bytes of the included files.
+    pub total_bytes: Bytes,
+    /// Number of files in the created torrent.
+    pub file_count: usize,
+    /// Absolute path the `.torrent` file was written to.
+    pub output_path: PathBuf,
+    /// Serialized `.torrent` bytes.
+    pub bytes: Vec<u8>,
+    /// Magnet URI carrying the info hash and validated trackers.
+    pub magnet: String,
+}
+
 /// Transport used by a connected peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

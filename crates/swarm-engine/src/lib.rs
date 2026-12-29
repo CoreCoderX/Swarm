@@ -19,17 +19,20 @@ mod error;
 mod stream;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod tracker_edit;
 mod types;
 
 pub use config::{
     AddOptions, DEFAULT_MAX_PENDING_HANDSHAKE_CHECKS, EngineConfig, FileSelection, ListenMode,
-    MAX_ADD_TRACKERS, MAX_RATE_BPS, MAX_TORRENT_URL_BYTES, MAX_TRACKER_URL_BYTES, RateLimits,
-    TorrentSource,
+    MAX_ADD_TRACKERS, MAX_CREATE_PIECE_LENGTH, MAX_INTERFACE_NAME_BYTES, MAX_PROXY_URL_BYTES,
+    MAX_RATE_BPS, MAX_TORRENT_URL_BYTES, MAX_TRACKER_URL_BYTES, MIN_CREATE_PIECE_LENGTH,
+    PreviewOptions, RateLimits, TorrentSource, validate_interface_name, validate_proxy_url,
+    validate_trackers,
 };
 pub use engine::{LibrqbitEngine, TorrentEngine};
 pub use error::{EngineError, EngineOperation};
 pub use stream::TorrentStream;
 pub use types::{
-    EngineEvent, PeerConnectionKind, PeerSnapshot, PeerState, TorrentFile, TorrentStats,
-    TorrentSummary,
+    CreateTorrentRequest, CreatedTorrent, EngineEvent, PeerConnectionKind, PeerSnapshot, PeerState,
+    PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
 };

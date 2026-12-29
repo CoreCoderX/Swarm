@@ -4661,11 +4661,17 @@ dependencies = [
  "serde_json",
  "specta",
  "specta-typescript",
+ "swarm-core",
+ "swarm-domain",
+ "swarm-engine",
  "swarm-ipc",
+ "swarm-store",
  "tauri",
  "tauri-build",
  "tauri-plugin-platform-android",
  "tauri-specta",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -4692,6 +4698,7 @@ dependencies = [
  "swarm-domain",
  "swarm-engine",
  "swarm-store",
+ "tempfile",
  "thiserror 2.0.24",
  "tokio",
  "tokio-util",
@@ -4737,7 +4744,10 @@ dependencies = [
  "serde_json",
  "specta",
  "specta-typescript",
+ "swarm-core",
  "swarm-domain",
+ "swarm-engine",
+ "swarm-store",
 ]
 
 [[package]]

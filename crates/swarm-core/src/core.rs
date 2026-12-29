@@ -8,34 +8,56 @@
 //! [`Core::shutdown`]. Teardown persists the queue order first and only then
 //! shuts the engine down gracefully.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use swarm_domain::{InfoHash, TorrentState};
+use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
 use swarm_engine::{
-    AddOptions, EngineError, FileSelection, TorrentEngine, TorrentSource, TorrentStats,
+    AddOptions, CreateTorrentRequest, CreatedTorrent, EngineError, FileSelection, PeerSnapshot,
+    PieceMap, PreviewOptions, RateLimits as EngineRateLimits, TorrentEngine, TorrentPreview,
+    TorrentSource, TorrentStats,
 };
-use swarm_store::{NewTorrent, Store, TorrentMeta};
+use swarm_store::{LabelSummary, NewTorrent, Store, TorrentMeta};
 
 use crate::actions::CompletionActions;
 use crate::clock::Clock;
 use crate::error::CoreError;
-use crate::events::{CoreEvent, RemovalReason, TorrentSnapshot, TorrentStatsSnapshot};
+use crate::events::{
+    CoreEvent, GlobalStats, RemovalReason, SpeedSample, TorrentSnapshot, TorrentStatsSnapshot,
+};
 use crate::goals::{SeedGoal, SeedGoalAction, SeedTimer};
 use crate::queue::{QueueFacts, QueueIntent, QueueLimits, QueueManager, SlotClass};
-use crate::settings::{AppSettings, SettingsService, SpeedLimits, SpeedSettings};
+use crate::settings::{
+    AdvancedSettings, AppSettings, NetworkSettings, PathsSettings, SettingsService, SpeedLimits,
+    SpeedSettings, UiSettings, WatchSettings,
+};
 
 /// Minimum interval between coalesced `StatsUpdated` events (4 Hz).
 pub const STATS_MIN_INTERVAL_MS: u64 = 250;
 
 /// Default interval between automatic background samples.
 pub const DEFAULT_SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Maximum number of speed-history samples retained per series.
+pub const HISTORY_CAPACITY: usize = 120;
+
+/// Minimum interval between recorded speed-history samples (1 Hz).
+pub const HISTORY_MIN_INTERVAL_MS: u64 = 1_000;
+
+/// Minimum interval between watch-folder scans (2 seconds).
+pub const WATCH_SCAN_INTERVAL_MS: u64 = 2_000;
+
+/// Maximum number of watch-folder files added in one scan.
+pub const MAX_WATCH_FILES_PER_SCAN: usize = 16;
+
+/// Largest `.torrent` file accepted from the watch folder.
+const MAX_WATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Capacity of the bounded command channel (backpressure: callers await send).
 const COMMAND_CHANNEL_CAPACITY: usize = 64;
@@ -145,9 +167,31 @@ impl Core {
         }
         let settings_service = SettingsService::new();
         let settings = settings_service.load(store.as_ref()).await?;
+        let seed_goal_overrides = settings_service
+            .load_seed_goal_overrides(store.as_ref())
+            .await?;
+        let torrent_limits = settings_service.load_torrent_limits(store.as_ref()).await?;
         let now = clock.now_ms();
         let (entries, mut report) = collect_startup_entries(&engine, &store, now).await?;
-        let (queue, runtimes) = build_restored_state(&entries, &settings)?;
+        let (queue, mut runtimes) = build_restored_state(&entries, &settings)?;
+        for (info_hash, runtime) in &mut runtimes {
+            if let Some(goal) = seed_goal_overrides.get(info_hash) {
+                runtime.seed_goal_override = Some(*goal);
+                runtime.seed_goal = *goal;
+            }
+            if let Some(limits) = torrent_limits.get(info_hash) {
+                runtime.rate_limits_override = Some(*limits);
+            }
+        }
+        // Per-torrent limits are only accepted by the backend at add time, so
+        // restored overrides are applied by re-adding before the queue starts.
+        for (info_hash, limits) in &torrent_limits {
+            if runtimes.contains_key(info_hash) {
+                engine
+                    .set_torrent_rate_limits(*info_hash, limits.to_engine())
+                    .await?;
+            }
+        }
 
         let (events, _initial_receiver) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
         let mut state = ActorState {
@@ -163,6 +207,12 @@ impl Core {
             last_stats_emit_ms: None,
             last_emitted_stats: None,
             pending_completion_events: Vec::new(),
+            seed_goal_overrides,
+            torrent_limits,
+            global_history: VecDeque::new(),
+            last_global_history_ms: None,
+            watch_seen: BTreeSet::new(),
+            last_watch_scan_ms: None,
         };
         state.pause_active_restored().await?;
         state.apply_speed(now)?;
@@ -192,6 +242,15 @@ impl Core {
             },
             report,
         ))
+    }
+
+    /// Loads persisted settings from a store without starting a core.
+    ///
+    /// Applications call this before building the engine configuration so
+    /// engine-level settings (paths, network, proxy, interface, advanced)
+    /// apply at the next start.
+    pub async fn load_settings(store: Arc<dyn Store>) -> Result<AppSettings, CoreError> {
+        SettingsService::new().load(store.as_ref()).await
     }
 
     /// Subscribes to the coalesced event bus.
@@ -291,8 +350,8 @@ impl Core {
 
     /// Sets or clears a runtime seeding-goal override for one torrent.
     ///
-    /// `None` restores the default from settings. Overrides are not persisted
-    /// until the settings UI task (T3.3) adds persistence.
+    /// `None` restores the default from settings. Overrides are persisted and
+    /// restored across restarts.
     pub async fn set_seed_goal(
         &self,
         info_hash: InfoHash,
@@ -324,6 +383,181 @@ impl Core {
     /// snapshots in queue order.
     pub async fn sample(&self) -> Result<Vec<TorrentSnapshot>, CoreError> {
         self.request(|reply| Command::Sample { reply: Some(reply) })
+            .await
+    }
+
+    /// Previews a torrent source (file, magnet, or URL) without adding it.
+    pub async fn preview(
+        &self,
+        source: TorrentSource,
+        output_folder: Option<PathBuf>,
+        trackers: Vec<String>,
+    ) -> Result<TorrentPreview, CoreError> {
+        self.request(|reply| Command::Preview {
+            source,
+            output_folder,
+            trackers,
+            reply,
+        })
+        .await
+    }
+
+    /// Creates a `.torrent` file from a local file or directory.
+    pub async fn create_torrent(
+        &self,
+        request: CreateTorrentRequest,
+    ) -> Result<CreatedTorrent, CoreError> {
+        self.request(|reply| Command::CreateTorrent { request, reply })
+            .await
+    }
+
+    /// Replaces the selected file set of a managed torrent.
+    pub async fn set_file_selection(
+        &self,
+        info_hash: InfoHash,
+        selection: FileSelection,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        self.request(|reply| Command::SetFileSelection {
+            info_hash,
+            selection,
+            reply,
+        })
+        .await
+    }
+
+    /// Re-verifies a managed torrent's files on disk.
+    pub async fn force_recheck(&self, info_hash: InfoHash) -> Result<TorrentSnapshot, CoreError> {
+        self.request(|reply| Command::ForceRecheck { info_hash, reply })
+            .await
+    }
+
+    /// Returns the torrent's tracker URLs, sorted and deduplicated.
+    pub async fn trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, CoreError> {
+        self.request(|reply| Command::Trackers { info_hash, reply })
+            .await
+    }
+
+    /// Returns the torrent's files with their current selection flags.
+    pub async fn files(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<swarm_engine::TorrentFile>, CoreError> {
+        self.request(|reply| Command::Files { info_hash, reply })
+            .await
+    }
+
+    /// Replaces the torrent's tracker list, keeping files and progress.
+    pub async fn set_trackers(
+        &self,
+        info_hash: InfoHash,
+        trackers: Vec<String>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        self.request(|reply| Command::SetTrackers {
+            info_hash,
+            trackers,
+            reply,
+        })
+        .await
+    }
+
+    /// Returns a snapshot of live peers for a managed torrent.
+    pub async fn peers(&self, info_hash: InfoHash) -> Result<Vec<PeerSnapshot>, CoreError> {
+        self.request(|reply| Command::Peers { info_hash, reply })
+            .await
+    }
+
+    /// Returns the piece have-map for a managed torrent.
+    pub async fn piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, CoreError> {
+        self.request(|reply| Command::PieceMap { info_hash, reply })
+            .await
+    }
+
+    /// Sets or clears the per-torrent transfer limit override.
+    ///
+    /// `None` (or zero limits) restores unlimited transfer and removes the
+    /// persisted override.
+    pub async fn set_torrent_rate_limits(
+        &self,
+        info_hash: InfoHash,
+        limits: Option<SpeedLimits>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        self.request(|reply| Command::SetTorrentRateLimits {
+            info_hash,
+            limits,
+            reply,
+        })
+        .await
+    }
+
+    /// Replaces the complete label set of a torrent.
+    pub async fn set_labels(
+        &self,
+        info_hash: InfoHash,
+        labels: Vec<String>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        self.request(|reply| Command::SetLabels {
+            info_hash,
+            labels,
+            reply,
+        })
+        .await
+    }
+
+    /// Lists labels currently attached to at least one torrent.
+    pub async fn list_labels(&self) -> Result<Vec<LabelSummary>, CoreError> {
+        self.request(|reply| Command::ListLabels { reply }).await
+    }
+
+    /// Deletes a label from every torrent, returning whether it existed.
+    pub async fn delete_label(&self, name: String) -> Result<bool, CoreError> {
+        self.request(|reply| Command::DeleteLabel { name, reply })
+            .await
+    }
+
+    /// Returns recent speed-history samples for one torrent, oldest first.
+    pub async fn speed_history(&self, info_hash: InfoHash) -> Result<Vec<SpeedSample>, CoreError> {
+        self.request(|reply| Command::SpeedHistory { info_hash, reply })
+            .await
+    }
+
+    /// Returns aggregate session statistics and global speed history.
+    pub async fn global_stats(&self) -> Result<GlobalStats, CoreError> {
+        self.request(|reply| Command::GlobalStats { reply }).await
+    }
+
+    /// Persists new network settings (applied at the next engine start).
+    pub async fn set_network_settings(
+        &self,
+        network: NetworkSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetNetworkSettings { network, reply })
+            .await
+    }
+
+    /// Persists new path settings (applied at the next engine start).
+    pub async fn set_paths_settings(&self, paths: PathsSettings) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetPathsSettings { paths, reply })
+            .await
+    }
+
+    /// Persists new advanced settings (applied at the next engine start).
+    pub async fn set_advanced_settings(
+        &self,
+        advanced: AdvancedSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetAdvancedSettings { advanced, reply })
+            .await
+    }
+
+    /// Persists UI appearance preferences.
+    pub async fn set_ui_settings(&self, ui: UiSettings) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetUiSettings { ui, reply })
+            .await
+    }
+
+    /// Persists watch-folder settings.
+    pub async fn set_watch_settings(&self, watch: WatchSettings) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetWatchSettings { watch, reply })
             .await
     }
 
@@ -448,6 +682,11 @@ fn build_restored_state(
                 seed_goal: settings.seeding,
                 seed_goal_override: None,
                 seed_goal_reached: false,
+                labels: meta.labels.clone(),
+                added_at_ms: meta.added_at_ms,
+                rate_limits_override: None,
+                history: VecDeque::new(),
+                last_history_ms: None,
             },
         );
     }
@@ -513,6 +752,90 @@ enum Command {
     Settings {
         reply: Reply<AppSettings>,
     },
+    Preview {
+        source: TorrentSource,
+        output_folder: Option<PathBuf>,
+        trackers: Vec<String>,
+        reply: Reply<TorrentPreview>,
+    },
+    CreateTorrent {
+        request: CreateTorrentRequest,
+        reply: Reply<CreatedTorrent>,
+    },
+    SetFileSelection {
+        info_hash: InfoHash,
+        selection: FileSelection,
+        reply: Reply<TorrentSnapshot>,
+    },
+    ForceRecheck {
+        info_hash: InfoHash,
+        reply: Reply<TorrentSnapshot>,
+    },
+    Trackers {
+        info_hash: InfoHash,
+        reply: Reply<Vec<String>>,
+    },
+    Files {
+        info_hash: InfoHash,
+        reply: Reply<Vec<swarm_engine::TorrentFile>>,
+    },
+    SetTrackers {
+        info_hash: InfoHash,
+        trackers: Vec<String>,
+        reply: Reply<TorrentSnapshot>,
+    },
+    Peers {
+        info_hash: InfoHash,
+        reply: Reply<Vec<PeerSnapshot>>,
+    },
+    PieceMap {
+        info_hash: InfoHash,
+        reply: Reply<PieceMap>,
+    },
+    SetTorrentRateLimits {
+        info_hash: InfoHash,
+        limits: Option<SpeedLimits>,
+        reply: Reply<TorrentSnapshot>,
+    },
+    SetLabels {
+        info_hash: InfoHash,
+        labels: Vec<String>,
+        reply: Reply<TorrentSnapshot>,
+    },
+    ListLabels {
+        reply: Reply<Vec<LabelSummary>>,
+    },
+    DeleteLabel {
+        name: String,
+        reply: Reply<bool>,
+    },
+    SpeedHistory {
+        info_hash: InfoHash,
+        reply: Reply<Vec<SpeedSample>>,
+    },
+    GlobalStats {
+        reply: Reply<GlobalStats>,
+    },
+    SetNetworkSettings {
+        network: NetworkSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetPathsSettings {
+        paths: PathsSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetAdvancedSettings {
+        advanced: AdvancedSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetUiSettings {
+        ui: UiSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetWatchSettings {
+        watch: WatchSettings,
+        reply: Reply<AppSettings>,
+    },
     Sample {
         reply: Option<Reply<Vec<TorrentSnapshot>>>,
     },
@@ -530,6 +853,11 @@ struct TorrentRuntime {
     seed_goal: SeedGoal,
     seed_goal_override: Option<SeedGoal>,
     seed_goal_reached: bool,
+    labels: Vec<String>,
+    added_at_ms: u64,
+    rate_limits_override: Option<SpeedLimits>,
+    history: VecDeque<SpeedSample>,
+    last_history_ms: Option<u64>,
 }
 
 struct ActorState {
@@ -545,6 +873,12 @@ struct ActorState {
     last_stats_emit_ms: Option<u64>,
     last_emitted_stats: Option<Vec<TorrentStatsSnapshot>>,
     pending_completion_events: Vec<CoreEvent>,
+    seed_goal_overrides: BTreeMap<InfoHash, SeedGoal>,
+    torrent_limits: BTreeMap<InfoHash, SpeedLimits>,
+    global_history: VecDeque<SpeedSample>,
+    last_global_history_ms: Option<u64>,
+    watch_seen: BTreeSet<String>,
+    last_watch_scan_ms: Option<u64>,
 }
 
 async fn run_actor(
@@ -646,6 +980,8 @@ impl ActorState {
         }
     }
 
+    // Flat dispatch keeps every command's reply mapping visible in one place.
+    #[allow(clippy::too_many_lines)]
     async fn handle_command(&mut self, command: Command) {
         match command {
             Command::List { reply } => {
@@ -698,6 +1034,110 @@ impl ActorState {
             Command::Settings { reply } => {
                 send_reply(reply, Ok(self.settings.clone()));
             }
+            Command::Preview {
+                source,
+                output_folder,
+                trackers,
+                reply,
+            } => {
+                let result = self
+                    .engine
+                    .preview(
+                        source,
+                        PreviewOptions {
+                            output_folder,
+                            trackers,
+                        },
+                    )
+                    .await
+                    .map_err(CoreError::Engine);
+                send_reply(reply, result);
+            }
+            Command::CreateTorrent { request, reply } => {
+                let result = self
+                    .engine
+                    .create_torrent(request)
+                    .await
+                    .map_err(CoreError::Engine);
+                send_reply(reply, result);
+            }
+            Command::SetFileSelection {
+                info_hash,
+                selection,
+                reply,
+            } => {
+                send_reply(
+                    reply,
+                    self.handle_set_file_selection(info_hash, selection).await,
+                );
+            }
+            Command::ForceRecheck { info_hash, reply } => {
+                send_reply(reply, self.handle_force_recheck(info_hash).await);
+            }
+            Command::Trackers { info_hash, reply } => {
+                send_reply(reply, self.handle_trackers(info_hash));
+            }
+            Command::Files { info_hash, reply } => {
+                send_reply(reply, self.handle_files(info_hash));
+            }
+            Command::SetTrackers {
+                info_hash,
+                trackers,
+                reply,
+            } => {
+                send_reply(reply, self.handle_set_trackers(info_hash, trackers).await);
+            }
+            Command::Peers { info_hash, reply } => {
+                send_reply(reply, self.handle_peers(info_hash));
+            }
+            Command::PieceMap { info_hash, reply } => {
+                send_reply(reply, self.handle_piece_map(info_hash));
+            }
+            Command::SetTorrentRateLimits {
+                info_hash,
+                limits,
+                reply,
+            } => {
+                send_reply(
+                    reply,
+                    self.handle_set_torrent_rate_limits(info_hash, limits).await,
+                );
+            }
+            Command::SetLabels {
+                info_hash,
+                labels,
+                reply,
+            } => {
+                send_reply(reply, self.handle_set_labels(info_hash, labels).await);
+            }
+            Command::ListLabels { reply } => {
+                let result = self.store.list_labels().await.map_err(CoreError::Store);
+                send_reply(reply, result);
+            }
+            Command::DeleteLabel { name, reply } => {
+                send_reply(reply, self.handle_delete_label(&name).await);
+            }
+            Command::SpeedHistory { info_hash, reply } => {
+                send_reply(reply, self.handle_speed_history(info_hash));
+            }
+            Command::GlobalStats { reply } => {
+                send_reply(reply, Ok(self.global_stats()));
+            }
+            Command::SetNetworkSettings { network, reply } => {
+                send_reply(reply, self.handle_set_network_settings(network).await);
+            }
+            Command::SetPathsSettings { paths, reply } => {
+                send_reply(reply, self.handle_set_paths_settings(paths).await);
+            }
+            Command::SetAdvancedSettings { advanced, reply } => {
+                send_reply(reply, self.handle_set_advanced_settings(advanced).await);
+            }
+            Command::SetUiSettings { ui, reply } => {
+                send_reply(reply, self.handle_set_ui_settings(ui).await);
+            }
+            Command::SetWatchSettings { watch, reply } => {
+                send_reply(reply, self.handle_set_watch_settings(watch).await);
+            }
             Command::Sample { reply } => {
                 let now = self.clock.now_ms();
                 let result = self.sample(now).await;
@@ -742,6 +1182,9 @@ impl ActorState {
             force_start: entry.force_start(),
             seed_goal: runtime.seed_goal,
             seed_goal_reached: runtime.seed_goal_reached,
+            labels: runtime.labels.clone(),
+            added_at_ms: runtime.added_at_ms,
+            rate_limits: runtime.rate_limits_override,
         })
     }
 
@@ -932,6 +1375,9 @@ impl ActorState {
                 Ok(_) => {
                     self.queue.remove(info_hash);
                     self.runtimes.remove(&info_hash);
+                    if let Err(error) = self.prune_torrent_overrides(info_hash, now).await {
+                        record_error(&mut first_error, error);
+                    }
                     self.emit(CoreEvent::TorrentRemoved {
                         info_hash,
                         reason: RemovalReason::SeedGoal,
@@ -1097,9 +1543,184 @@ impl ActorState {
         if let Err(error) = self.finalize(now, true).await {
             record_error(&mut first_error, error);
         }
+        self.record_history(now);
+        self.scan_watch_folder(now).await;
         match first_error {
             Some(error) => Err(error),
             None => Ok(self.list_snapshots()),
+        }
+    }
+
+    /// Appends speed-history samples for every torrent and the session at most
+    /// once per [`HISTORY_MIN_INTERVAL_MS`].
+    fn record_history(&mut self, now: u64) {
+        for runtime in self.runtimes.values_mut() {
+            let due = match runtime.last_history_ms {
+                None => true,
+                Some(last) => now < last || now.saturating_sub(last) >= HISTORY_MIN_INTERVAL_MS,
+            };
+            if !due {
+                continue;
+            }
+            runtime.last_history_ms = Some(now);
+            runtime.history.push_back(SpeedSample {
+                at_ms: now,
+                download_bps: runtime.stats.download_speed_bps,
+                upload_bps: runtime.stats.upload_speed_bps,
+            });
+            while runtime.history.len() > HISTORY_CAPACITY {
+                runtime.history.pop_front();
+            }
+        }
+        let due = match self.last_global_history_ms {
+            None => true,
+            Some(last) => now < last || now.saturating_sub(last) >= HISTORY_MIN_INTERVAL_MS,
+        };
+        if !due {
+            return;
+        }
+        self.last_global_history_ms = Some(now);
+        let mut download_bps = 0u64;
+        let mut upload_bps = 0u64;
+        for info_hash in self.queue.order() {
+            if let Some(runtime) = self.runtimes.get(&info_hash) {
+                download_bps = download_bps.saturating_add(runtime.stats.download_speed_bps.get());
+                upload_bps = upload_bps.saturating_add(runtime.stats.upload_speed_bps.get());
+            }
+        }
+        self.global_history.push_back(SpeedSample {
+            at_ms: now,
+            download_bps: Rate::new(download_bps),
+            upload_bps: Rate::new(upload_bps),
+        });
+        while self.global_history.len() > HISTORY_CAPACITY {
+            self.global_history.pop_front();
+        }
+    }
+
+    /// Polls the watched folder for new `.torrent` files and adds them.
+    ///
+    /// Runs at most once per [`WATCH_SCAN_INTERVAL_MS`]. Individual file
+    /// failures are logged and never fail the sample; files are tracked by
+    /// path, length, and modification time so a file is added once.
+    async fn scan_watch_folder(&mut self, now: u64) {
+        let watch = self.settings.watch.clone();
+        if !watch.enabled {
+            return;
+        }
+        let Some(folder) = watch.folder.clone() else {
+            return;
+        };
+        let due = match self.last_watch_scan_ms {
+            None => true,
+            Some(last) => now < last || now.saturating_sub(last) >= WATCH_SCAN_INTERVAL_MS,
+        };
+        if !due {
+            return;
+        }
+        self.last_watch_scan_ms = Some(now);
+        let Ok(mut dir) = tokio::fs::read_dir(&folder).await else {
+            tracing::warn!(
+                operation = "watch_folder",
+                rule = "read_dir_failed",
+                "watch folder could not be read"
+            );
+            return;
+        };
+        let watch_output = watch.output_folder;
+        for (key, path, _len) in self.collect_watch_candidates(&mut dir).await {
+            self.watch_seen.insert(key);
+            self.add_watched_file(&path, watch_output.clone()).await;
+        }
+    }
+
+    /// Lists unprocessed `.torrent` files in `dir`, refreshing the seen set.
+    async fn collect_watch_candidates(
+        &mut self,
+        dir: &mut tokio::fs::ReadDir,
+    ) -> Vec<(String, PathBuf, u64)> {
+        let mut candidates: Vec<(String, PathBuf, u64)> = Vec::new();
+        let mut current_keys: BTreeSet<String> = BTreeSet::new();
+        loop {
+            let Ok(Some(entry)) = dir.next_entry().await else {
+                break;
+            };
+            let path = entry.path();
+            let is_torrent = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"));
+            if !is_torrent {
+                continue;
+            }
+            let Ok(metadata) = tokio::fs::metadata(&path).await else {
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
+            let len = metadata.len();
+            if len == 0 || len > MAX_WATCH_FILE_BYTES {
+                continue;
+            }
+            let modified_ms = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(0, |duration| {
+                    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+                });
+            let key = format!("{}|{len}|{modified_ms}", path.display());
+            current_keys.insert(key.clone());
+            if !self.watch_seen.contains(&key) {
+                candidates.push((key, path, len));
+            }
+        }
+        // Drop keys for files that no longer exist (or changed on disk) so the
+        // tracking set stays bounded to the folder's current contents.
+        self.watch_seen.retain(|key| current_keys.contains(key));
+        candidates.sort_by(|left, right| left.1.cmp(&right.1));
+        candidates.truncate(MAX_WATCH_FILES_PER_SCAN);
+        candidates
+    }
+
+    /// Reads one watched `.torrent` file and adds it to the queue.
+    async fn add_watched_file(&mut self, path: &Path, output_folder: Option<PathBuf>) {
+        let Ok(bytes) = tokio::fs::read(path).await else {
+            tracing::warn!(
+                operation = "watch_folder",
+                rule = "read_failed",
+                "watched torrent file could not be read"
+            );
+            return;
+        };
+        let request = AddTorrentRequest {
+            source: TorrentSource::TorrentFile(bytes),
+            file_selection: FileSelection::All,
+            output_folder,
+            trackers: Vec::new(),
+            force_start: false,
+        };
+        match self.handle_add(request).await {
+            Ok(snapshot) => {
+                tracing::info!(
+                    operation = "watch_folder",
+                    rule = "added",
+                    info_hash = %snapshot.info_hash,
+                    "watch folder added a torrent"
+                );
+            }
+            Err(
+                CoreError::Engine(EngineError::TorrentExists { .. })
+                | CoreError::TorrentExists { .. },
+            ) => {}
+            Err(_) => {
+                tracing::warn!(
+                    operation = "watch_folder",
+                    rule = "add_failed",
+                    "watched torrent file could not be added"
+                );
+            }
         }
     }
 
@@ -1120,6 +1741,7 @@ impl ActorState {
             output_folder,
             paused: true,
             trackers,
+            rate_limits: EngineRateLimits::UNLIMITED,
         };
         let summary = self.engine.add(source, options).await?;
         let info_hash = summary.info_hash;
@@ -1169,6 +1791,11 @@ impl ActorState {
                 seed_goal: self.settings.seeding,
                 seed_goal_override: None,
                 seed_goal_reached: false,
+                labels: Vec::new(),
+                added_at_ms: meta.added_at_ms,
+                rate_limits_override: None,
+                history: VecDeque::new(),
+                last_history_ms: None,
             },
         );
         self.observe_stats(info_hash, summary.stats, now);
@@ -1224,6 +1851,13 @@ impl ActorState {
         self.store.remove_torrent(info_hash).await?;
         self.queue.remove(info_hash);
         self.runtimes.remove(&info_hash);
+        if self.prune_torrent_overrides(info_hash, now).await.is_err() {
+            tracing::warn!(
+                operation = "remove",
+                rule = "override_cleanup_failed",
+                "could not persist removal of per-torrent overrides"
+            );
+        }
         self.emit(CoreEvent::TorrentRemoved {
             info_hash,
             reason: RemovalReason::User,
@@ -1231,6 +1865,317 @@ impl ActorState {
         });
         self.finalize(now, true).await?;
         Ok(())
+    }
+
+    /// Removes persisted per-torrent overrides after a torrent is deleted.
+    async fn prune_torrent_overrides(
+        &mut self,
+        info_hash: InfoHash,
+        now: u64,
+    ) -> Result<(), CoreError> {
+        let goal_changed = self.seed_goal_overrides.remove(&info_hash).is_some();
+        let limits_changed = self.torrent_limits.remove(&info_hash).is_some();
+        if goal_changed {
+            self.settings_service
+                .save_seed_goal_overrides(self.store.as_ref(), &self.seed_goal_overrides, now)
+                .await?;
+        }
+        if limits_changed {
+            self.settings_service
+                .save_torrent_limits(self.store.as_ref(), &self.torrent_limits, now)
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn require_managed(&self, info_hash: InfoHash) -> Result<(), CoreError> {
+        if self.runtimes.contains_key(&info_hash) {
+            Ok(())
+        } else {
+            Err(CoreError::TorrentNotFound { info_hash })
+        }
+    }
+
+    fn observe_engine_summary(
+        &mut self,
+        info_hash: InfoHash,
+        summary: &swarm_engine::TorrentSummary,
+        now: u64,
+    ) {
+        if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
+            runtime.name.clone_from(&summary.name);
+            runtime.output_folder.clone_from(&summary.output_folder);
+        }
+        self.observe_stats(info_hash, summary.stats.clone(), now);
+    }
+
+    async fn handle_set_file_selection(
+        &mut self,
+        info_hash: InfoHash,
+        selection: FileSelection,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        let now = self.clock.now_ms();
+        self.require_managed(info_hash)?;
+        self.engine.set_file_selection(info_hash, selection).await?;
+        self.refresh_engine_summary(info_hash, now);
+        self.finalize(now, true).await?;
+        self.snapshot(info_hash)
+    }
+
+    fn refresh_engine_summary(&mut self, info_hash: InfoHash, now: u64) {
+        if let Ok(summary) = self.engine.summary(info_hash) {
+            self.observe_engine_summary(info_hash, &summary, now);
+        } else {
+            self.mark_failed(info_hash);
+            tracing::warn!(
+                operation = "refresh_summary",
+                rule = "engine_summary_failed",
+                "engine summary refresh failed after mutation"
+            );
+        }
+    }
+
+    async fn handle_force_recheck(
+        &mut self,
+        info_hash: InfoHash,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        let now = self.clock.now_ms();
+        self.require_managed(info_hash)?;
+        let summary = self.engine.force_recheck(info_hash).await?;
+        self.observe_engine_summary(info_hash, &summary, now);
+        self.finalize(now, true).await?;
+        self.snapshot(info_hash)
+    }
+
+    fn handle_trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine.trackers(info_hash).map_err(CoreError::Engine)
+    }
+
+    fn handle_files(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<swarm_engine::TorrentFile>, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine
+            .summary(info_hash)
+            .map(|summary| summary.files)
+            .map_err(CoreError::Engine)
+    }
+
+    async fn handle_set_trackers(
+        &mut self,
+        info_hash: InfoHash,
+        trackers: Vec<String>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        let now = self.clock.now_ms();
+        self.require_managed(info_hash)?;
+        self.engine.set_trackers(info_hash, trackers).await?;
+        self.refresh_engine_summary(info_hash, now);
+        self.finalize(now, true).await?;
+        self.snapshot(info_hash)
+    }
+
+    fn handle_peers(&self, info_hash: InfoHash) -> Result<Vec<PeerSnapshot>, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine.peers(info_hash).map_err(CoreError::Engine)
+    }
+
+    fn handle_piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine.piece_map(info_hash).map_err(CoreError::Engine)
+    }
+
+    async fn handle_set_torrent_rate_limits(
+        &mut self,
+        info_hash: InfoHash,
+        limits: Option<SpeedLimits>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        let now = self.clock.now_ms();
+        self.require_managed(info_hash)?;
+        let normalized =
+            limits.filter(|value| !(value.download_bps.get() == 0 && value.upload_bps.get() == 0));
+        if let Some(value) = &normalized {
+            value.validate()?;
+        }
+        let previous = self.torrent_limits.get(&info_hash).copied();
+        let engine_limits = normalized.map_or(EngineRateLimits::UNLIMITED, SpeedLimits::to_engine);
+        self.engine
+            .set_torrent_rate_limits(info_hash, engine_limits)
+            .await?;
+        let mut next_limits = self.torrent_limits.clone();
+        match normalized {
+            Some(value) => {
+                next_limits.insert(info_hash, value);
+            }
+            None => {
+                next_limits.remove(&info_hash);
+            }
+        }
+        if let Err(error) = self
+            .settings_service
+            .save_torrent_limits(self.store.as_ref(), &next_limits, now)
+            .await
+        {
+            let rollback = previous.map_or(EngineRateLimits::UNLIMITED, SpeedLimits::to_engine);
+            if self
+                .engine
+                .set_torrent_rate_limits(info_hash, rollback)
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    operation = "set_torrent_rate_limits",
+                    rule = "rollback_failed",
+                    "per-torrent limit rollback failed after store error"
+                );
+            }
+            return Err(error);
+        }
+        self.torrent_limits = next_limits;
+        if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
+            runtime.rate_limits_override = normalized;
+        }
+        self.finalize(now, true).await?;
+        self.snapshot(info_hash)
+    }
+
+    async fn handle_set_labels(
+        &mut self,
+        info_hash: InfoHash,
+        labels: Vec<String>,
+    ) -> Result<TorrentSnapshot, CoreError> {
+        self.require_managed(info_hash)?;
+        let canonical = self.store.set_torrent_labels(info_hash, &labels).await?;
+        if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
+            runtime.labels = canonical;
+        }
+        self.snapshot(info_hash)
+    }
+
+    async fn handle_delete_label(&mut self, name: &str) -> Result<bool, CoreError> {
+        let removed = self.store.delete_label(name).await?;
+        if removed {
+            let needle = name.trim().to_lowercase();
+            for runtime in self.runtimes.values_mut() {
+                runtime
+                    .labels
+                    .retain(|label| label.to_lowercase() != needle);
+            }
+        }
+        Ok(removed)
+    }
+
+    fn handle_speed_history(&self, info_hash: InfoHash) -> Result<Vec<SpeedSample>, CoreError> {
+        self.require_managed(info_hash)?;
+        let runtime = self
+            .runtimes
+            .get(&info_hash)
+            .ok_or(CoreError::TorrentNotFound { info_hash })?;
+        Ok(runtime.history.iter().copied().collect())
+    }
+
+    fn global_stats(&self) -> GlobalStats {
+        let mut download_bps = 0u64;
+        let mut upload_bps = 0u64;
+        let mut downloaded_bytes = 0u64;
+        let mut uploaded_bytes = 0u64;
+        let mut downloading = 0u64;
+        let mut seeding = 0u64;
+        let mut paused = 0u64;
+        let mut queued = 0u64;
+        let mut torrent_count = 0u64;
+        for info_hash in self.queue.order() {
+            let Some(runtime) = self.runtimes.get(&info_hash) else {
+                continue;
+            };
+            torrent_count = torrent_count.saturating_add(1);
+            download_bps = download_bps.saturating_add(runtime.stats.download_speed_bps.get());
+            upload_bps = upload_bps.saturating_add(runtime.stats.upload_speed_bps.get());
+            downloaded_bytes = downloaded_bytes.saturating_add(runtime.stats.progress_bytes.get());
+            uploaded_bytes = uploaded_bytes.saturating_add(runtime.stats.uploaded_bytes.get());
+            match runtime.state {
+                TorrentState::Downloading => downloading = downloading.saturating_add(1),
+                TorrentState::Seeding => seeding = seeding.saturating_add(1),
+                TorrentState::Paused => paused = paused.saturating_add(1),
+                TorrentState::Queued => queued = queued.saturating_add(1),
+                _ => {}
+            }
+        }
+        GlobalStats {
+            download_bps: Rate::new(download_bps),
+            upload_bps: Rate::new(upload_bps),
+            downloaded_bytes: Bytes::new(downloaded_bytes),
+            uploaded_bytes: Bytes::new(uploaded_bytes),
+            torrent_count,
+            downloading,
+            seeding,
+            paused,
+            queued,
+            history: self.global_history.iter().copied().collect(),
+        }
+    }
+
+    async fn handle_set_network_settings(
+        &mut self,
+        network: NetworkSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_network(self.store.as_ref(), &network, now)
+            .await?;
+        self.settings.network = network;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_paths_settings(
+        &mut self,
+        paths: PathsSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_paths(self.store.as_ref(), &paths, now)
+            .await?;
+        self.settings.paths = paths;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_advanced_settings(
+        &mut self,
+        advanced: AdvancedSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_advanced(self.store.as_ref(), &advanced, now)
+            .await?;
+        self.settings.advanced = advanced;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_ui_settings(&mut self, ui: UiSettings) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_ui(self.store.as_ref(), &ui, now)
+            .await?;
+        self.settings.ui = ui;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_watch_settings(
+        &mut self,
+        watch: WatchSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_watch(self.store.as_ref(), &watch, now)
+            .await?;
+        let folder_changed = self.settings.watch.folder != watch.folder;
+        self.settings.watch = watch;
+        if folder_changed {
+            self.watch_seen.clear();
+            self.last_watch_scan_ms = None;
+        }
+        Ok(self.settings.clone())
     }
 
     async fn handle_set_queue_order(&mut self, order: &[InfoHash]) -> Result<(), CoreError> {
@@ -1295,6 +2240,20 @@ impl ActorState {
         if let Some(goal) = goal {
             goal.validate()?;
         }
+        self.require_managed(info_hash)?;
+        let mut next_overrides = self.seed_goal_overrides.clone();
+        match goal {
+            Some(goal) => {
+                next_overrides.insert(info_hash, goal);
+            }
+            None => {
+                next_overrides.remove(&info_hash);
+            }
+        }
+        self.settings_service
+            .save_seed_goal_overrides(self.store.as_ref(), &next_overrides, now)
+            .await?;
+        self.seed_goal_overrides = next_overrides;
         let default_goal = self.settings.seeding;
         let Some(runtime) = self.runtimes.get_mut(&info_hash) else {
             return Err(CoreError::TorrentNotFound { info_hash });

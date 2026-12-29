@@ -26,6 +26,8 @@ pub enum EngineOperation {
     AddMagnet,
     /// Adding a torrent from an HTTP(S) URL.
     AddUrl,
+    /// Previews a torrent source without adding it.
+    Preview,
     /// Pausing a torrent.
     Pause,
     /// Resuming a torrent.
@@ -50,6 +52,14 @@ pub enum EngineOperation {
     Peers,
     /// Reading tracker URLs.
     Trackers,
+    /// Replacing a torrent's tracker list.
+    SetTrackers,
+    /// Reading a torrent's piece have-map.
+    PieceMap,
+    /// Replacing a torrent's per-torrent rate limits.
+    SetTorrentRateLimits,
+    /// Creating a `.torrent` file.
+    CreateTorrent,
     /// Stopping the engine session.
     Shutdown,
     /// Subscribing to engine events.
@@ -65,6 +75,7 @@ impl EngineOperation {
             Self::AddTorrent => "add_torrent",
             Self::AddMagnet => "add_magnet",
             Self::AddUrl => "add_url",
+            Self::Preview => "preview",
             Self::Pause => "pause",
             Self::Resume => "resume",
             Self::Remove => "remove",
@@ -77,6 +88,10 @@ impl EngineOperation {
             Self::Stats => "stats",
             Self::Peers => "peers",
             Self::Trackers => "trackers",
+            Self::SetTrackers => "set_trackers",
+            Self::PieceMap => "piece_map",
+            Self::SetTorrentRateLimits => "set_torrent_rate_limits",
+            Self::CreateTorrent => "create_torrent",
             Self::Shutdown => "shutdown",
             Self::Subscribe => "subscribe",
         }

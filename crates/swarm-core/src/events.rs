@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use swarm_domain::{InfoHash, TorrentState};
+use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
 use swarm_engine::TorrentStats;
 
 use crate::actions::CompletionActions;
@@ -34,6 +34,48 @@ pub struct TorrentSnapshot {
     pub seed_goal: SeedGoal,
     /// Whether the seeding goal has been reached and is stopping the torrent.
     pub seed_goal_reached: bool,
+    /// Canonical labels attached to this torrent.
+    pub labels: Vec<String>,
+    /// Epoch milliseconds when the torrent was added.
+    pub added_at_ms: u64,
+    /// Per-torrent transfer limit override; `None` means unlimited.
+    pub rate_limits: Option<SpeedLimits>,
+}
+
+/// One point in a speed history series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpeedSample {
+    /// Epoch milliseconds when the sample was recorded.
+    pub at_ms: u64,
+    /// Aggregate download speed in bytes per second.
+    pub download_bps: Rate,
+    /// Aggregate upload speed in bytes per second.
+    pub upload_bps: Rate,
+}
+
+/// Aggregate statistics and recent speed history for the session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalStats {
+    /// Current aggregate download speed.
+    pub download_bps: Rate,
+    /// Current aggregate upload speed.
+    pub upload_bps: Rate,
+    /// Sum of progress bytes across managed torrents.
+    pub downloaded_bytes: Bytes,
+    /// Sum of uploaded bytes across managed torrents.
+    pub uploaded_bytes: Bytes,
+    /// Number of managed torrents.
+    pub torrent_count: u64,
+    /// Torrents currently downloading.
+    pub downloading: u64,
+    /// Torrents currently seeding.
+    pub seeding: u64,
+    /// Torrents currently paused.
+    pub paused: u64,
+    /// Torrents currently queued.
+    pub queued: u64,
+    /// Recent aggregate speed samples, oldest first.
+    pub history: Vec<SpeedSample>,
 }
 
 /// One torrent's entry in a coalesced statistics update.

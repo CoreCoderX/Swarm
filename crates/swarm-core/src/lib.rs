@@ -40,11 +40,14 @@ pub use actions::{
 pub use clock::ManualClock;
 pub use clock::{Clock, LocalTime, SystemClock, Weekday};
 pub use core::{
-    AddTorrentRequest, Core, CoreOptions, DEFAULT_SAMPLE_INTERVAL, STATS_MIN_INTERVAL_MS,
-    StartupReport,
+    AddTorrentRequest, Core, CoreOptions, DEFAULT_SAMPLE_INTERVAL, HISTORY_CAPACITY,
+    HISTORY_MIN_INTERVAL_MS, MAX_WATCH_FILES_PER_SCAN, STATS_MIN_INTERVAL_MS, StartupReport,
+    WATCH_SCAN_INTERVAL_MS,
 };
 pub use error::CoreError;
-pub use events::{CoreEvent, RemovalReason, TorrentSnapshot, TorrentStatsSnapshot};
+pub use events::{
+    CoreEvent, GlobalStats, RemovalReason, SpeedSample, TorrentSnapshot, TorrentStatsSnapshot,
+};
 pub use goals::{MAX_SEED_MINUTES, SeedGoal, SeedGoalAction, SeedTimer};
 pub use queue::{
     DEFAULT_MAX_ACTIVE_DOWNLOADS, DEFAULT_MAX_ACTIVE_SEEDS, QueueEntry, QueueFacts, QueueIntent,
@@ -52,7 +55,16 @@ pub use queue::{
 };
 pub use scheduler::{DaySet, MINUTES_PER_DAY, SpeedSchedule};
 pub use settings::{
-    AppSettings, DEFAULT_ALT_DOWNLOAD_BPS, DEFAULT_ALT_UPLOAD_BPS, SETTING_COMPLETION_KEY,
-    SETTING_QUEUE_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SettingsService, SpeedLimits,
-    SpeedSettings,
+    AdvancedSettings, AppSettings, DEFAULT_ALT_DOWNLOAD_BPS, DEFAULT_ALT_UPLOAD_BPS,
+    ListenModeSetting, MAX_PENDING_HANDSHAKE_CHECKS, MIN_PENDING_HANDSHAKE_CHECKS, NetworkSettings,
+    PathsSettings, SETTING_ADVANCED_KEY, SETTING_COMPLETION_KEY, SETTING_NETWORK_KEY,
+    SETTING_PATHS_KEY, SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY,
+    SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY, SETTING_WATCH_KEY,
+    SettingsService, SpeedLimits, SpeedSettings, UiDensity, UiDirection, UiSettings, UiTheme,
+    WatchSettings, engine_config_from_settings,
 };
+pub use swarm_engine::{
+    CreateTorrentRequest, CreatedTorrent, FileSelection, PeerConnectionKind, PeerSnapshot,
+    PeerState, PieceMap, RateLimits, TorrentFile, TorrentPreview, TorrentSource,
+};
+pub use swarm_store::LabelSummary;

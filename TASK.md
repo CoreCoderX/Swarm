@@ -437,12 +437,12 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T2.1 | Done |
 | T2.2 | Done |
 | T2.3 | Done |
-| T3.1 | Not started |
-| T3.2 | Not started |
-| T3.3 | Not started |
-| T3.4 | Not started |
-| T3.5 | Not started |
-| T3.6 | Not started |
+| T3.1 | Needs human verification |
+| T3.2 | Needs human verification |
+| T3.3 | Needs human verification |
+| T3.4 | Needs human verification |
+| T3.5 | Needs human verification |
+| T3.6 | Needs human verification |
 | T4.1 | Not started |
 | T4.2 | Not started |
 | T4.3 | Not started |

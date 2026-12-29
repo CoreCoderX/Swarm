@@ -22,7 +22,9 @@ interface IsoTableProps {
   sort?: SortState;
   onsort?: (columnId: string) => void;
   onrowactivate?: (row: IsoRow, index: number) => void;
+  onrowselect?: (row: IsoRow, index: number) => void;
   emptyText?: string;
+  selectedIndex?: number | null;
   class?: string;
 }
 
@@ -99,6 +101,18 @@ describe("DataTable", () => {
     expect(grid.querySelector('[aria-rowindex="202"]')).toBeNull();
   });
 
+  it("marks the selected data row for assistive technology and styling", () => {
+    const rows = makeRows(10);
+    render(IsoTable, {
+      props: { label: "Linux ISO catalogue", columns, rows, selectedIndex: 1 },
+    });
+    const selected = document.querySelector('[aria-selected="true"]');
+    expect(selected).not.toBeNull();
+    expect(selected).toHaveAttribute("aria-rowindex", "3");
+    expect(selected).toHaveClass("data-table__row--selected");
+    expect(document.querySelector('[aria-selected="false"]')).toHaveAttribute("aria-rowindex", "2");
+  });
+
   it("windows rows on scroll while keeping aria-rowcount stable", async () => {
     const rows = makeRows(1000);
     render(IsoTable, { props: { label: "Linux ISO catalogue", columns, rows } });
@@ -119,6 +133,19 @@ describe("DataTable", () => {
     expect(document.querySelector('[aria-rowindex="2"]')).not.toBeNull();
     expect(renderedRows().length).toBeLessThan(30);
     expect(screen.getByRole("grid")).toHaveAttribute("aria-rowcount", "1001");
+  });
+
+  it("reports row selection on click and focus without firing on the header", async () => {
+    const rows = makeRows(10);
+    const onrowselect = vi.fn();
+    render(IsoTable, {
+      props: { label: "Linux ISO catalogue", columns, rows, onrowselect },
+    });
+    await fireEvent.click(cellAt(2, 1));
+    expect(onrowselect).toHaveBeenLastCalledWith(rows[1], 1);
+    const callsAfterClick = onrowselect.mock.calls.length;
+    await fireEvent.click(cellAt(0, 0));
+    expect(onrowselect).toHaveBeenCalledTimes(callsAfterClick);
   });
 
   it("supports grid keyboard movement, paging, and Ctrl+Home/End navigation", async () => {

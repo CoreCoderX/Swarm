@@ -13,11 +13,12 @@ use bytes::Bytes;
 use librqbit::api::{Api, TorrentIdOrHash};
 use librqbit::dht::DhtPersistenceConfig;
 use librqbit::http_api_types::PeerStatsFilter;
+use librqbit::spawn_utils::BlockingSpawner;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, CloneToOwned,
-    DhtSessionConfig, ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
-    SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState, ValidatedTorrentMetaV1Info,
-    torrent_from_bytes,
+    ConnectionOptions, CreateTorrentOptions, DhtSessionConfig, ListenerMode, ListenerOptions,
+    ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig, TorrentMetaV1Info,
+    TorrentStatsState, ValidatedTorrentMetaV1Info, create_torrent, torrent_from_bytes,
 };
 use swarm_domain::{
     Bytes as DomainBytes, FileIndex, InfoHash, MagnetLink, Rate, TorrentState,
@@ -28,14 +29,15 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::config::{
-    AddOptions, EngineConfig, FileSelection, ListenMode, RateLimits, TorrentSource,
-    validate_directory, validate_torrent_url, validate_trackers,
+    AddOptions, EngineConfig, FileSelection, ListenMode, MAX_CREATE_PIECE_LENGTH,
+    MIN_CREATE_PIECE_LENGTH, PreviewOptions, RateLimits, TorrentSource, validate_directory,
+    validate_torrent_url, validate_trackers,
 };
 use crate::error::{EngineError, EngineOperation};
 use crate::stream::TorrentStream;
 use crate::types::{
-    EngineEvent, PeerConnectionKind, PeerSnapshot, PeerState, TorrentFile, TorrentStats,
-    TorrentSummary,
+    CreateTorrentRequest, CreatedTorrent, EngineEvent, PeerConnectionKind, PeerSnapshot, PeerState,
+    PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
 };
 
 /// Capacity of the bounded engine event broadcast channel.
@@ -67,6 +69,9 @@ const FORCE_RECHECK_INIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// initial check).
 const OPEN_STREAM_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Timeout for hashing inputs and writing a created `.torrent` file.
+const CREATE_TORRENT_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// The engine seam used by `swarm-core` and higher layers.
 ///
 /// Identity is the canonical v1 [`InfoHash`]. Implementations return domain
@@ -81,6 +86,13 @@ pub trait TorrentEngine: Send + Sync {
     /// The channel is bounded (64 events); slow subscribers may observe
     /// `RecvError::Lagged` and should recover from `list`/`summary`.
     fn subscribe(&self) -> broadcast::Receiver<EngineEvent>;
+
+    /// Previews a torrent source without adding it.
+    async fn preview(
+        &self,
+        source: TorrentSource,
+        options: PreviewOptions,
+    ) -> Result<TorrentPreview, EngineError>;
 
     /// Adds a torrent from a magnet link, a `.torrent` file, or an HTTP(S) URL.
     async fn add(
@@ -135,6 +147,29 @@ pub trait TorrentEngine: Send + Sync {
     /// Returns the torrent's tracker URLs, sorted and deduplicated.
     fn trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, EngineError>;
 
+    /// Replaces the torrent's tracker list, keeping files and progress.
+    async fn set_trackers(
+        &self,
+        info_hash: InfoHash,
+        trackers: Vec<String>,
+    ) -> Result<(), EngineError>;
+
+    /// Returns the torrent's piece have-map.
+    fn piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, EngineError>;
+
+    /// Replaces the torrent's per-torrent transfer limits.
+    async fn set_torrent_rate_limits(
+        &self,
+        info_hash: InfoHash,
+        limits: RateLimits,
+    ) -> Result<(), EngineError>;
+
+    /// Creates a `.torrent` file from a local file or directory.
+    async fn create_torrent(
+        &self,
+        request: CreateTorrentRequest,
+    ) -> Result<CreatedTorrent, EngineError>;
+
     /// Updates session-wide upload and download limits.
     fn set_rate_limits(&self, limits: RateLimits) -> Result<(), EngineError>;
 }
@@ -150,10 +185,54 @@ struct TorrentRecord {
     /// derived from the handle's `only_files` list when a summary is built.
     files: Vec<TorrentFile>,
     torrent_bytes: Bytes,
+    /// Piece length in bytes from the torrent metadata.
+    piece_length: u32,
+    /// Total piece count from the torrent metadata.
+    total_pieces: u32,
+    /// Per-torrent transfer limits applied when the torrent was (re)added.
+    rate_limits: RateLimits,
+    /// Uploaded bytes committed by completed live sessions. The backend only
+    /// reports `uploaded_bytes` while a torrent is live and resets it to zero
+    /// on pause, so Swarm banks the live counter before leaving that state.
+    uploaded_base: AtomicU64,
+    /// Live-session bytes already folded into `uploaded_base`.
+    session_harvested: AtomicU64,
     /// Incremented on every pause, resume, removal, or recheck request.
     /// A deferred resume scheduled during initialization only acts while its
     /// token is still current, so a later pause or removal cancels it.
     resume_token: AtomicU64,
+}
+
+impl TorrentRecord {
+    /// Folds bytes uploaded in the current live session into `uploaded_base`.
+    fn harvest_uploaded(&self) {
+        let raw = self.handle.stats();
+        if !matches!(raw.state, TorrentStatsState::Live) {
+            return;
+        }
+        let harvested = self.session_harvested.load(Ordering::Acquire);
+        let session = raw.uploaded_bytes;
+        if session > harvested {
+            self.uploaded_base
+                .fetch_add(session - harvested, Ordering::AcqRel);
+            self.session_harvested.store(session, Ordering::Release);
+        }
+    }
+
+    fn total_uploaded_from(&self, raw: &librqbit::TorrentStats) -> u64 {
+        let base = self.uploaded_base.load(Ordering::Acquire);
+        if matches!(raw.state, TorrentStatsState::Live) {
+            let harvested = self.session_harvested.load(Ordering::Acquire);
+            base.saturating_add(raw.uploaded_bytes.saturating_sub(harvested))
+        } else {
+            base
+        }
+    }
+
+    /// Marks a not-yet-live or resumed session so its counter starts fresh.
+    fn reset_session_harvested(&self) {
+        self.session_harvested.store(0, Ordering::Release);
+    }
 }
 
 /// Parsed file list plus BEP 47 padding markers aligned by index.
@@ -174,6 +253,9 @@ struct PreparedTorrent {
     trackers: Vec<String>,
     paused: bool,
     initial_peers: Option<Vec<SocketAddr>>,
+    piece_length: u32,
+    total_pieces: u32,
+    rate_limits: RateLimits,
 }
 
 /// Embedded librqbit engine.
@@ -330,20 +412,26 @@ impl LibrqbitEngine {
         self.bounded(operation, URL_FETCH_TIMEOUT, future).await
     }
 
-    async fn add_magnet(
+    /// Resolves magnet metadata over the network with `list_only`, returning
+    /// the raw torrent bytes and seen peer addresses.
+    async fn resolve_magnet_metadata(
         &self,
-        link: MagnetLink,
-        options: &AddOptions,
+        link: &MagnetLink,
         option_trackers: &[String],
-    ) -> Result<TorrentSummary, EngineError> {
-        let operation = EngineOperation::AddMagnet;
+        operation: EngineOperation,
+    ) -> Result<(Bytes, Vec<SocketAddr>), EngineError> {
         self.ensure_running(operation)?;
         let info_hash = link.info_hash();
-        let uri = augmented_magnet_uri(&link, option_trackers);
+        let uri = augmented_magnet_uri(link, option_trackers);
         let add_options = AddTorrentOptions {
             list_only: true,
             paused: true,
             force_tracker_interval: Some(Duration::from_secs(1)),
+            trackers: if option_trackers.is_empty() {
+                None
+            } else {
+                Some(option_trackers.to_vec())
+            },
             ..Default::default()
         };
         let session = Arc::clone(&self.session);
@@ -377,16 +465,214 @@ impl LibrqbitEngine {
         if InfoHash::from_bytes(preview.info_hash.0) != info_hash {
             return Err(EngineError::MetadataUnavailable { info_hash });
         }
+        Ok((preview.torrent_bytes, preview.seen_peers))
+    }
+
+    async fn add_magnet(
+        &self,
+        link: MagnetLink,
+        options: &AddOptions,
+        option_trackers: &[String],
+    ) -> Result<TorrentSummary, EngineError> {
+        let operation = EngineOperation::AddMagnet;
+        let info_hash = link.info_hash();
+        let (torrent_bytes, seen_peers) = self
+            .resolve_magnet_metadata(&link, option_trackers, operation)
+            .await?;
         let mut prepared = prepare_from_torrent_bytes(
-            preview.torrent_bytes,
+            torrent_bytes,
             Some(info_hash),
             link.display_name(),
             options,
             option_trackers,
             &self.download_root,
         )?;
-        prepared.initial_peers = Some(preview.seen_peers);
+        prepared.initial_peers = Some(seen_peers);
         self.add_prepared(prepared, operation).await
+    }
+
+    /// Waits until a record is initialized and captures the options needed to
+    /// re-add it with the same paused state, file selection, and folder.
+    async fn snapshot_for_readd(
+        &self,
+        record: &Arc<TorrentRecord>,
+        operation: EngineOperation,
+    ) -> Result<ReaddSnapshot, EngineError> {
+        record.resume_token.fetch_add(1, Ordering::AcqRel);
+        record.harvest_uploaded();
+        let warm_handle = Arc::clone(&record.handle);
+        self.bounded(operation, FORCE_RECHECK_INIT_TIMEOUT, async move {
+            warm_handle
+                .wait_until_initialized()
+                .await
+                .map_err(|_| EngineError::Backend { operation })
+        })
+        .await?;
+        let output_folder_string = record
+            .output_folder
+            .to_str()
+            .ok_or(EngineError::InvalidOutputFolder {
+                rule: "invalid_root",
+            })?
+            .to_owned();
+        let mut old_trackers: Vec<String> = record
+            .handle
+            .shared()
+            .trackers
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        old_trackers.sort();
+        old_trackers.dedup();
+        Ok(ReaddSnapshot {
+            paused: record.handle.is_paused(),
+            only_files: record.handle.only_files(),
+            output_folder_string,
+            old_trackers,
+        })
+    }
+
+    async fn delete_for_readd(
+        &self,
+        record: &Arc<TorrentRecord>,
+        operation: EngineOperation,
+    ) -> Result<(), EngineError> {
+        let session = Arc::clone(&self.session);
+        let handle = Arc::clone(&record.handle);
+        self.bounded(operation, ADD_TIMEOUT, async move {
+            session
+                .delete(torrent_ref(&handle), false)
+                .await
+                .map_err(|_| EngineError::Backend { operation })
+        })
+        .await?;
+        let mut records = self
+            .records
+            .write()
+            .map_err(|_| EngineError::Backend { operation })?;
+        records.remove(&record.info_hash);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn add_after_readd(
+        &self,
+        record: &TorrentRecord,
+        snapshot: &ReaddSnapshot,
+        trackers: Vec<String>,
+        torrent_bytes: Bytes,
+        rate_limits: RateLimits,
+        operation: EngineOperation,
+    ) -> Result<Arc<TorrentRecord>, EngineError> {
+        let mut add_options = AddTorrentOptions {
+            paused: snapshot.paused,
+            only_files: snapshot.only_files.clone(),
+            overwrite: true,
+            output_folder: Some(snapshot.output_folder_string.clone()),
+            ratelimits: rate_limits.to_backend(),
+            ..Default::default()
+        };
+        if !trackers.is_empty() {
+            add_options.trackers = Some(trackers);
+        }
+        let session = Arc::clone(&self.session);
+        let add = AddTorrent::from_bytes(torrent_bytes.clone());
+        let response = self
+            .bounded(operation, ADD_TIMEOUT, async move {
+                session
+                    .add_torrent(add, Some(add_options))
+                    .await
+                    .map_err(|_| EngineError::Backend { operation })
+            })
+            .await?;
+        let handle = match response {
+            AddTorrentResponse::Added(_, handle) => handle,
+            AddTorrentResponse::AlreadyManaged(_, _) => {
+                return Err(EngineError::TorrentExists {
+                    info_hash: record.info_hash,
+                });
+            }
+            AddTorrentResponse::ListOnly(_) => {
+                return Err(EngineError::Backend { operation });
+            }
+        };
+        let new_record = Arc::new(TorrentRecord {
+            output_folder: handle.output_folder().to_path_buf(),
+            handle,
+            info_hash: record.info_hash,
+            name: record.name.clone(),
+            files: record.files.clone(),
+            torrent_bytes,
+            piece_length: record.piece_length,
+            total_pieces: record.total_pieces,
+            rate_limits,
+            uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
+            session_harvested: AtomicU64::new(0),
+            resume_token: AtomicU64::new(0),
+        });
+        {
+            let mut records = self
+                .records
+                .write()
+                .map_err(|_| EngineError::Backend { operation })?;
+            records.insert(record.info_hash, Arc::clone(&new_record));
+        }
+        Ok(new_record)
+    }
+
+    /// Re-adds a torrent with new trackers and/or limits, keeping files and
+    /// progress. On failure it tries to restore the previous settings.
+    async fn readd(
+        &self,
+        record: &Arc<TorrentRecord>,
+        operation: EngineOperation,
+        new_trackers: Option<Vec<String>>,
+        new_bytes: Option<Bytes>,
+        rate_limits: RateLimits,
+    ) -> Result<Arc<TorrentRecord>, EngineError> {
+        let snapshot = self.snapshot_for_readd(record, operation).await?;
+        self.delete_for_readd(record, operation).await?;
+        let (trackers, torrent_bytes) = match new_bytes {
+            Some(bytes) => (Vec::new(), bytes),
+            None => (
+                new_trackers.unwrap_or_else(|| snapshot.old_trackers.clone()),
+                record.torrent_bytes.clone(),
+            ),
+        };
+        match self
+            .add_after_readd(
+                record,
+                &snapshot,
+                trackers,
+                torrent_bytes,
+                rate_limits,
+                operation,
+            )
+            .await
+        {
+            Ok(new_record) => Ok(new_record),
+            Err(error) => {
+                if let Ok(restored) = self
+                    .add_after_readd(
+                        record,
+                        &snapshot,
+                        snapshot.old_trackers.clone(),
+                        record.torrent_bytes.clone(),
+                        record.rate_limits,
+                        operation,
+                    )
+                    .await
+                {
+                    tracing::warn!(
+                        operation = operation.as_str(),
+                        rule = "readd_restored",
+                        "re-add failed; previous torrent options restored"
+                    );
+                    drop(restored);
+                }
+                Err(error)
+            }
+        }
     }
 
     async fn add_prepared(
@@ -406,6 +692,9 @@ impl LibrqbitEngine {
             trackers,
             paused,
             initial_peers,
+            piece_length,
+            total_pieces,
+            rate_limits,
         } = prepared;
 
         let mut add_options = AddTorrentOptions {
@@ -414,6 +703,7 @@ impl LibrqbitEngine {
             overwrite: true,
             output_folder: Some(output_folder_string),
             initial_peers,
+            ratelimits: rate_limits.to_backend(),
             ..Default::default()
         };
         if !trackers.is_empty() {
@@ -454,6 +744,11 @@ impl LibrqbitEngine {
             output_folder: actual_output_folder,
             files,
             torrent_bytes,
+            piece_length,
+            total_pieces,
+            rate_limits,
+            uploaded_base: AtomicU64::new(0),
+            session_harvested: AtomicU64::new(0),
             resume_token: AtomicU64::new(0),
         });
         let summary = summary_for_record(&record);
@@ -484,6 +779,55 @@ impl TorrentEngine for LibrqbitEngine {
 
     fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
         self.events.subscribe()
+    }
+
+    async fn preview(
+        &self,
+        source: TorrentSource,
+        options: PreviewOptions,
+    ) -> Result<TorrentPreview, EngineError> {
+        let operation = EngineOperation::Preview;
+        self.ensure_running(operation)?;
+        options.validate()?;
+        let trackers = validate_trackers(&options.trackers)?;
+        let add_options = options.to_add_options();
+        let prepared = match source {
+            TorrentSource::TorrentFile(bytes) => prepare_from_torrent_bytes(
+                Bytes::from(bytes),
+                None,
+                None,
+                &add_options,
+                &trackers,
+                &self.download_root,
+            )?,
+            TorrentSource::Url(raw) => {
+                let url = validate_torrent_url(&raw)?;
+                let bytes = self.fetch_torrent_bytes(&url).await?;
+                prepare_from_torrent_bytes(
+                    bytes,
+                    None,
+                    None,
+                    &add_options,
+                    &trackers,
+                    &self.download_root,
+                )?
+            }
+            TorrentSource::Magnet(link) => {
+                let info_hash = link.info_hash();
+                let (bytes, _seen_peers) = self
+                    .resolve_magnet_metadata(&link, &trackers, operation)
+                    .await?;
+                prepare_from_torrent_bytes(
+                    bytes,
+                    Some(info_hash),
+                    link.display_name(),
+                    &add_options,
+                    &trackers,
+                    &self.download_root,
+                )?
+            }
+        };
+        Ok(preview_from_prepared(prepared))
     }
 
     async fn add(
@@ -533,6 +877,7 @@ impl TorrentEngine for LibrqbitEngine {
         if matches!(record.handle.stats().state, TorrentStatsState::Paused) {
             return Ok(());
         }
+        record.harvest_uploaded();
         let session = Arc::clone(&self.session);
         let handle = Arc::clone(&record.handle);
         self.bounded(operation, ADD_TIMEOUT, async move {
@@ -556,6 +901,7 @@ impl TorrentEngine for LibrqbitEngine {
         match handle.stats().state {
             TorrentStatsState::Live => Ok(()),
             TorrentStatsState::Initializing { .. } => {
+                record.reset_session_harvested();
                 // librqbit's `Session::unpause` calls `ManagedTorrent::start`,
                 // which drops the fresh peer stream (and with it tracker
                 // comms) while the initial check is still running, leaving the
@@ -586,6 +932,7 @@ impl TorrentEngine for LibrqbitEngine {
                 Ok(())
             }
             _ => {
+                record.reset_session_harvested();
                 let session = Arc::clone(&self.session);
                 self.bounded(operation, ADD_TIMEOUT, async move {
                     session
@@ -654,6 +1001,7 @@ impl TorrentEngine for LibrqbitEngine {
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
         record.resume_token.fetch_add(1, Ordering::AcqRel);
+        record.harvest_uploaded();
 
         let warm_handle = Arc::clone(&record.handle);
         self.bounded(operation, FORCE_RECHECK_INIT_TIMEOUT, async move {
@@ -736,6 +1084,11 @@ impl TorrentEngine for LibrqbitEngine {
             name: record.name.clone(),
             files: record.files.clone(),
             torrent_bytes,
+            piece_length: record.piece_length,
+            total_pieces: record.total_pieces,
+            rate_limits: record.rate_limits,
+            uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
+            session_harvested: AtomicU64::new(0),
             resume_token: AtomicU64::new(0),
         });
         let summary = summary_for_record(&new_record);
@@ -804,7 +1157,7 @@ impl TorrentEngine for LibrqbitEngine {
 
     fn stats(&self, info_hash: InfoHash) -> Result<TorrentStats, EngineError> {
         let record = self.record(info_hash, EngineOperation::Stats)?;
-        Ok(stats_from_handle(&record.handle))
+        Ok(stats_from_record(&record))
     }
 
     fn peers(&self, info_hash: InfoHash) -> Result<Vec<PeerSnapshot>, EngineError> {
@@ -859,6 +1212,144 @@ impl TorrentEngine for LibrqbitEngine {
         Ok(trackers)
     }
 
+    async fn set_trackers(
+        &self,
+        info_hash: InfoHash,
+        trackers: Vec<String>,
+    ) -> Result<(), EngineError> {
+        let operation = EngineOperation::SetTrackers;
+        self.ensure_running(operation)?;
+        let normalized = validate_trackers(&trackers)?;
+        let record = self.record(info_hash, operation)?;
+        let mut existing: Vec<String> = record
+            .handle
+            .shared()
+            .trackers
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        existing.sort();
+        existing.dedup();
+        let mut wanted = normalized.clone();
+        wanted.sort();
+        wanted.dedup();
+        if existing == wanted {
+            return Ok(());
+        }
+        let limits = record.rate_limits;
+        let rewritten = crate::tracker_edit::rewrite_trackers(&record.torrent_bytes, &normalized)
+            .map_err(|()| EngineError::Backend { operation })?;
+        self.readd(
+            &record,
+            operation,
+            None,
+            Some(Bytes::from(rewritten)),
+            limits,
+        )
+        .await?;
+        Ok(())
+    }
+
+    fn piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, EngineError> {
+        let operation = EngineOperation::PieceMap;
+        self.ensure_running(operation)?;
+        let record = self.record(info_hash, operation)?;
+        let total_pieces = record.total_pieces;
+        let mut pieces = vec![0u8; usize::try_from(total_pieces).unwrap_or(0)];
+        if let Ok((haves, _len)) = self.api.api_dump_haves(torrent_ref(&record.handle)) {
+            let raw = haves.as_raw_slice();
+            for (index, slot) in pieces.iter_mut().enumerate() {
+                let byte = raw.get(index / 8).copied().unwrap_or(0);
+                let mask = 0x80_u8 >> (index % 8);
+                if byte & mask != 0 {
+                    *slot = 1;
+                }
+            }
+        }
+        Ok(PieceMap {
+            piece_length: record.piece_length,
+            total_pieces,
+            pieces,
+        })
+    }
+
+    async fn set_torrent_rate_limits(
+        &self,
+        info_hash: InfoHash,
+        limits: RateLimits,
+    ) -> Result<(), EngineError> {
+        let operation = EngineOperation::SetTorrentRateLimits;
+        self.ensure_running(operation)?;
+        limits.validate()?;
+        let record = self.record(info_hash, operation)?;
+        if record.rate_limits == limits {
+            return Ok(());
+        }
+        self.readd(&record, operation, None, None, limits).await?;
+        Ok(())
+    }
+
+    async fn create_torrent(
+        &self,
+        request: CreateTorrentRequest,
+    ) -> Result<CreatedTorrent, EngineError> {
+        let operation = EngineOperation::CreateTorrent;
+        self.ensure_running(operation)?;
+        validate_create_torrent_request(&request)?;
+        let trackers = validate_trackers(&request.trackers)?;
+        let source_path = request.path.clone();
+        let name = request.name.clone();
+        let piece_length = request.piece_length;
+        let creator_trackers = trackers.clone();
+        let result = self
+            .bounded(operation, CREATE_TORRENT_TIMEOUT, async move {
+                let spawner = BlockingSpawner::new(2);
+                create_torrent(
+                    &source_path,
+                    CreateTorrentOptions {
+                        name: name.as_deref(),
+                        trackers: creator_trackers,
+                        piece_length,
+                    },
+                    &spawner,
+                )
+                .await
+                .map_err(|_| EngineError::Backend { operation })
+            })
+            .await?;
+        let bytes = result
+            .as_bytes()
+            .map_err(|_| EngineError::Backend { operation })?;
+        let bytes_vec = bytes.to_vec();
+        let add_options = AddOptions::default();
+        let parsed = prepare_from_torrent_bytes(
+            bytes,
+            None,
+            request.name.as_deref(),
+            &add_options,
+            &trackers,
+            &self.download_root,
+        )?;
+        let total = parsed
+            .files
+            .iter()
+            .fold(0u64, |acc, file| acc.saturating_add(file.length.get()));
+        let magnet = build_magnet_uri(parsed.info_hash, &parsed.trackers);
+        let output_path = request.output_path;
+        tokio::fs::write(&output_path, &bytes_vec)
+            .await
+            .map_err(|_| EngineError::Io { operation })?;
+        Ok(CreatedTorrent {
+            info_hash: parsed.info_hash,
+            name: parsed.name,
+            total_bytes: DomainBytes::new(total),
+            file_count: parsed.files.len(),
+            output_path,
+            bytes: bytes_vec,
+            magnet,
+        })
+    }
+
     fn set_rate_limits(&self, limits: RateLimits) -> Result<(), EngineError> {
         self.ensure_running(EngineOperation::SetRateLimits)?;
         limits.validate()?;
@@ -868,6 +1359,110 @@ impl TorrentEngine for LibrqbitEngine {
             .set_download_bps(backend.download_bps);
         self.session.ratelimits.set_upload_bps(backend.upload_bps);
         Ok(())
+    }
+}
+
+/// Captured options used when a torrent is re-added to the backend.
+struct ReaddSnapshot {
+    paused: bool,
+    only_files: Option<Vec<usize>>,
+    output_folder_string: String,
+    old_trackers: Vec<String>,
+}
+
+fn validate_create_torrent_request(request: &CreateTorrentRequest) -> Result<(), EngineError> {
+    validate_directory(&request.path).map_err(|()| EngineError::InvalidConfig {
+        field: "path",
+        rule: "invalid_root",
+    })?;
+    let Some(file_name) = request.output_path.file_name() else {
+        return Err(EngineError::InvalidConfig {
+            field: "output_path",
+            rule: "missing_file_name",
+        });
+    };
+    if file_name.is_empty() || request.output_path.to_str().is_none() {
+        return Err(EngineError::InvalidConfig {
+            field: "output_path",
+            rule: "missing_file_name",
+        });
+    }
+    let Some(parent) = request.output_path.parent() else {
+        return Err(EngineError::InvalidConfig {
+            field: "output_path",
+            rule: "invalid_root",
+        });
+    };
+    if !request.output_path.is_absolute() || parent.as_os_str().is_empty() {
+        return Err(EngineError::InvalidConfig {
+            field: "output_path",
+            rule: "invalid_root",
+        });
+    }
+    if !parent.is_dir() {
+        return Err(EngineError::InvalidConfig {
+            field: "output_path",
+            rule: "parent_missing",
+        });
+    }
+    if let Some(name) = &request.name {
+        let valid_chars = !name.is_empty()
+            && name.chars().count() <= 1_024
+            && !name.chars().any(char::is_control)
+            && name.trim() == name;
+        if !valid_chars {
+            return Err(EngineError::InvalidConfig {
+                field: "name",
+                rule: "invalid_name",
+            });
+        }
+        if let Ok(path) = sanitize_path(name)
+            && path.components().len() == 1
+        {
+            // Safe single component.
+        } else {
+            return Err(EngineError::InvalidConfig {
+                field: "name",
+                rule: "unsafe_path",
+            });
+        }
+    }
+    if let Some(piece_length) = request.piece_length {
+        let in_range = (MIN_CREATE_PIECE_LENGTH..=MAX_CREATE_PIECE_LENGTH).contains(&piece_length);
+        if !in_range || !piece_length.is_power_of_two() {
+            return Err(EngineError::InvalidConfig {
+                field: "piece_length",
+                rule: "out_of_range",
+            });
+        }
+    }
+    Ok(())
+}
+
+fn build_magnet_uri(info_hash: InfoHash, trackers: &[String]) -> String {
+    let mut uri = format!("magnet:?xt=urn:btih:{}", info_hash.to_hex());
+    for tracker in trackers {
+        let encoded = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("tr", tracker)
+            .finish();
+        uri.push('&');
+        uri.push_str(&encoded);
+    }
+    uri
+}
+
+fn preview_from_prepared(prepared: PreparedTorrent) -> TorrentPreview {
+    let total = prepared
+        .files
+        .iter()
+        .fold(0u64, |acc, file| acc.saturating_add(file.length.get()));
+    TorrentPreview {
+        info_hash: prepared.info_hash,
+        name: prepared.name,
+        output_folder: prepared.output_folder,
+        files: prepared.files,
+        total_bytes: DomainBytes::new(total),
+        trackers: prepared.trackers,
     }
 }
 
@@ -887,7 +1482,9 @@ fn build_session_options(
     config: &EngineConfig,
     shutdown_token: &CancellationToken,
 ) -> SessionOptions {
-    let dht = if config.enable_dht {
+    // DHT datagrams are not proxied by librqbit, so a configured proxy forces
+    // DHT off at session start (ADR-0002 interim decision).
+    let dht = if config.enable_dht && config.proxy_url.is_none() {
         let persistence = config
             .persistence_dir
             .as_ref()
@@ -920,12 +1517,21 @@ fn build_session_options(
         .map(|dir| SessionPersistenceConfig::Json {
             folder: Some(dir.clone()),
         });
+    let connect = config
+        .proxy_url
+        .as_ref()
+        .map(|proxy_url| ConnectionOptions {
+            proxy_url: Some(proxy_url.clone()),
+            ..Default::default()
+        });
     SessionOptions {
         dht,
+        bind_device_name: config.bind_device_name.clone(),
         disable_trackers: !config.enable_trackers,
         fastresume: true,
         persistence,
         listen: Some(listen),
+        connect,
         cancellation_token: Some(shutdown_token.clone()),
         ratelimits: config.rate_limits.to_backend(),
         disable_local_service_discovery: !config.enable_local_discovery,
@@ -954,6 +1560,9 @@ fn restore_records(
         let files = files_for_selection(&parsed.files, only_files.as_deref());
         let name = display_name(&info, &parsed.files, handle.name().as_deref());
         let output_folder = handle.output_folder().to_path_buf();
+        let piece_length = info.info().piece_length;
+        let total_pieces =
+            u32::try_from(info.info().pieces.as_ref().len() / 20).unwrap_or(u32::MAX);
         records.insert(
             info_hash,
             Arc::new(TorrentRecord {
@@ -963,6 +1572,11 @@ fn restore_records(
                 output_folder,
                 files,
                 torrent_bytes,
+                piece_length,
+                total_pieces,
+                rate_limits: RateLimits::UNLIMITED,
+                uploaded_base: AtomicU64::new(0),
+                session_harvested: AtomicU64::new(0),
                 resume_token: AtomicU64::new(0),
             }),
         );
@@ -1038,6 +1652,10 @@ fn prepare_from_torrent_bytes(
         }
     }
 
+    let piece_length = validated.info().piece_length;
+    let total_pieces =
+        u32::try_from(validated.info().pieces.as_ref().len() / 20).unwrap_or(u32::MAX);
+
     Ok(PreparedTorrent {
         info_hash,
         name,
@@ -1049,6 +1667,9 @@ fn prepare_from_torrent_bytes(
         trackers,
         paused: options.paused,
         initial_peers: None,
+        piece_length,
+        total_pieces,
+        rate_limits: options.rate_limits,
     })
 }
 
@@ -1247,8 +1868,8 @@ fn map_backend_state(state: TorrentStatsState, finished: bool) -> TorrentState {
     }
 }
 
-fn stats_from_handle(handle: &ManagedTorrent) -> TorrentStats {
-    let raw = handle.stats();
+fn stats_from_record(record: &TorrentRecord) -> TorrentStats {
+    let raw = record.handle.stats();
     let state = map_backend_state(raw.state, raw.finished);
     let (download_bps, upload_bps) = raw.live.as_ref().map_or((0, 0), |live| {
         (live.download_speed.as_bytes(), live.upload_speed.as_bytes())
@@ -1257,7 +1878,7 @@ fn stats_from_handle(handle: &ManagedTorrent) -> TorrentStats {
         state,
         total_bytes: DomainBytes::new(raw.total_bytes),
         progress_bytes: DomainBytes::new(raw.progress_bytes),
-        uploaded_bytes: DomainBytes::new(raw.uploaded_bytes),
+        uploaded_bytes: DomainBytes::new(record.total_uploaded_from(&raw)),
         download_speed_bps: Rate::new(download_bps),
         upload_speed_bps: Rate::new(upload_bps),
         finished: raw.finished,
@@ -1283,7 +1904,7 @@ fn files_for_selection(files: &[TorrentFile], only_files: Option<&[usize]>) -> V
 }
 
 fn summary_for_record(record: &TorrentRecord) -> TorrentSummary {
-    let stats = stats_from_handle(&record.handle);
+    let stats = stats_from_record(record);
     let only_files = record.handle.only_files();
     let files = files_for_selection(&record.files, only_files.as_deref());
     TorrentSummary {

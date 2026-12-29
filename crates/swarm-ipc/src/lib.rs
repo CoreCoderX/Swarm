@@ -23,6 +23,7 @@
 
 mod event;
 pub mod sample;
+pub mod torrent;
 
 pub use event::EventEnvelope;
 pub use sample::{
@@ -33,6 +34,14 @@ pub use sample::{
 pub use swarm_domain::{
     AppError, CODE_INTERNAL, CODE_INVALID_REQUEST, CODE_IPC_UNAVAILABLE, MESSAGE_INTERNAL,
     MESSAGE_INVALID_REQUEST, MESSAGE_IPC_UNAVAILABLE,
+};
+pub use torrent::{
+    AddTorrentRequestDto, AdvancedSettingsDto, CompletionActionsDto, CoreDeltaDto, CoreSnapshotDto,
+    CoreStreamEvent, CreateTorrentRequestDto, CreatedTorrentDto, GlobalStatsDto, LabelDto,
+    MAX_TORRENT_FILE_DTO_BYTES, NetworkSettingsDto, PathsSettingsDto, PeerDto, PieceMapDto,
+    PreviewRequest, ProgramActionDto, QueueLimitsDto, SeedGoalDto, SettingsDto, SpeedLimitsDto,
+    SpeedPointDto, SpeedScheduleDto, SpeedSettingsDto, TorrentDetailsDto, TorrentDto,
+    TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto,
 };
 
 /// Wire protocol version carried by every [`EventEnvelope`].

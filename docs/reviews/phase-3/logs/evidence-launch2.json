@@ -1,0 +1,975 @@
+{
+  "mode": "launch2",
+  "date": "2026-12-29T04:32:24.695Z",
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "launch2 boot: appearance persisted from launch 1 (dark/compact)",
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "density": "compact"
+      }
+    },
+    {
+      "name": "launch2 boot: settings persisted from launch 1",
+      "ok": true,
+      "detail": {
+        "network": {
+          "listenPort": 51413,
+          "listenMode": "tcpAndUtp",
+          "enableDht": true,
+          "enableTrackers": true,
+          "enableLocalDiscovery": true,
+          "enableUpnp": true,
+          "proxyUrl": null,
+          "bindDeviceName": null
+        },
+        "speedNormal": {
+          "downloadBps": 262144,
+          "uploadBps": 65536
+        },
+        "schedule": {
+          "enabled": true,
+          "days": 1,
+          "startMinute": 60,
+          "endMinute": 480
+        },
+        "queue": {
+          "maxActiveDownloads": 2,
+          "maxActiveSeeds": 4
+        },
+        "seeding": {
+          "ratio": 1.5,
+          "timeMinutes": 60,
+          "action": "pause"
+        },
+        "paths": {
+          "downloadRoot": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads"
+        },
+        "watch": {
+          "enabled": true,
+          "folder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch",
+          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out"
+        },
+        "advanced": {
+          "maxPendingIncomingHandshakeChecks": 2048
+        }
+      }
+    },
+    {
+      "name": "launch2 boot: torrents list empty (launch 1 added none)",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "appearance: restored to light/comfortable",
+      "ok": true,
+      "detail": {
+        "theme": "light",
+        "density": "comfortable",
+        "direction": "ltr"
+      }
+    },
+    {
+      "name": "fixture Sample Two: created .torrent on disk",
+      "ok": true,
+      "detail": {
+        "hash": "378baa0987efcd3b5492d90111ea161ebe630096",
+        "outputPath": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Two.torrent",
+        "fileCount": 2
+      }
+    },
+    {
+      "name": "fixture Sample Three: created .torrent on disk",
+      "ok": true,
+      "detail": {
+        "hash": "958e98fb867b74cbd9a41fd6fdab92d06ccc006a",
+        "outputPath": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Three.torrent",
+        "fileCount": 1
+      }
+    },
+    {
+      "name": "fixture Sample Four: created .torrent on disk",
+      "ok": true,
+      "detail": {
+        "hash": "7ce2046888654185f9a11b6639fff129876edccb",
+        "outputPath": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Four.torrent",
+        "fileCount": 1
+      }
+    },
+    {
+      "name": "create torrent: piece length 300 KiB rejected inline by Rust",
+      "ok": true
+    },
+    {
+      "name": "create torrent: real info hash",
+      "ok": true,
+      "detail": "0257ace143fa83fcf34efe86bfe36ed135371281"
+    },
+    {
+      "name": "create torrent: output path echoed",
+      "ok": true,
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Album.torrent"
+    },
+    {
+      "name": "create torrent: .torrent written to disk",
+      "ok": true,
+      "detail": 423
+    },
+    {
+      "name": "create torrent: result mentions 3 files",
+      "ok": true,
+      "detail": "Torrent created 176.1 KiB across 3 files Info hash 0257ace143fa83fcf34efe86bfe36ed135371281 Saved to C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Album.torrent Magnet link magnet:?xt=urn:btih:0257ace143fa83fcf34efe86bfe36ed135371281&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.example.org%2Fannounce"
+    },
+    {
+      "name": "create torrent: result magnet matches hash",
+      "ok": true,
+      "detail": "magnet:?xt=urn:btih:0257ace143fa83fcf34efe86bfe36ed135371281&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.example.org%2Fannounce"
+    },
+    {
+      "name": "create torrent: add to queue adds row with isolated default output folder",
+      "ok": true,
+      "detail": {
+        "state": "checking",
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sample Album"
+      }
+    },
+    {
+      "name": "create torrent: added row removed cleanly",
+      "ok": true
+    },
+    {
+      "name": "add file: empty file preview shows inline error",
+      "ok": true
+    },
+    {
+      "name": "add file: preview lists 3 real files",
+      "ok": true,
+      "detail": "part-1.bin 80 KiB part-2.bin 96 KiB README.txt 54 B"
+    },
+    {
+      "name": "add file: preview shows embedded trackers",
+      "ok": true,
+      "detail": "udp://tracker.example.org:6969/announce, https://tracker.example.org/announce"
+    },
+    {
+      "name": "add file: torrent seeds real existing files",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "progress": 100,
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Album"
+      }
+    },
+    {
+      "name": "add file: piece map complete (6/6)",
+      "ok": true,
+      "detail": {
+        "pieceLength": 32768,
+        "totalPieces": 6,
+        "haveCount": 6,
+        "pieces": [1, 1, 1, 1, 1, 1]
+      }
+    },
+    {
+      "name": "add URL: real HTTP fetch adds and seeds with force start",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "forceStart": true,
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Two"
+      }
+    },
+    {
+      "name": "add URL: preview and add each fetched the .torrent over HTTP",
+      "ok": true,
+      "detail": [
+        {
+          "url": "/Sample%20Two.torrent",
+          "status": 200,
+          "bytes": 262
+        },
+        {
+          "url": "/Sample%20Two.torrent",
+          "status": 200,
+          "bytes": 262
+        }
+      ]
+    },
+    {
+      "name": "drag-drop file: dropped .torrent seeds real files",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Three"
+      }
+    },
+    {
+      "name": "drag-drop magnet: dialog opens prefilled with magnet",
+      "ok": true
+    },
+    {
+      "name": "clipboard paste: dialog opens prefilled with magnet",
+      "ok": true
+    },
+    {
+      "name": "add magnet: preview resolved real metadata (11 files incl. Sintel.mp4)",
+      "ok": true,
+      "detail": "Sintel.de.srt 1.6 KiB Sintel.en.srt 1.5 KiB Sintel.es.srt 1.5 KiB Sintel.fr.srt 1.6 KiB Sintel.it.srt 1.5 KiB Sintel.mp4 123.3 MiB Sintel.nl.srt 1.5 KiB Sintel.pl.srt 1.5 KiB Sintel.pt.srt 1.5 KiB Sintel.ru.srt 2 KiB poster.jpg 45 KiB"
+    },
+    {
+      "name": "add magnet: real download progresses under session speed limit",
+      "ok": true,
+      "detail": {
+        "addMs": 1247,
+        "stateAfterAdd": "downloading",
+        "firstProgressBytes": 131072,
+        "bytesAfter4500Ms": 1113975,
+        "deltaBytes": 982903,
+        "progress": 0.8615269921806782,
+        "ratio": 0,
+        "etaSeconds": 519,
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test",
+        "peers": {
+          "rows": 10,
+          "sample": [
+            "142.198.82.225:43606qBittorrent/5.3.0tcplive272 KiB0 B0",
+            "146.70.179.199:6830qBittorrent/5.3.0tcplive0 B0 B0",
+            "146.70.86.125:43057Transmission 4.1.5tcplive0 B0 B0"
+          ],
+          "rpcCount": 15,
+          "rpcSample": [
+            {
+              "address": "116.147.56.166:42539",
+              "clientName": "qBittorrent/5.2.3",
+              "connection": "utp",
+              "state": "live",
+              "downloadedBytes": 0,
+              "uploadedBytes": 0,
+              "errors": 0
+            },
+            {
+              "address": "142.198.82.225:43606",
+              "clientName": "qBittorrent/5.3.0",
+              "connection": "tcp",
+              "state": "live",
+              "downloadedBytes": 327680,
+              "uploadedBytes": 0,
+              "errors": 0
+            },
+            {
+              "address": "146.70.179.199:6830",
+              "clientName": "qBittorrent/5.3.0",
+              "connection": "tcp",
+              "state": "live",
+              "downloadedBytes": 0,
+              "uploadedBytes": 0,
+              "errors": 0
+            }
+          ]
+        },
+        "piecesSummary": "20 of 987 pieces present (2%)",
+        "piecesPresent": 20
+      }
+    },
+    {
+      "name": "add magnet: session download limit 256 KiB/s respected (<= ~256 KiB/s + burst)",
+      "ok": true,
+      "detail": {
+        "deltaBytes": 982903,
+        "windowMs": 4500
+      }
+    },
+    {
+      "name": "pause: real download stops progressing",
+      "ok": true,
+      "detail": {
+        "pausedA": 1245047,
+        "pausedB": 1245047
+      }
+    },
+    {
+      "name": "pause: toolbar Pause disabled while paused",
+      "ok": true
+    },
+    {
+      "name": "resume: download progresses again",
+      "ok": true,
+      "detail": {
+        "before": 1245047,
+        "after": 1376119
+      }
+    },
+    {
+      "name": "force start: engine row forceStart true and button disabled",
+      "ok": true
+    },
+    {
+      "name": "details general: save path shown",
+      "ok": true,
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Album"
+    },
+    {
+      "name": "details general: labels initially empty",
+      "ok": true
+    },
+    {
+      "name": "details labels: canonical sorted labels persisted in real store",
+      "ok": true,
+      "detail": ["1080p", "movies"]
+    },
+    {
+      "name": "details seed goal: ratio 0 rejected inline",
+      "ok": true
+    },
+    {
+      "name": "details seed goal: override saved, cleared to default, re-applied",
+      "ok": true
+    },
+    {
+      "name": "details files: part-1.bin checked",
+      "ok": true
+    },
+    {
+      "name": "details files: part-2.bin checked",
+      "ok": true
+    },
+    {
+      "name": "details files: README.txt checked",
+      "ok": true
+    },
+    {
+      "name": "details files: real engine applies partial selection",
+      "ok": true
+    },
+    {
+      "name": "details files: re-selecting all files returns to Seeding",
+      "ok": true
+    },
+    {
+      "name": "details peers: empty state shown when no peers connected",
+      "ok": true
+    },
+    {
+      "name": "details trackers: initial list sorted",
+      "ok": true
+    },
+    {
+      "name": "details trackers: credentials rejected inline",
+      "ok": true
+    },
+    {
+      "name": "details trackers: unsupported scheme rejected inline",
+      "ok": true
+    },
+    {
+      "name": "details trackers: add saved through real readd/rewrite",
+      "ok": true,
+      "detail": [
+        "https://tracker.example.org/announce",
+        "udp://tracker.example.org:6969/announce",
+        "udp://tracker.opentrackr.org:1337/announce"
+      ]
+    },
+    {
+      "name": "details trackers: remove saved (2 trackers remain)",
+      "ok": true
+    },
+    {
+      "name": "details pieces: canvas map drawn for 6/6 pieces",
+      "ok": true,
+      "detail": {
+        "litPixels": 69120
+      }
+    },
+    {
+      "name": "details speed: per-torrent graph visible",
+      "ok": true
+    },
+    {
+      "name": "details speed: non-integer limit inline error",
+      "ok": true
+    },
+    {
+      "name": "details speed: per-torrent limits persisted in engine",
+      "ok": true
+    },
+    {
+      "name": "details speed: session limits restored",
+      "ok": true
+    },
+    {
+      "name": "details Sintel: save path shown",
+      "ok": true
+    },
+    {
+      "name": "details Sintel: real trackers from magnet metadata listed",
+      "ok": true
+    },
+    {
+      "name": "details Sintel: peers tab populated or explicit empty state",
+      "ok": true,
+      "detail": {
+        "rows": 10,
+        "empty": false
+      }
+    },
+    {
+      "name": "details Sintel: real connected peers visible",
+      "ok": true,
+      "detail": {
+        "rpcCount": 15,
+        "rows": 10
+      }
+    },
+    {
+      "name": "details Sintel: piece map shows real downloaded pieces (987 total)",
+      "ok": true,
+      "detail": {
+        "summary": "20 of 987 pieces present (2%)",
+        "litPixels": 111328
+      }
+    },
+    {
+      "name": "details Sintel: per-torrent speed graph + session limit placeholders",
+      "ok": true
+    },
+    {
+      "name": "force recheck: seeded torrent returns to Seeding with 6/6 pieces",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "pieces": {
+          "pieceLength": 32768,
+          "totalPieces": 6,
+          "haveCount": 6,
+          "pieces": [1, 1, 1, 1, 1, 1]
+        }
+      }
+    },
+    {
+      "name": "queue order: four managed torrents in insertion order",
+      "ok": true,
+      "detail": ["Sample Album", "Sample Two", "Sample Three", "Sintel"]
+    },
+    {
+      "name": "queue order: Move up / Move down round-trip persisted",
+      "ok": true
+    },
+    {
+      "name": "search: filters list to matching torrent",
+      "ok": true
+    },
+    {
+      "name": "label filter: 1080p shows only Sample Album",
+      "ok": true
+    },
+    {
+      "name": "state filter: Seeding shows 3 torrents",
+      "ok": true
+    },
+    {
+      "name": "state filter: Paused shows Sintel",
+      "ok": true
+    },
+    {
+      "name": "resume: Sintel downloading after filter checks",
+      "ok": true
+    },
+    {
+      "name": "settings labels: both labels list 1 torrent",
+      "ok": true,
+      "detail": ["1080p 1 torrent", "movies 1 torrent"]
+    },
+    {
+      "name": "settings labels: deletion removes label, keeps the other",
+      "ok": true
+    },
+    {
+      "name": "labels: deletion propagates to torrent row via SPA navigation",
+      "ok": true,
+      "detail": ["1080p"]
+    },
+    {
+      "name": "watch folder: dropped .torrent added automatically and seeds from watch output folder",
+      "ok": true,
+      "detail": {
+        "addedAfterMs": 1255,
+        "state": "seeding",
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out",
+        "sourceStillInWatchFolder": true
+      }
+    },
+    {
+      "name": "pre-restart: proxy and dark/compact persisted",
+      "ok": true,
+      "detail": {
+        "proxyUrl": "socks5h://127.0.0.1:1080",
+        "ui": {
+          "theme": "dark",
+          "density": "compact",
+          "direction": "ltr"
+        }
+      }
+    },
+    {
+      "name": "launch2: no CSP violations",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "launch2: no console/page errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "failures": [],
+  "extra": {
+    "fixtures": {
+      "two": {
+        "infoHash": "378baa0987efcd3b5492d90111ea161ebe630096",
+        "name": "Sample Two",
+        "totalBytes": 53248,
+        "fileCount": 2,
+        "outputPath": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Two.torrent",
+        "magnet": "magnet:?xt=urn:btih:378baa0987efcd3b5492d90111ea161ebe630096&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce"
+      },
+      "three": {
+        "infoHash": "958e98fb867b74cbd9a41fd6fdab92d06ccc006a",
+        "name": "Sample Three",
+        "totalBytes": 24576,
+        "fileCount": 1,
+        "outputPath": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Three.torrent",
+        "magnet": "magnet:?xt=urn:btih:958e98fb867b74cbd9a41fd6fdab92d06ccc006a&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce"
+      },
+      "four": {
+        "infoHash": "7ce2046888654185f9a11b6639fff129876edccb",
+        "name": "Sample Four",
+        "totalBytes": 20480,
+        "fileCount": 1,
+        "outputPath": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Four.torrent",
+        "magnet": "magnet:?xt=urn:btih:7ce2046888654185f9a11b6639fff129876edccb&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce"
+      }
+    },
+    "httpRequests": [
+      {
+        "url": "/Sample%20Two.torrent",
+        "status": 200,
+        "bytes": 262
+      },
+      {
+        "url": "/Sample%20Two.torrent",
+        "status": 200,
+        "bytes": 262
+      }
+    ],
+    "sintel": {
+      "addMs": 1247,
+      "stateAfterAdd": "downloading",
+      "firstProgressBytes": 131072,
+      "bytesAfter4500Ms": 1113975,
+      "deltaBytes": 982903,
+      "progress": 0.8615269921806782,
+      "ratio": 0,
+      "etaSeconds": 519,
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test",
+      "peers": {
+        "rows": 10,
+        "sample": [
+          "142.198.82.225:43606qBittorrent/5.3.0tcplive272 KiB0 B0",
+          "146.70.179.199:6830qBittorrent/5.3.0tcplive0 B0 B0",
+          "146.70.86.125:43057Transmission 4.1.5tcplive0 B0 B0"
+        ],
+        "rpcCount": 15,
+        "rpcSample": [
+          {
+            "address": "116.147.56.166:42539",
+            "clientName": "qBittorrent/5.2.3",
+            "connection": "utp",
+            "state": "live",
+            "downloadedBytes": 0,
+            "uploadedBytes": 0,
+            "errors": 0
+          },
+          {
+            "address": "142.198.82.225:43606",
+            "clientName": "qBittorrent/5.3.0",
+            "connection": "tcp",
+            "state": "live",
+            "downloadedBytes": 327680,
+            "uploadedBytes": 0,
+            "errors": 0
+          },
+          {
+            "address": "146.70.179.199:6830",
+            "clientName": "qBittorrent/5.3.0",
+            "connection": "tcp",
+            "state": "live",
+            "downloadedBytes": 0,
+            "uploadedBytes": 0,
+            "errors": 0
+          }
+        ]
+      },
+      "piecesSummary": "20 of 987 pieces present (2%)",
+      "piecesPresent": 20
+    },
+    "trackers": {
+      "afterAdd": [
+        "https://tracker.example.org/announce",
+        "udp://tracker.example.org:6969/announce",
+        "udp://tracker.opentrackr.org:1337/announce"
+      ]
+    },
+    "queue": {
+      "before": ["Sample Album", "Sample Two", "Sample Three", "Sintel"],
+      "afterUp": ["Sample Album", "Sample Three", "Sample Two", "Sintel"],
+      "restored": ["Sample Album", "Sample Two", "Sample Three", "Sintel"]
+    },
+    "watch": {
+      "addedAfterMs": 1255,
+      "state": "seeding",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out",
+      "sourceStillInWatchFolder": true
+    }
+  },
+  "consoleEntries": [
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    },
+    {
+      "type": "warning",
+      "text": "[TAURI] Couldn't find callback id 170085897. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+    }
+  ]
+}

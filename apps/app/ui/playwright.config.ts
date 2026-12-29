@@ -29,10 +29,20 @@ export default defineConfig({
       maxDiffPixelRatio: 0.01,
     },
   },
+  // The performance project is invoked separately (`test:e2e` runs it after
+  // the functional project) with a single worker so frame pacing is measured
+  // without other browsers competing for CPU on CI runners.
   projects: [
     {
       name: "chromium",
       use: browserUse,
+      testIgnore: /performance\.spec\.ts/,
+    },
+    {
+      name: "performance",
+      use: browserUse,
+      testMatch: /performance\.spec\.ts/,
+      workers: 1,
     },
   ],
   webServer: {

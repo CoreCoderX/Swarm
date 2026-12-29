@@ -1,0 +1,101 @@
+NAVIGATE http://tauri.localhost/ @ 2026-12-29T04:31:46.795Z
+NAVIGATE http://tauri.localhost/ @ 2026-12-29T04:31:46.839Z
+ENV {"url":"http://tauri.localhost/","title":"Torrents - Swarm","isTauri":true,"hasMock":false,"theme":"dark","density":"compact","viewport":"1440x1000","dpr":1.0000000149011612,"nav":["Torrents","Settings","Gallery","Diagnostics"],"csp":[]}
+PASS launch2 boot: appearance persisted from launch 1 (dark/compact) :: {"theme":"dark","density":"compact"}
+PASS launch2 boot: settings persisted from launch 1 :: {"network":{"listenPort":51413,"listenMode":"tcpAndUtp","enableDht":true,"enableTrackers":true,"enableLocalDiscovery":true,"enableUpnp":true,"proxyUrl":null,"bindDeviceName":null},"speedNormal":{"downloadBps":262144,"uploadBps":65536},"schedule":{"enabled":true,"days":1,"startMinute":60,"endMinute":480},"queue":{"maxActiveDownloads":2,"maxActiveSeeds":4},"seeding":{"ratio":1.5,"timeMinutes":60,"action":"pause"},"paths":{"downloadRoot":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads"},"watch":{"enabled":true,"folder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out"},"advanced":{"maxPendingIncomingHandshakeChecks":2048}}
+PASS launch2 boot: torrents list empty (launch 1 added none) :: 0
+NAVIGATE http://tauri.localhost/settings @ 2026-12-29T04:31:47.652Z
+PASS appearance: restored to light/comfortable :: {"theme":"light","density":"comfortable","direction":"ltr"}
+NAVIGATE http://tauri.localhost/ @ 2026-12-29T04:31:48.134Z
+PASS fixture Sample Two: created .torrent on disk :: {"hash":"378baa0987efcd3b5492d90111ea161ebe630096","outputPath":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Two.torrent","fileCount":2}
+PASS fixture Sample Three: created .torrent on disk :: {"hash":"958e98fb867b74cbd9a41fd6fdab92d06ccc006a","outputPath":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Three.torrent","fileCount":1}
+PASS fixture Sample Four: created .torrent on disk :: {"hash":"7ce2046888654185f9a11b6639fff129876edccb","outputPath":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Four.torrent","fileCount":1}
+PASS create torrent: piece length 300 KiB rejected inline by Rust
+CREATE result {"albumHash":"0257ace143fa83fcf34efe86bfe36ed135371281","albumMagnet":"magnet:?xt=urn:btih:0257ace143fa83fcf34efe86bfe36ed135371281&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.example.org%2Fannounce","albumOutput":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Album.torrent","createSummary":"Torrent created 176.1 KiB across 3 files Info hash 0257ace143fa83fcf34efe86bfe36ed135371281 Saved to C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\torrents\\Sample Album.torrent Magnet link magnet:?xt=urn:btih:0257ace143fa83fcf34efe86bfe36ed135371281&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.example.org%2Fannounce"}
+PASS create torrent: real info hash :: 0257ace143fa83fcf34efe86bfe36ed135371281
+PASS create torrent: output path echoed :: C:\Users\sivap\AppData\Local\Temp\opencode\verify-phase3\torrents\Sample Album.torrent
+PASS create torrent: .torrent written to disk :: 423
+PASS create torrent: result mentions 3 files :: Torrent created 176.1 KiB across 3 files Info hash 0257ace143fa83fcf34efe86bfe36ed135371281 Saved to C:\Users\sivap\AppData\Local\Temp\opencode\verify-phase3\torrents\Sample Album.torrent Magnet link magnet:?xt=urn:btih:0257ace143fa83fcf34efe86bfe36ed135371281&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.example.org%2Fannounce
+PASS create torrent: result magnet matches hash :: magnet:?xt=urn:btih:0257ace143fa83fcf34efe86bfe36ed135371281&tr=udp%3A%2F%2Ftracker.example.org%3A6969%2Fannounce&tr=https%3A%2F%2Ftracker.example.org%2Fannounce
+SCREENSHOT 07-create-torrent-result.png
+PASS create torrent: add to queue adds row with isolated default output folder :: {"state":"checking","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sample Album"}
+PASS create torrent: added row removed cleanly
+PASS add file: empty file preview shows inline error
+PASS add file: preview lists 3 real files :: part-1.bin 80 KiB part-2.bin 96 KiB README.txt 54 B
+PASS add file: preview shows embedded trackers :: udp://tracker.example.org:6969/announce, https://tracker.example.org/announce
+SCREENSHOT 08-add-preview-file.png
+PASS add file: torrent seeds real existing files :: {"state":"seeding","progress":100,"outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Album"}
+PASS add file: piece map complete (6/6) :: {"pieceLength":32768,"totalPieces":6,"haveCount":6,"pieces":[1,1,1,1,1,1]}
+SCREENSHOT 09-torrents-seeding.png
+URL fixture server http://127.0.0.1:52608/Sample%20Two.torrent
+SCREENSHOT 10-add-preview-url.png
+PASS add URL: real HTTP fetch adds and seeds with force start :: {"state":"seeding","forceStart":true,"outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Two"}
+PASS add URL: preview and add each fetched the .torrent over HTTP :: [{"url":"/Sample%20Two.torrent","status":200,"bytes":262},{"url":"/Sample%20Two.torrent","status":200,"bytes":262}]
+PASS drag-drop file: dropped .torrent seeds real files :: {"state":"seeding","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\src\\Sample Three"}
+PASS drag-drop magnet: dialog opens prefilled with magnet
+PASS clipboard paste: dialog opens prefilled with magnet
+PASS add magnet: preview resolved real metadata (11 files incl. Sintel.mp4) :: Sintel.de.srt 1.6 KiB Sintel.en.srt 1.5 KiB Sintel.es.srt 1.5 KiB Sintel.fr.srt 1.6 KiB Sintel.it.srt 1.5 KiB Sintel.mp4 123.3 MiB Sintel.nl.srt 1.5 KiB Sintel.pl.srt 1.5 KiB Sintel.pt.srt 1.5 KiB Sintel.ru.srt 2 KiB poster.jpg 45 KiB
+SCREENSHOT 11-add-preview-magnet.png
+SINTEL download {"addMs":1247,"stateAfterAdd":"downloading","firstProgressBytes":131072,"bytesAfter4500Ms":1113975,"deltaBytes":982903,"progress":0.8615269921806782,"ratio":0,"etaSeconds":519,"outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test"}
+PASS add magnet: real download progresses under session speed limit :: {"addMs":1247,"stateAfterAdd":"downloading","firstProgressBytes":131072,"bytesAfter4500Ms":1113975,"deltaBytes":982903,"progress":0.8615269921806782,"ratio":0,"etaSeconds":519,"outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads\\Sintel-test"}
+PASS add magnet: session download limit 256 KiB/s respected (<= ~256 KiB/s + burst) :: {"deltaBytes":982903,"windowMs":4500}
+SCREENSHOT 12-torrents-multi.png
+PASS pause: real download stops progressing :: {"pausedA":1245047,"pausedB":1245047}
+PASS pause: toolbar Pause disabled while paused
+PASS resume: download progresses again :: {"before":1245047,"after":1376119}
+PASS force start: engine row forceStart true and button disabled
+PASS details general: save path shown :: C:\Users\sivap\AppData\Local\Temp\opencode\verify-phase3\src\Sample Album
+PASS details general: labels initially empty
+PASS details labels: canonical sorted labels persisted in real store :: ["1080p","movies"]
+PASS details seed goal: ratio 0 rejected inline
+PASS details seed goal: override saved, cleared to default, re-applied
+SCREENSHOT 13-details-general.png
+PASS details files: part-1.bin checked
+PASS details files: part-2.bin checked
+PASS details files: README.txt checked
+PASS details files: real engine applies partial selection
+PASS details files: re-selecting all files returns to Seeding
+PASS details peers: empty state shown when no peers connected
+PASS details trackers: initial list sorted
+PASS details trackers: credentials rejected inline
+PASS details trackers: unsupported scheme rejected inline
+PASS details trackers: add saved through real readd/rewrite :: ["https://tracker.example.org/announce","udp://tracker.example.org:6969/announce","udp://tracker.opentrackr.org:1337/announce"]
+SCREENSHOT 14-details-trackers.png
+PASS details trackers: remove saved (2 trackers remain)
+PASS details pieces: canvas map drawn for 6/6 pieces :: {"litPixels":69120}
+SCREENSHOT 15-details-pieces.png
+PASS details speed: per-torrent graph visible
+PASS details speed: non-integer limit inline error
+PASS details speed: per-torrent limits persisted in engine
+SCREENSHOT 16-details-speed.png
+PASS details speed: session limits restored
+PASS details Sintel: save path shown
+PASS details Sintel: real trackers from magnet metadata listed
+SINTEL peers {"rows":10,"sample":["142.198.82.225:43606qBittorrent/5.3.0tcplive272 KiB0 B0","146.70.179.199:6830qBittorrent/5.3.0tcplive0 B0 B0","146.70.86.125:43057Transmission 4.1.5tcplive0 B0 B0"],"rpcCount":15,"rpcSample":[{"address":"116.147.56.166:42539","clientName":"qBittorrent/5.2.3","connection":"utp","state":"live","downloadedBytes":0,"uploadedBytes":0,"errors":0},{"address":"142.198.82.225:43606","clientName":"qBittorrent/5.3.0","connection":"tcp","state":"live","downloadedBytes":327680,"uploadedBytes":0,"errors":0},{"address":"146.70.179.199:6830","clientName":"qBittorrent/5.3.0","connection":"tcp","state":"live","downloadedBytes":0,"uploadedBytes":0,"errors":0}]}
+PASS details Sintel: peers tab populated or explicit empty state :: {"rows":10,"empty":false}
+PASS details Sintel: real connected peers visible :: {"rpcCount":15,"rows":10}
+SCREENSHOT 17-details-sintel-peers.png
+PASS details Sintel: piece map shows real downloaded pieces (987 total) :: {"summary":"20 of 987 pieces present (2%)","litPixels":111328}
+SCREENSHOT 18-details-sintel-pieces.png
+PASS details Sintel: per-torrent speed graph + session limit placeholders
+PASS force recheck: seeded torrent returns to Seeding with 6/6 pieces :: {"state":"seeding","pieces":{"pieceLength":32768,"totalPieces":6,"haveCount":6,"pieces":[1,1,1,1,1,1]}}
+PASS queue order: four managed torrents in insertion order :: ["Sample Album","Sample Two","Sample Three","Sintel"]
+PASS queue order: Move up / Move down round-trip persisted
+PASS search: filters list to matching torrent
+PASS label filter: 1080p shows only Sample Album
+PASS state filter: Seeding shows 3 torrents
+PASS state filter: Paused shows Sintel
+PASS resume: Sintel downloading after filter checks
+NAVIGATE http://tauri.localhost/settings @ 2026-12-29T04:32:19.607Z
+PASS settings labels: both labels list 1 torrent :: ["1080p 1 torrent","movies 1 torrent"]
+SCREENSHOT 19-settings-labels.png
+PASS settings labels: deletion removes label, keeps the other
+NAVIGATE http://tauri.localhost/ @ 2026-12-29T04:32:21.559Z
+PASS labels: deletion propagates to torrent row via SPA navigation :: ["1080p"]
+SCREENSHOT 20-torrents-labeled.png
+PASS watch folder: dropped .torrent added automatically and seeds from watch output folder :: {"addedAfterMs":1255,"state":"seeding","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out","sourceStillInWatchFolder":true}
+SCREENSHOT 21-watch-added.png
+NAVIGATE http://tauri.localhost/settings @ 2026-12-29T04:32:23.952Z
+PASS pre-restart: proxy and dark/compact persisted :: {"proxyUrl":"socks5h://127.0.0.1:1080","ui":{"theme":"dark","density":"compact","direction":"ltr"}}
+PASS launch2: no CSP violations :: []
+PASS launch2: no console/page errors :: []

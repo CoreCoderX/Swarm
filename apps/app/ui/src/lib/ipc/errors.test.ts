@@ -1,0 +1,84 @@
+import { describe, expect, test } from "vitest";
+
+import { t } from "../i18n/index.svelte.ts";
+import { describeError, errorMessageKey, errorTargetsField } from "./errors";
+
+describe("typed error presentation", () => {
+  test("localizes known message keys and falls back for unknown ones", () => {
+    expect(
+      errorMessageKey({
+        code: "torrent_not_found",
+        message_key: "error.core.torrent_not_found",
+        details: {},
+      }),
+    ).toBe("error.core.torrent_not_found");
+    expect(
+      errorMessageKey({
+        code: "future_error",
+        message_key: "error.future.unknown",
+        details: {},
+      }),
+    ).toBe("error.ipc.internal");
+  });
+
+  test("prefers a rule-specific explanation over the generic request message", () => {
+    const error = {
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field: "proxy_url", rule: "credentials" },
+    };
+    expect(describeError(error)).toBe(t("error.rule.credentials"));
+    expect(describeError(error)).not.toBe(t("error.ipc.invalid_request"));
+    expect(describeError({ ...error, details: { field: "proxy_url", rule: "future_rule" } })).toBe(
+      t("error.ipc.invalid_request"),
+    );
+  });
+
+  test("uses a field-specific message when a shared rule token names the wrong protocol", () => {
+    const proxy = {
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field: "proxy_url", rule: "scheme" },
+    };
+    expect(describeError(proxy)).toBe(t("error.field.proxy_url.scheme"));
+    expect(describeError(proxy)).toBe("Only socks5:// and socks5h:// addresses are supported.");
+    const tracker = {
+      ...proxy,
+      details: { field: "trackers", rule: "scheme" },
+    };
+    expect(describeError(tracker)).toBe(t("error.rule.scheme"));
+  });
+
+  test("maps the label and path validation rules added for Phase 3", () => {
+    for (const [rule, field] of [
+      ["control_character", "label"],
+      ["relative", "output_folder"],
+      ["encoding", "output_folder"],
+      ["nul", "output_folder"],
+      ["platform_unsupported", "bind_device_name"],
+      ["missing_port", "proxy_url"],
+      ["extra_component", "proxy_url"],
+    ] as const) {
+      const error = {
+        code: "invalid_request",
+        message_key: "error.ipc.invalid_request",
+        details: { field, rule },
+      };
+      expect(describeError(error)).not.toBe(t("error.ipc.invalid_request"));
+      expect(errorTargetsField(error, field)).toBe(true);
+      expect(errorTargetsField(error, "other")).toBe(false);
+    }
+  });
+
+  test("normalizes unknown error shapes to the unavailable transport error", () => {
+    expect(
+      errorMessageKey({
+        code: "invalid_request",
+        message_key: "error.ipc.invalid_request",
+        details: { field: 4 },
+      }),
+    ).toBe("error.ipc.unavailable");
+    expect(errorMessageKey(new Error("boom"))).toBe("error.ipc.unavailable");
+    expect(errorTargetsField(new Error("boom"), "field")).toBe(false);
+  });
+});

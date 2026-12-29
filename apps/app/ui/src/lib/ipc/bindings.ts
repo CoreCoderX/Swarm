@@ -19,6 +19,289 @@ export const commands = {
 	 * when an envelope cannot be delivered on `on_event`.
 	 */
 	ipcSampleRoundtrip: (request: SampleRequest, onEvent: Channel<EventEnvelope<SampleStreamEvent>>, options?: InvokeOptions) => __TAURI_INVOKE<SampleResponse>("ipc_sample_roundtrip", { request, onEvent }, options),
+	/**
+	 * Subscribes to core list changes: sends an initial snapshot (seq 1) on the
+	 * channel and returns it, then forwards coalesced deltas derived from core
+	 * events.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when the list cannot be read, or `internal`
+	 * when the snapshot cannot be delivered.
+	 */
+	coreSubscribe: (onEvent: Channel<EventEnvelope<CoreStreamEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<CoreSnapshotDto_Serialize>("core_subscribe", { onEvent }, options),
+	/**
+	 * Returns aggregate session statistics and speed history.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when statistics cannot be read.
+	 */
+	coreStats: (options?: InvokeOptions) => __TAURI_INVOKE<GlobalStatsDto>("core_stats", undefined, options),
+	/**
+	 * Lists every managed torrent in queue order.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when the list cannot be read.
+	 */
+	torrentList: (options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize[]>("torrent_list", undefined, options),
+	/**
+	 * Returns one managed torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `torrent_not_found` when the info hash is unknown.
+	 */
+	torrentGet: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_get", { infoHash }, options),
+	/**
+	 * Previews a torrent source without adding it.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or engine error envelopes.
+	 */
+	torrentPreview: (request: PreviewRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TorrentPreviewDto>("torrent_preview", { request }, options),
+	/**
+	 * Adds a torrent and returns its list row.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, duplicate, or engine error envelopes.
+	 */
+	torrentAdd: (request: AddTorrentRequestDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_add", { request }, options),
+	/**
+	 * Pauses a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `torrent_not_found` when the info hash is unknown.
+	 */
+	torrentPause: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_pause", { infoHash }, options),
+	/**
+	 * Resumes a torrent under queue rules.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `torrent_not_found` when the info hash is unknown.
+	 */
+	torrentResume: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_resume", { infoHash }, options),
+	/**
+	 * Force-starts a torrent, bypassing active-slot limits.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `torrent_not_found` when the info hash is unknown.
+	 */
+	torrentForceStart: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_force_start", { infoHash }, options),
+	/**
+	 * Re-checks a torrent's files on disk.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `torrent_not_found` or an engine error envelope.
+	 */
+	torrentForceRecheck: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_force_recheck", { infoHash }, options),
+	/**
+	 * Removes a torrent, optionally deleting its downloaded files.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `torrent_not_found` or an engine error envelope.
+	 */
+	torrentRemove: (infoHash: string, deleteFiles: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("torrent_remove", { infoHash, deleteFiles }, options),
+	/**
+	 * Replaces the selected file set of a managed torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentSetFileSelection: (infoHash: string, files: number[] | null, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_file_selection", { infoHash, files }, options),
+	/**
+	 * Returns files, trackers, peers, piece map, and speed history for a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or `torrent_not_found` error envelopes.
+	 */
+	torrentDetails: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDetailsDto_Serialize>("torrent_details", { infoHash }, options),
+	/**
+	 * Returns live peers for a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentPeers: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<PeerDto_Serialize[]>("torrent_peers", { infoHash }, options),
+	/**
+	 * Returns the tracker list for a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentTrackers: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("torrent_trackers", { infoHash }, options),
+	/**
+	 * Replaces the tracker list for a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentSetTrackers: (infoHash: string, trackers: string[], options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_trackers", { infoHash, trackers }, options),
+	/**
+	 * Returns the piece have-map for a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentPieceMap: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<PieceMapDto>("torrent_piece_map", { infoHash }, options),
+	/**
+	 * Returns recent speed-history samples for a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or `torrent_not_found` error envelopes.
+	 */
+	torrentSpeedHistory: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<SpeedPointDto[]>("torrent_speed_history", { infoHash }, options),
+	/**
+	 * Sets or clears a torrent's per-torrent transfer limit override.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentSetRateLimits: (infoHash: string, limits: SpeedLimitsDto | null, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_rate_limits", { infoHash, limits }, options),
+	/**
+	 * Sets or clears a torrent's seeding-goal override.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or engine error envelopes.
+	 */
+	torrentSetSeedGoal: (infoHash: string, goal: SeedGoalDto_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_seed_goal", { infoHash, goal }, options),
+	/**
+	 * Replaces the complete label set of a torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or `torrent_not_found` error envelopes.
+	 */
+	torrentSetLabels: (infoHash: string, labels: string[], options?: InvokeOptions) => __TAURI_INVOKE<TorrentDto_Serialize>("torrent_set_labels", { infoHash, labels }, options),
+	/**
+	 * Rewrites the queue order; `order` must contain every managed torrent once.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	torrentSetQueueOrder: (order: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("torrent_set_queue_order", { order }, options),
+	/**
+	 * Creates a `.torrent` file from a local file or folder.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or engine error envelopes.
+	 */
+	torrentCreate: (request: CreateTorrentRequestDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CreatedTorrentDto>("torrent_create", { request }, options),
+	/**
+	 * Lists labels currently attached to at least one torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when labels cannot be read.
+	 */
+	labelsList: (options?: InvokeOptions) => __TAURI_INVOKE<LabelDto[]>("labels_list", undefined, options),
+	/**
+	 * Deletes a label from every torrent.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	labelsDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("labels_delete", { name }, options),
+	/**
+	 * Returns all persisted settings.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when settings cannot be read.
+	 */
+	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_get", undefined, options),
+	/**
+	 * Persists new queue limits.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetQueue: (limits: QueueLimitsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_queue", { limits }, options),
+	/**
+	 * Persists new speed limits and schedule.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetSpeed: (speed: SpeedSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_speed", { speed }, options),
+	/**
+	 * Persists a new default seeding goal.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetSeeding: (goal: SeedGoalDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_seeding", { goal }, options),
+	/**
+	 * Persists completion actions.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetCompletion: (actions: CompletionActionsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_completion", { actions }, options),
+	/**
+	 * Persists network, BitTorrent, proxy, and interface settings.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetNetwork: (network: NetworkSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_network", { network }, options),
+	/**
+	 * Persists download path settings.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetPaths: (paths: PathsSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_paths", { paths }, options),
+	/**
+	 * Persists UI appearance preferences.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetUi: (ui: UiSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_ui", { ui }, options),
+	/**
+	 * Persists advanced engine settings.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetAdvanced: (advanced: AdvancedSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_advanced", { advanced }, options),
+	/**
+	 * Persists watch-folder settings.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetWatch: (watch: WatchSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_watch", { watch }, options),
 };
 
 /** Built-in Tauri events */
@@ -61,6 +344,51 @@ export const tauriEvents = {
 export const IPC_PROTOCOL_VERSION = 1 as const;
 
 /* Types */
+/**  Request to add a torrent through the IPC boundary. */
+export type AddTorrentRequestDto = AddTorrentRequestDto_Serialize | AddTorrentRequestDto_Deserialize;
+
+/**  Request to add a torrent through the IPC boundary. */
+export type AddTorrentRequestDto_Deserialize = {
+	/**  `file`, `magnet`, or `url`. */
+	sourceKind: string,
+	/**  Magnet link or HTTP(S) URL text; ignored for files. */
+	source: string,
+	/**  Raw `.torrent` bytes for `file` sources. */
+	fileBytes?: number[] | null,
+	/**  Selected zero-based file indices; `null` selects every file. */
+	fileSelection?: number[] | null,
+	/**  Explicit output folder, or `null` for the engine default. */
+	outputFolder?: string | null,
+	/**  Additional tracker URLs. */
+	trackers: string[],
+	/**  When `true`, bypasses active-slot limits. */
+	forceStart: boolean,
+};
+
+/**  Request to add a torrent through the IPC boundary. */
+export type AddTorrentRequestDto_Serialize = {
+	/**  `file`, `magnet`, or `url`. */
+	sourceKind: string,
+	/**  Magnet link or HTTP(S) URL text; ignored for files. */
+	source: string,
+	/**  Raw `.torrent` bytes for `file` sources. */
+	fileBytes: number[] | null,
+	/**  Selected zero-based file indices; `null` selects every file. */
+	fileSelection: number[] | null,
+	/**  Explicit output folder, or `null` for the engine default. */
+	outputFolder: string | null,
+	/**  Additional tracker URLs. */
+	trackers: string[],
+	/**  When `true`, bypasses active-slot limits. */
+	forceStart: boolean,
+};
+
+/**  Advanced engine settings DTO. */
+export type AdvancedSettingsDto = {
+	/**  Maximum concurrent pending incoming handshake checks. */
+	maxPendingIncomingHandshakeChecks: number,
+};
+
 /**
  *  The error envelope returned by every fallible command.
  * 
@@ -94,6 +422,137 @@ export type AppError = {
 	message_key: string,
 	/**  Short machine-readable context tokens, sorted for deterministic output. */
 	details: { [key in string]: string },
+};
+
+/**  Completion actions DTO. */
+export type CompletionActionsDto = CompletionActionsDto_Serialize | CompletionActionsDto_Deserialize;
+
+/**  Completion actions DTO. */
+export type CompletionActionsDto_Deserialize = {
+	/**  Request a desktop notification. */
+	notify: boolean,
+	/**  Request opening the output folder. */
+	openFolder: boolean,
+	/**  Optional program to launch. */
+	runProgram?: ProgramActionDto | null,
+};
+
+/**  Completion actions DTO. */
+export type CompletionActionsDto_Serialize = {
+	/**  Request a desktop notification. */
+	notify: boolean,
+	/**  Request opening the output folder. */
+	openFolder: boolean,
+	/**  Optional program to launch. */
+	runProgram: ProgramActionDto | null,
+};
+
+/**  Incremental list update: full rows for changed torrents and hashes removed. */
+export type CoreDeltaDto = CoreDeltaDto_Serialize | CoreDeltaDto_Deserialize;
+
+/**  Incremental list update: full rows for changed torrents and hashes removed. */
+export type CoreDeltaDto_Deserialize = {
+	/**  Rows added or changed, in queue order. */
+	upserted: TorrentDto_Deserialize[],
+	/**  Info hashes removed from the list. */
+	removed: string[],
+};
+
+/**  Incremental list update: full rows for changed torrents and hashes removed. */
+export type CoreDeltaDto_Serialize = {
+	/**  Rows added or changed, in queue order. */
+	upserted: TorrentDto_Serialize[],
+	/**  Info hashes removed from the list. */
+	removed: string[],
+};
+
+/**  Initial snapshot sent on the core stream channel. */
+export type CoreSnapshotDto = CoreSnapshotDto_Serialize | CoreSnapshotDto_Deserialize;
+
+/**  Initial snapshot sent on the core stream channel. */
+export type CoreSnapshotDto_Deserialize = {
+	/**  Every managed torrent in queue order. */
+	torrents: TorrentDto_Deserialize[],
+};
+
+/**  Initial snapshot sent on the core stream channel. */
+export type CoreSnapshotDto_Serialize = {
+	/**  Every managed torrent in queue order. */
+	torrents: TorrentDto_Serialize[],
+};
+
+/**  Payload of an [`crate::EventEnvelope`] on the core stream channel. */
+export type CoreStreamEvent = CoreStreamEvent_Serialize | CoreStreamEvent_Deserialize;
+
+/**  Payload of an [`crate::EventEnvelope`] on the core stream channel. */
+export type CoreStreamEvent_Deserialize = 
+/**  First message on a channel; replaces the list. */
+{ type: "snapshot"; 
+/**  Complete list state. */
+snapshot: CoreSnapshotDto_Deserialize } | 
+/**  Subsequent message; applies upserts and removals by info hash. */
+{ type: "delta"; 
+/**  Incremental list change. */
+delta: CoreDeltaDto_Deserialize };
+
+/**  Payload of an [`crate::EventEnvelope`] on the core stream channel. */
+export type CoreStreamEvent_Serialize = 
+/**  First message on a channel; replaces the list. */
+{ type: "snapshot"; 
+/**  Complete list state. */
+snapshot: CoreSnapshotDto_Serialize } | 
+/**  Subsequent message; applies upserts and removals by info hash. */
+{ type: "delta"; 
+/**  Incremental list change. */
+delta: CoreDeltaDto_Serialize };
+
+/**  Request to create a `.torrent` file. */
+export type CreateTorrentRequestDto = CreateTorrentRequestDto_Serialize | CreateTorrentRequestDto_Deserialize;
+
+/**  Request to create a `.torrent` file. */
+export type CreateTorrentRequestDto_Deserialize = {
+	/**  Absolute path of the file or folder to include. */
+	path: string,
+	/**  Optional display name override. */
+	name?: string | null,
+	/**  Tracker URLs written into the torrent. */
+	trackers: string[],
+	/**  Explicit piece length in bytes, or `null` for the default (2 MiB). */
+	pieceLength?: number | null,
+	/**  Absolute path of the `.torrent` file to write. */
+	outputPath: string,
+};
+
+/**  Request to create a `.torrent` file. */
+export type CreateTorrentRequestDto_Serialize = {
+	/**  Absolute path of the file or folder to include. */
+	path: string,
+	/**  Optional display name override. */
+	name: string | null,
+	/**  Tracker URLs written into the torrent. */
+	trackers: string[],
+	/**  Explicit piece length in bytes, or `null` for the default (2 MiB). */
+	pieceLength: number | null,
+	/**  Absolute path of the `.torrent` file to write. */
+	outputPath: string,
+};
+
+/**  Result of creating a `.torrent` file. */
+export type CreatedTorrentDto = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Canonical display name. */
+	name: string,
+	/**  Total bytes included. */
+	totalBytes: number,
+	/**  Number of files included. */
+	fileCount: number,
+	/**  Absolute path the `.torrent` file was written to. */
+	outputPath: string,
+	/**  Serialized `.torrent` bytes, ready to seed through `torrent_add`. */
+	bytes: number[],
+	/**  Magnet URI carrying the info hash and trackers. */
+	magnet: string,
 };
 
 /**
@@ -137,6 +596,204 @@ export type EventEnvelope<T> = {
 	emittedAtMs: number,
 	/**  Domain event payload, normally a `#[serde(tag = "type")]` enum. */
 	payload: T,
+};
+
+/**  Aggregate session statistics and recent global speed history. */
+export type GlobalStatsDto = {
+	/**  Current aggregate download speed. */
+	downloadBps: number,
+	/**  Current aggregate upload speed. */
+	uploadBps: number,
+	/**  Sum of selected progress bytes. */
+	downloadedBytes: number,
+	/**  Sum of uploaded bytes. */
+	uploadedBytes: number,
+	/**  Number of managed torrents. */
+	torrentCount: number,
+	/**  Torrents currently downloading. */
+	downloading: number,
+	/**  Torrents currently seeding. */
+	seeding: number,
+	/**  Torrents currently paused. */
+	paused: number,
+	/**  Torrents currently queued. */
+	queued: number,
+	/**  Recent aggregate speed samples, oldest first. */
+	history: SpeedPointDto[],
+};
+
+/**  Label with its usage count. */
+export type LabelDto = {
+	/**  Canonical label name. */
+	name: string,
+	/**  Number of torrents carrying this label. */
+	count: number,
+};
+
+/**  Network, BitTorrent, proxy, and interface binding settings DTO. */
+export type NetworkSettingsDto = NetworkSettingsDto_Serialize | NetworkSettingsDto_Deserialize;
+
+/**  Network, BitTorrent, proxy, and interface binding settings DTO. */
+export type NetworkSettingsDto_Deserialize = {
+	/**
+	 *  Fixed listen port (`1..=65535`), or `null` for an ephemeral port.
+	 * 
+	 *  Stored as `u32` on the wire so out-of-range ports reach validation and
+	 *  return a typed inline error instead of failing deserialization.
+	 */
+	listenPort?: number | null,
+	/**  `tcpAndUtp` or `tcpOnly`. */
+	listenMode: string,
+	/**  Whether DHT is enabled (forced off while a proxy is configured). */
+	enableDht: boolean,
+	/**  Whether tracker announces are enabled. */
+	enableTrackers: boolean,
+	/**  Whether local service discovery is enabled. */
+	enableLocalDiscovery: boolean,
+	/**  Whether UPnP port forwarding is requested. */
+	enableUpnp: boolean,
+	/**  SOCKS5 proxy URL without credentials, or `null`. */
+	proxyUrl?: string | null,
+	/**  Network interface name (Linux/macOS only), or `null`. */
+	bindDeviceName?: string | null,
+};
+
+/**  Network, BitTorrent, proxy, and interface binding settings DTO. */
+export type NetworkSettingsDto_Serialize = {
+	/**
+	 *  Fixed listen port (`1..=65535`), or `null` for an ephemeral port.
+	 * 
+	 *  Stored as `u32` on the wire so out-of-range ports reach validation and
+	 *  return a typed inline error instead of failing deserialization.
+	 */
+	listenPort: number | null,
+	/**  `tcpAndUtp` or `tcpOnly`. */
+	listenMode: string,
+	/**  Whether DHT is enabled (forced off while a proxy is configured). */
+	enableDht: boolean,
+	/**  Whether tracker announces are enabled. */
+	enableTrackers: boolean,
+	/**  Whether local service discovery is enabled. */
+	enableLocalDiscovery: boolean,
+	/**  Whether UPnP port forwarding is requested. */
+	enableUpnp: boolean,
+	/**  SOCKS5 proxy URL without credentials, or `null`. */
+	proxyUrl: string | null,
+	/**  Network interface name (Linux/macOS only), or `null`. */
+	bindDeviceName: string | null,
+};
+
+/**  Download path settings DTO. */
+export type PathsSettingsDto = PathsSettingsDto_Serialize | PathsSettingsDto_Deserialize;
+
+/**  Download path settings DTO. */
+export type PathsSettingsDto_Deserialize = {
+	/**  Default download root, or `null` for the platform default. */
+	downloadRoot?: string | null,
+};
+
+/**  Download path settings DTO. */
+export type PathsSettingsDto_Serialize = {
+	/**  Default download root, or `null` for the platform default. */
+	downloadRoot: string | null,
+};
+
+/**  Live peer row for the details pane. */
+export type PeerDto = PeerDto_Serialize | PeerDto_Deserialize;
+
+/**  Live peer row for the details pane. */
+export type PeerDto_Deserialize = {
+	/**  Peer address (`ip:port`). */
+	address: string,
+	/**  Client name from the extended handshake, when known. */
+	clientName?: string | null,
+	/**  Transport token (`tcp`, `utp`, `socks`), or `null` when unknown. */
+	connection?: string | null,
+	/**  Lifecycle token (`queued`, `connecting`, `live`, `dead`, `not_needed`). */
+	state: string,
+	/**  Bytes downloaded from this peer. */
+	downloadedBytes: number,
+	/**  Bytes uploaded to this peer. */
+	uploadedBytes: number,
+	/**  Connection or protocol errors observed for this peer. */
+	errors: number,
+};
+
+/**  Live peer row for the details pane. */
+export type PeerDto_Serialize = {
+	/**  Peer address (`ip:port`). */
+	address: string,
+	/**  Client name from the extended handshake, when known. */
+	clientName: string | null,
+	/**  Transport token (`tcp`, `utp`, `socks`), or `null` when unknown. */
+	connection: string | null,
+	/**  Lifecycle token (`queued`, `connecting`, `live`, `dead`, `not_needed`). */
+	state: string,
+	/**  Bytes downloaded from this peer. */
+	downloadedBytes: number,
+	/**  Bytes uploaded to this peer. */
+	uploadedBytes: number,
+	/**  Connection or protocol errors observed for this peer. */
+	errors: number,
+};
+
+/**  Piece have-map for the pieces view. */
+export type PieceMapDto = {
+	/**  Piece length in bytes. */
+	pieceLength: number,
+	/**  Total piece count. */
+	totalPieces: number,
+	/**  Number of pieces present on disk. */
+	haveCount: number,
+	/**  One entry per piece: `1` present, `0` missing. */
+	pieces: number[],
+};
+
+/**  Source of a preview request. */
+export type PreviewRequest = PreviewRequest_Serialize | PreviewRequest_Deserialize;
+
+/**  Source of a preview request. */
+export type PreviewRequest_Deserialize = {
+	/**  `file`, `magnet`, or `url`. */
+	sourceKind: string,
+	/**  Magnet link or HTTP(S) URL text; ignored for files. */
+	source: string,
+	/**  Raw `.torrent` bytes for `file` sources. */
+	fileBytes?: number[] | null,
+	/**  Explicit output folder, or `null` for the engine default. */
+	outputFolder?: string | null,
+	/**  Additional tracker URLs merged into the preview. */
+	trackers: string[],
+};
+
+/**  Source of a preview request. */
+export type PreviewRequest_Serialize = {
+	/**  `file`, `magnet`, or `url`. */
+	sourceKind: string,
+	/**  Magnet link or HTTP(S) URL text; ignored for files. */
+	source: string,
+	/**  Raw `.torrent` bytes for `file` sources. */
+	fileBytes: number[] | null,
+	/**  Explicit output folder, or `null` for the engine default. */
+	outputFolder: string | null,
+	/**  Additional tracker URLs merged into the preview. */
+	trackers: string[],
+};
+
+/**  Program to run on completion DTO. */
+export type ProgramActionDto = {
+	/**  Executable path or name. */
+	program: string,
+	/**  Argument vector. */
+	args: string[],
+};
+
+/**  Active-slot queue limits DTO. */
+export type QueueLimitsDto = {
+	/**  Maximum non-forced active downloads. */
+	maxActiveDownloads: number,
+	/**  Maximum non-forced active seeds. */
+	maxActiveSeeds: number,
 };
 
 /**  Incremental change sent after the snapshot. */
@@ -183,6 +840,303 @@ snapshot: SampleSnapshot } |
 { type: "delta"; 
 /**  Incremental change to apply. */
 delta: SampleDelta };
+
+/**  Seeding goal DTO. */
+export type SeedGoalDto = SeedGoalDto_Serialize | SeedGoalDto_Deserialize;
+
+/**  Seeding goal DTO. */
+export type SeedGoalDto_Deserialize = {
+	/**  Target ratio (for example `1.5`), or `null` when no ratio goal is set. */
+	ratio?: number | null,
+	/**  Target seeded minutes, or `null` when no time goal is set. */
+	timeMinutes?: number | null,
+	/**  Action when the goal is reached: `pause` or `remove`. */
+	action: string,
+};
+
+/**  Seeding goal DTO. */
+export type SeedGoalDto_Serialize = {
+	/**  Target ratio (for example `1.5`), or `null` when no ratio goal is set. */
+	ratio: number | null,
+	/**  Target seeded minutes, or `null` when no time goal is set. */
+	timeMinutes: number | null,
+	/**  Action when the goal is reached: `pause` or `remove`. */
+	action: string,
+};
+
+/**  Complete settings DTO returned by every settings command. */
+export type SettingsDto = SettingsDto_Serialize | SettingsDto_Deserialize;
+
+/**  Complete settings DTO returned by every settings command. */
+export type SettingsDto_Deserialize = {
+	/**  Queue limits. */
+	queue: QueueLimitsDto,
+	/**  Speed limits and schedule. */
+	speed: SpeedSettingsDto,
+	/**  Default seeding goal. */
+	seeding: SeedGoalDto_Deserialize,
+	/**  Completion actions. */
+	completion: CompletionActionsDto_Deserialize,
+	/**  Network and proxy settings. */
+	network: NetworkSettingsDto_Deserialize,
+	/**  Download path settings. */
+	paths: PathsSettingsDto_Deserialize,
+	/**  Desktop appearance preferences. */
+	ui: UiSettingsDto,
+	/**  Advanced engine settings. */
+	advanced: AdvancedSettingsDto,
+	/**  Watch-folder settings. */
+	watch: WatchSettingsDto_Deserialize,
+};
+
+/**  Complete settings DTO returned by every settings command. */
+export type SettingsDto_Serialize = {
+	/**  Queue limits. */
+	queue: QueueLimitsDto,
+	/**  Speed limits and schedule. */
+	speed: SpeedSettingsDto,
+	/**  Default seeding goal. */
+	seeding: SeedGoalDto_Serialize,
+	/**  Completion actions. */
+	completion: CompletionActionsDto_Serialize,
+	/**  Network and proxy settings. */
+	network: NetworkSettingsDto_Serialize,
+	/**  Download path settings. */
+	paths: PathsSettingsDto_Serialize,
+	/**  Desktop appearance preferences. */
+	ui: UiSettingsDto,
+	/**  Advanced engine settings. */
+	advanced: AdvancedSettingsDto,
+	/**  Watch-folder settings. */
+	watch: WatchSettingsDto_Serialize,
+};
+
+/**  Transfer limits DTO; zero means unlimited. */
+export type SpeedLimitsDto = {
+	/**  Download limit in bytes per second; zero is unlimited. */
+	downloadBps: number,
+	/**  Upload limit in bytes per second; zero is unlimited. */
+	uploadBps: number,
+};
+
+/**  One speed-history point. */
+export type SpeedPointDto = {
+	/**  Epoch milliseconds when the sample was recorded. */
+	atMs: number,
+	/**  Download speed in bytes per second. */
+	downloadBps: number,
+	/**  Upload speed in bytes per second. */
+	uploadBps: number,
+};
+
+/**  Weekly alternate-speed schedule DTO. */
+export type SpeedScheduleDto = {
+	/**  Whether the schedule is active. */
+	enabled: boolean,
+	/**  Bitmask of days, Monday = bit 0 through Sunday = bit 6. */
+	days: number,
+	/**  Window start in minutes since local midnight. */
+	startMinute: number,
+	/**  Window end in minutes since local midnight. */
+	endMinute: number,
+};
+
+/**  Normal limits, alternate limits, and schedule DTO. */
+export type SpeedSettingsDto = {
+	/**  Limits outside alternate windows. */
+	normal: SpeedLimitsDto,
+	/**  Limits inside alternate windows. */
+	alternate: SpeedLimitsDto,
+	/**  Weekly schedule. */
+	schedule: SpeedScheduleDto,
+};
+
+/**  Combined details for the torrent details sheet. */
+export type TorrentDetailsDto = TorrentDetailsDto_Serialize | TorrentDetailsDto_Deserialize;
+
+/**  Combined details for the torrent details sheet. */
+export type TorrentDetailsDto_Deserialize = {
+	/**  Current list row for the torrent. */
+	torrent: TorrentDto_Deserialize,
+	/**  Files with current selection flags. */
+	files: TorrentFileDto[],
+	/**  Tracker URLs. */
+	trackers: string[],
+	/**  Live peers at the time of the request. */
+	peers: PeerDto_Deserialize[],
+	/**  Piece have-map. */
+	pieceMap: PieceMapDto,
+	/**  Recent speed samples for this torrent. */
+	speedHistory: SpeedPointDto[],
+};
+
+/**  Combined details for the torrent details sheet. */
+export type TorrentDetailsDto_Serialize = {
+	/**  Current list row for the torrent. */
+	torrent: TorrentDto_Serialize,
+	/**  Files with current selection flags. */
+	files: TorrentFileDto[],
+	/**  Tracker URLs. */
+	trackers: string[],
+	/**  Live peers at the time of the request. */
+	peers: PeerDto_Serialize[],
+	/**  Piece have-map. */
+	pieceMap: PieceMapDto,
+	/**  Recent speed samples for this torrent. */
+	speedHistory: SpeedPointDto[],
+};
+
+/**  One row of the torrent list; progress, ratio, and ETA are computed in Rust. */
+export type TorrentDto = TorrentDto_Serialize | TorrentDto_Deserialize;
+
+/**  One row of the torrent list; progress, ratio, and ETA are computed in Rust. */
+export type TorrentDto_Deserialize = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Display name. */
+	name: string,
+	/**  Absolute output folder. */
+	outputFolder: string,
+	/**  Zero-based position in the queue order. */
+	queuePosition: number,
+	/**  Lifecycle state token (`queued`, `checking`, `downloading`, `seeding`, `paused`, `failed`). */
+	state: string,
+	/**  Whether the torrent bypasses active-slot limits. */
+	forceStart: boolean,
+	/**  Selected bytes in the torrent. */
+	totalBytes: number,
+	/**  Selected bytes verified or downloaded. */
+	progressBytes: number,
+	/**  Bytes uploaded so far. */
+	uploadedBytes: number,
+	/**  Current download speed in bytes per second. */
+	downloadSpeedBps: number,
+	/**  Current upload speed in bytes per second. */
+	uploadSpeedBps: number,
+	/**  Whether all selected data is verified on disk. */
+	finished: boolean,
+	/**  Completion percentage in `[0, 100]`. */
+	progress: number | null,
+	/**  Seed ratio (`uploaded / downloaded`), hundredths precision. */
+	ratio: number | null,
+	/**  Estimated seconds remaining while downloading, or `null` when unknown. */
+	etaSeconds?: number | null,
+	/**  Effective seeding goal. */
+	seedGoal: SeedGoalDto_Deserialize,
+	/**  Whether the seeding goal has been reached and is stopping the torrent. */
+	seedGoalReached: boolean,
+	/**  Canonical labels attached to the torrent. */
+	labels: string[],
+	/**  Epoch milliseconds when the torrent was added. */
+	addedAtMs: number,
+	/**  Per-torrent transfer limit override, or `null` when unlimited. */
+	rateLimits?: SpeedLimitsDto | null,
+};
+
+/**  One row of the torrent list; progress, ratio, and ETA are computed in Rust. */
+export type TorrentDto_Serialize = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Display name. */
+	name: string,
+	/**  Absolute output folder. */
+	outputFolder: string,
+	/**  Zero-based position in the queue order. */
+	queuePosition: number,
+	/**  Lifecycle state token (`queued`, `checking`, `downloading`, `seeding`, `paused`, `failed`). */
+	state: string,
+	/**  Whether the torrent bypasses active-slot limits. */
+	forceStart: boolean,
+	/**  Selected bytes in the torrent. */
+	totalBytes: number,
+	/**  Selected bytes verified or downloaded. */
+	progressBytes: number,
+	/**  Bytes uploaded so far. */
+	uploadedBytes: number,
+	/**  Current download speed in bytes per second. */
+	downloadSpeedBps: number,
+	/**  Current upload speed in bytes per second. */
+	uploadSpeedBps: number,
+	/**  Whether all selected data is verified on disk. */
+	finished: boolean,
+	/**  Completion percentage in `[0, 100]`. */
+	progress: number | null,
+	/**  Seed ratio (`uploaded / downloaded`), hundredths precision. */
+	ratio: number | null,
+	/**  Estimated seconds remaining while downloading, or `null` when unknown. */
+	etaSeconds: number | null,
+	/**  Effective seeding goal. */
+	seedGoal: SeedGoalDto_Serialize,
+	/**  Whether the seeding goal has been reached and is stopping the torrent. */
+	seedGoalReached: boolean,
+	/**  Canonical labels attached to the torrent. */
+	labels: string[],
+	/**  Epoch milliseconds when the torrent was added. */
+	addedAtMs: number,
+	/**  Per-torrent transfer limit override, or `null` when unlimited. */
+	rateLimits: SpeedLimitsDto | null,
+};
+
+/**  One file entry inside a torrent. */
+export type TorrentFileDto = {
+	/**  Zero-based metadata index. */
+	index: number,
+	/**  Relative on-disk path. */
+	path: string,
+	/**  File length in bytes. */
+	length: number,
+	/**  Whether the file is selected for download. */
+	selected: boolean,
+};
+
+/**  Metadata preview returned before a torrent is added. */
+export type TorrentPreviewDto = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Display name. */
+	name: string,
+	/**  Resolved output folder. */
+	outputFolder: string,
+	/**  Files in metadata order (all selected). */
+	files: TorrentFileDto[],
+	/**  Total size in bytes. */
+	totalBytes: number,
+	/**  Merged, validated tracker URLs. */
+	trackers: string[],
+};
+
+/**  Desktop appearance preferences DTO. */
+export type UiSettingsDto = {
+	/**  `light`, `dark`, or `amoled`. */
+	theme: string,
+	/**  `comfortable` or `compact`. */
+	density: string,
+	/**  `ltr` or `rtl`. */
+	direction: string,
+};
+
+/**  Watch-folder settings DTO. */
+export type WatchSettingsDto = WatchSettingsDto_Serialize | WatchSettingsDto_Deserialize;
+
+/**  Watch-folder settings DTO. */
+export type WatchSettingsDto_Deserialize = {
+	/**  Whether the watch folder is active. */
+	enabled: boolean,
+	/**  Watched folder path, or `null`. */
+	folder?: string | null,
+	/**  Output folder for added torrents, or `null` for the default. */
+	outputFolder?: string | null,
+};
+
+/**  Watch-folder settings DTO. */
+export type WatchSettingsDto_Serialize = {
+	/**  Whether the watch folder is active. */
+	enabled: boolean,
+	/**  Watched folder path, or `null`. */
+	folder: string | null,
+	/**  Output folder for added torrents, or `null` for the default. */
+	outputFolder: string | null,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

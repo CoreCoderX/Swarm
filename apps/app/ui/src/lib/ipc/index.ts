@@ -8,10 +8,34 @@ import { Channel, isTauri } from "@tauri-apps/api/core";
 
 import {
   commands,
+  type AddTorrentRequestDto_Deserialize,
+  type AdvancedSettingsDto,
+  type CompletionActionsDto_Deserialize,
+  type CoreSnapshotDto,
+  type CoreStreamEvent_Serialize,
+  type CreateTorrentRequestDto_Deserialize,
+  type CreatedTorrentDto,
   type EventEnvelope,
+  type GlobalStatsDto,
+  type LabelDto,
+  type NetworkSettingsDto_Deserialize,
+  type PathsSettingsDto_Deserialize,
+  type PeerDto_Serialize,
+  type PieceMapDto,
+  type PreviewRequest_Deserialize,
+  type QueueLimitsDto,
   type SampleRequest,
   type SampleResponse,
   type SampleStreamEvent,
+  type SeedGoalDto_Deserialize,
+  type SettingsDto,
+  type SpeedPointDto,
+  type SpeedSettingsDto,
+  type TorrentDetailsDto_Serialize,
+  type TorrentDto_Serialize,
+  type TorrentPreviewDto,
+  type UiSettingsDto,
+  type WatchSettingsDto_Deserialize,
 } from "./bindings";
 import { toAppError } from "./errors";
 import {
@@ -23,15 +47,66 @@ import {
 
 export { IPC_PROTOCOL_VERSION } from "./bindings";
 export type {
+  AddTorrentRequestDto_Deserialize,
+  AdvancedSettingsDto,
   AppError,
+  CompletionActionsDto_Deserialize,
+  CoreDeltaDto_Serialize,
+  CoreSnapshotDto,
+  CoreStreamEvent,
+  CoreStreamEvent_Serialize,
+  CreateTorrentRequestDto_Deserialize,
+  CreatedTorrentDto,
   EventEnvelope,
+  GlobalStatsDto,
+  LabelDto,
+  NetworkSettingsDto_Deserialize,
+  PathsSettingsDto_Deserialize,
+  PeerDto,
+  PeerDto_Serialize,
+  PieceMapDto,
+  PreviewRequest_Deserialize,
+  QueueLimitsDto,
   SampleRequest,
   SampleResponse,
   SampleStreamEvent,
+  SeedGoalDto,
+  SeedGoalDto_Deserialize,
+  SeedGoalDto_Serialize,
+  SettingsDto,
+  SpeedLimitsDto,
+  SpeedPointDto,
+  SpeedScheduleDto,
+  SpeedSettingsDto,
+  TorrentDetailsDto,
+  TorrentDetailsDto_Serialize,
+  TorrentDto,
+  TorrentDto_Deserialize,
+  TorrentDto_Serialize,
+  TorrentFileDto,
+  TorrentPreviewDto,
+  UiSettingsDto,
+  WatchSettingsDto,
+  WatchSettingsDto_Deserialize,
 } from "./bindings";
-export { errorMessageKey, formatError, toAppError } from "./errors";
+export {
+  IPC_UNAVAILABLE_CODE,
+  IPC_UNAVAILABLE_MESSAGE_KEY,
+  INTERNAL_MESSAGE_KEY,
+  describeError,
+  errorMessageKey,
+  errorTargetsField,
+  formatError,
+  toAppError,
+} from "./errors";
 export { EMPTY_SAMPLE_PROJECTION, applySampleEnvelope } from "./projection";
-export type { SampleProjection, StreamRejection } from "./projection";
+export type { ProjectionStatus, SampleProjection, StreamRejection } from "./projection";
+export {
+  EMPTY_TORRENT_PROJECTION,
+  applyTorrentEnvelope,
+  resetTorrentStream,
+} from "./torrentProjection";
+export type { TorrentEnvelopeResult, TorrentProjection } from "./torrentProjection";
 
 /** Transport the UI is currently talking to. */
 export type IpcRuntime = "tauri" | "mock" | "unavailable";
@@ -151,4 +226,227 @@ export async function runSampleRoundtrip(request: SampleRequest): Promise<Sample
   }
   const second = await runSampleOnce(request);
   return { ...second, attempts: 2 };
+}
+
+/** Returns aggregate session statistics and recent speed history. */
+export function getGlobalStats(): Promise<GlobalStatsDto> {
+  return normalized(() => commands.coreStats());
+}
+
+/** Snapshot returned by {@link subscribeCore} alongside the live channel. */
+export interface CoreSubscription {
+  /** Initial list snapshot also delivered on the channel at sequence 1. */
+  snapshot: CoreSnapshotDto;
+  /** Stops forwarding further envelopes to the handler. */
+  close(): void;
+}
+
+/**
+ * Opens a core list stream: delivers the initial snapshot at seq 1 on the
+ * channel and forwards coalesced deltas until {@link CoreSubscription.close}
+ * is called. Every envelope must be fed into `applyTorrentEnvelope`.
+ */
+export async function subscribeCore(
+  onEnvelope: (envelope: unknown) => void,
+): Promise<CoreSubscription> {
+  const channel = new Channel<EventEnvelope<CoreStreamEvent_Serialize>>();
+  let closed = false;
+  channel.onmessage = (envelope) => {
+    if (!closed) {
+      onEnvelope(envelope);
+    }
+  };
+  const snapshot = await normalized(() => commands.coreSubscribe(channel));
+  return {
+    snapshot,
+    close: () => {
+      closed = true;
+    },
+  };
+}
+
+/** Lists every managed torrent in queue order. */
+export function listTorrents(): Promise<TorrentDto_Serialize[]> {
+  return normalized(() => commands.torrentList());
+}
+
+/** Returns one managed torrent. */
+export function getTorrent(infoHash: string): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentGet(infoHash));
+}
+
+/** Previews a torrent source without adding it. */
+export function previewTorrent(request: PreviewRequest_Deserialize): Promise<TorrentPreviewDto> {
+  return normalized(() => commands.torrentPreview(request));
+}
+
+/** Adds a torrent and returns its list row. */
+export function addTorrent(
+  request: AddTorrentRequestDto_Deserialize,
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentAdd(request));
+}
+
+/** Pauses a torrent. */
+export function pauseTorrent(infoHash: string): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentPause(infoHash));
+}
+
+/** Resumes a torrent under queue rules. */
+export function resumeTorrent(infoHash: string): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentResume(infoHash));
+}
+
+/** Force-starts a torrent, bypassing active-slot limits. */
+export function forceStartTorrent(infoHash: string): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentForceStart(infoHash));
+}
+
+/** Re-checks a torrent's files on disk. */
+export function forceRecheckTorrent(infoHash: string): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentForceRecheck(infoHash));
+}
+
+/** Removes a torrent, optionally deleting its downloaded files. */
+export function removeTorrent(infoHash: string, deleteFiles: boolean): Promise<void> {
+  return normalized(() => commands.torrentRemove(infoHash, deleteFiles)).then(() => undefined);
+}
+
+/** Replaces the selected file set (`null` selects every file). */
+export function setFileSelection(
+  infoHash: string,
+  files: number[] | null,
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentSetFileSelection(infoHash, files));
+}
+
+/** Returns files, trackers, peers, piece map, and speed history for a torrent. */
+export function getTorrentDetails(infoHash: string): Promise<TorrentDetailsDto_Serialize> {
+  return normalized(() => commands.torrentDetails(infoHash));
+}
+
+/** Returns live peers for a torrent. */
+export function getTorrentPeers(infoHash: string): Promise<PeerDto_Serialize[]> {
+  return normalized(() => commands.torrentPeers(infoHash));
+}
+
+/** Returns the tracker list for a torrent. */
+export function getTorrentTrackers(infoHash: string): Promise<string[]> {
+  return normalized(() => commands.torrentTrackers(infoHash));
+}
+
+/** Replaces the tracker list for a torrent. */
+export function setTorrentTrackers(
+  infoHash: string,
+  trackers: string[],
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentSetTrackers(infoHash, trackers));
+}
+
+/** Returns the piece have-map for a torrent. */
+export function getTorrentPieceMap(infoHash: string): Promise<PieceMapDto> {
+  return normalized(() => commands.torrentPieceMap(infoHash));
+}
+
+/** Returns recent speed-history samples for a torrent. */
+export function getTorrentSpeedHistory(infoHash: string): Promise<SpeedPointDto[]> {
+  return normalized(() => commands.torrentSpeedHistory(infoHash));
+}
+
+/** Sets or clears a torrent's per-torrent transfer limit override. */
+export function setTorrentRateLimits(
+  infoHash: string,
+  limits: { downloadBps: number; uploadBps: number } | null,
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentSetRateLimits(infoHash, limits));
+}
+
+/** Sets or clears a torrent's seeding-goal override. */
+export function setTorrentSeedGoal(
+  infoHash: string,
+  goal: SeedGoalDto_Deserialize | null,
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentSetSeedGoal(infoHash, goal));
+}
+
+/** Replaces the complete label set of a torrent. */
+export function setTorrentLabels(
+  infoHash: string,
+  labels: string[],
+): Promise<TorrentDto_Serialize> {
+  return normalized(() => commands.torrentSetLabels(infoHash, labels));
+}
+
+/** Rewrites the queue order; `order` must contain every managed torrent once. */
+export function setQueueOrder(order: string[]): Promise<void> {
+  return normalized(() => commands.torrentSetQueueOrder(order)).then(() => undefined);
+}
+
+/** Creates a `.torrent` file from a local file or folder. */
+export function createTorrent(
+  request: CreateTorrentRequestDto_Deserialize,
+): Promise<CreatedTorrentDto> {
+  return normalized(() => commands.torrentCreate(request));
+}
+
+/** Lists labels currently attached to at least one torrent. */
+export function listLabels(): Promise<LabelDto[]> {
+  return normalized(() => commands.labelsList());
+}
+
+/** Deletes a label from every torrent. */
+export function deleteLabel(name: string): Promise<boolean> {
+  return normalized(() => commands.labelsDelete(name));
+}
+
+/** Returns all persisted settings. */
+export function getSettings(): Promise<SettingsDto> {
+  return normalized(() => commands.settingsGet());
+}
+
+/** Persists new queue limits. */
+export function setQueueSettings(limits: QueueLimitsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetQueue(limits));
+}
+
+/** Persists new speed limits and schedule. */
+export function setSpeedSettings(speed: SpeedSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetSpeed(speed));
+}
+
+/** Persists a new default seeding goal. */
+export function setSeedingSettings(goal: SeedGoalDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetSeeding(goal));
+}
+
+/** Persists completion actions. */
+export function setCompletionSettings(
+  actions: CompletionActionsDto_Deserialize,
+): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetCompletion(actions));
+}
+
+/** Persists network, BitTorrent, proxy, and interface settings. */
+export function setNetworkSettings(network: NetworkSettingsDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetNetwork(network));
+}
+
+/** Persists download path settings. */
+export function setPathsSettings(paths: PathsSettingsDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetPaths(paths));
+}
+
+/** Persists UI appearance preferences. */
+export function setUiSettings(ui: UiSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetUi(ui));
+}
+
+/** Persists advanced engine settings. */
+export function setAdvancedSettings(advanced: AdvancedSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetAdvanced(advanced));
+}
+
+/** Persists watch-folder settings. */
+export function setWatchSettings(watch: WatchSettingsDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetWatch(watch));
 }

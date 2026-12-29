@@ -1,0 +1,48 @@
+NAVIGATE http://tauri.localhost/ @ 2026-12-29T04:31:03.316Z
+NAVIGATE http://tauri.localhost/ @ 2026-12-29T04:31:03.362Z
+ENV {"url":"http://tauri.localhost/","title":"Torrents - Swarm","isTauri":true,"hasMock":false,"theme":"light","density":"comfortable","viewport":"1440x1000","dpr":1.0000000149011612,"nav":["Torrents","Settings","Gallery","Diagnostics"],"csp":[]}
+PASS boot: isTauri true :: true
+PASS boot: mock IPC absent :: false
+PASS boot: window title :: Torrents - Swarm
+PASS boot: url is tauri localhost :: http://tauri.localhost/
+PASS boot: theme/density defaults :: {"theme":"light","density":"comfortable"}
+PASS boot: primary nav :: ["Torrents","Settings","Gallery","Diagnostics"]
+PASS boot: no CSP violations on load :: []
+PASS boot: empty torrent list
+SCREENSHOT 01-torrents-empty.png
+NAVIGATE http://tauri.localhost/settings @ 2026-12-29T04:31:05.539Z
+PASS settings connection: default port empty (ephemeral) :: {"portBefore":""}
+PASS settings connection: port 70000 inline error
+SCREENSHOT 02-settings-connection-errors.png
+PASS settings connection: proxy scheme inline error
+PASS settings connection: proxy credentials inline error
+PASS settings connection: interface platform error
+PASS settings connection: saved with port 51413 + socks5h proxy
+PASS settings connection: persisted port + proxy :: {"listenPort":51413,"listenMode":"tcpAndUtp","enableDht":true,"enableTrackers":true,"enableLocalDiscovery":true,"enableUpnp":false,"proxyUrl":"socks5h://proxy.example.org:1080","bindDeviceName":null}
+SCREENSHOT 03-settings-connection-saved.png
+PASS settings connection: proxy cleared for next launch :: {"proxyUrl":null}
+PASS settings bittorrent: UPnP persisted on :: true
+PASS settings speed: enabled schedule without days rejected
+PASS settings speed: start 25:00 inline error
+SETTINGS speed {"normal":{"downloadBps":262144,"uploadBps":65536},"alternate":{"downloadBps":524288,"uploadBps":131072},"schedule":{"enabled":true,"days":1,"startMinute":60,"endMinute":480}}
+PASS settings speed: session limits persisted (256/64 KiB/s) :: {"downloadBps":262144,"uploadBps":65536}
+PASS settings speed: schedule persisted (Mon 01:00-08:00) :: {"enabled":true,"days":1,"startMinute":60,"endMinute":480}
+SCREENSHOT 04-settings-speed.png
+PASS settings queue: zero downloads inline error
+PASS settings queue: 2/4 persisted :: {"maxActiveDownloads":2,"maxActiveSeeds":4}
+SETTINGS seeding {"ratio":1.5,"timeMinutes":60,"action":"pause"}
+PASS settings seeding: default goal 1.5/60 persisted :: {"ratio":1.5,"timeMinutes":60,"action":"pause"}
+PASS settings completion: empty program inline error
+SETTINGS completion {"notify":false,"openFolder":false,"runProgram":{"program":"cmd.exe","args":["/c","echo","done"]}}
+PASS settings paths: relative folder inline error
+PASS settings watch: enabled without folder inline error
+PASS settings paths: download root persisted :: {"downloadRoot":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads"}
+PASS settings watch: folder + output persisted :: {"enabled":true,"folder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out"}
+SCREENSHOT 05-settings-paths-watch.png
+SETTINGS advanced {"maxPendingIncomingHandshakeChecks":2048}
+PASS settings advanced: handshake checks persisted :: {"maxPendingIncomingHandshakeChecks":2048}
+PASS settings labels: empty state
+PASS settings appearance: dark/compact persisted :: {"theme":"dark","density":"compact","direction":"ltr"}
+SCREENSHOT 06-appearance-dark-compact.png
+PASS launch1: no CSP violations :: []
+PASS launch1: no console/page errors :: []

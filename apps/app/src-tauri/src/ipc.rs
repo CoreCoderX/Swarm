@@ -1,21 +1,42 @@
-//! Tauri Specta wiring, the sample IPC command, and binding export helpers.
+//! Tauri Specta wiring, IPC commands, and binding export helpers.
 //!
 //! `builder()` is the single list of commands exposed to the UI. The runtime
 //! registers its `invoke_handler()` and `export_bindings()` renders the same
 //! builder to TypeScript, so the committed bindings cannot describe a
-//! different command set than the shell serves.
+//! different command set than the shell serves. Commands stay thin: DTO
+//! conversion lives in `swarm-ipc` and all behavior lives in `swarm-core`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use specta_typescript::Typescript;
+use swarm_core::{Core, CoreEvent, FileSelection, SpeedLimits};
+use swarm_domain::{AppError, FileIndex, InfoHash, Rate};
+use swarm_ipc::torrent::{
+    AddTorrentRequestDto, AdvancedSettingsDto, CompletionActionsDto, CoreDeltaDto, CoreSnapshotDto,
+    CoreStreamEvent, CreateTorrentRequestDto, CreatedTorrentDto, GlobalStatsDto, LabelDto,
+    NetworkSettingsDto, PathsSettingsDto, PeerDto, PieceMapDto, PreviewRequest, QueueLimitsDto,
+    SeedGoalDto, SettingsDto, SpeedLimitsDto, SpeedPointDto, SpeedSettingsDto, TorrentDetailsDto,
+    TorrentDto, TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto,
+    add_request_from_dto, advanced_from_dto, completion_from_dto, core_error,
+    create_request_from_dto, created_to_dto, file_to_dto, global_stats_to_dto, label_to_dto,
+    network_from_dto, parse_info_hash, parse_optional_path, parse_source, paths_from_dto,
+    peer_to_dto, piece_map_to_dto, preview_to_dto, queue_limits_from_dto, seed_goal_from_dto,
+    settings_to_dto, speed_point_to_dto, speed_settings_from_dto, torrent_dto, ui_from_dto,
+    watch_from_dto,
+};
 use swarm_ipc::{
-    AppError, EventEnvelope, IPC_PROTOCOL_VERSION, SampleRequest, SampleResponse,
-    SampleStreamEvent, sample_roundtrip,
+    EventEnvelope, IPC_PROTOCOL_VERSION, SampleRequest, SampleResponse, SampleStreamEvent,
+    sample_roundtrip,
 };
 use tauri::Runtime;
+use tauri::State;
 use tauri::ipc::Channel;
 use tauri_specta::{Builder, collect_commands};
+
+use crate::state::AppState;
 
 /// Committed TypeScript bindings, resolved from the crate root so the path is
 /// independent of the working directory the generator runs in.
@@ -31,11 +52,50 @@ pub fn bindings_path() -> PathBuf {
 #[must_use]
 pub fn builder<R: Runtime>() -> Builder<R> {
     Builder::<R>::new()
-        .commands(collect_commands![ipc_sample_roundtrip])
+        .commands(collect_commands![
+            ipc_sample_roundtrip,
+            core_subscribe,
+            core_stats,
+            torrent_list,
+            torrent_get,
+            torrent_preview,
+            torrent_add,
+            torrent_pause,
+            torrent_resume,
+            torrent_force_start,
+            torrent_force_recheck,
+            torrent_remove,
+            torrent_set_file_selection,
+            torrent_details,
+            torrent_peers,
+            torrent_trackers,
+            torrent_set_trackers,
+            torrent_piece_map,
+            torrent_speed_history,
+            torrent_set_rate_limits,
+            torrent_set_seed_goal,
+            torrent_set_labels,
+            torrent_set_queue_order,
+            torrent_create,
+            labels_list,
+            labels_delete,
+            settings_get,
+            settings_set_queue,
+            settings_set_speed,
+            settings_set_seeding,
+            settings_set_completion,
+            settings_set_network,
+            settings_set_paths,
+            settings_set_ui,
+            settings_set_advanced,
+            settings_set_watch,
+        ])
         // `AppError` is the error arm of every `Result`, and the default
         // `Throw` error mode does not render error types on its own. Exporting
         // it explicitly gives the UI a typed error envelope.
         .typ::<AppError>()
+        .typ::<CoreStreamEvent>()
+        .typ::<EventEnvelope<CoreStreamEvent>>()
         .constant("IPC_PROTOCOL_VERSION", IPC_PROTOCOL_VERSION)
 }
 
@@ -123,6 +183,771 @@ pub fn ipc_sample_roundtrip(
             .map_err(|_| AppError::internal("channel_send"))?;
     }
     Ok(response)
+}
+
+/// Subscribes to core list changes: sends an initial snapshot (seq 1) on the
+/// channel and returns it, then forwards coalesced deltas derived from core
+/// events.
+///
+/// # Errors
+///
+/// Returns the core error envelope when the list cannot be read, or `internal`
+/// when the snapshot cannot be delivered.
+#[tauri::command]
+pub async fn core_subscribe(
+    state: State<'_, AppState>,
+    on_event: Channel<EventEnvelope<CoreStreamEvent>>,
+) -> Result<CoreSnapshotDto, AppError> {
+    let core = Arc::clone(state.core());
+    // Subscribe before listing so no change between the snapshot and the
+    // forwarder loop is lost.
+    let receiver = core.subscribe();
+    let snapshots = core.list().await.map_err(|error| core_error(&error))?;
+    let rows: Vec<TorrentDto> = snapshots.iter().map(torrent_dto).collect();
+    let snapshot = CoreSnapshotDto { torrents: rows };
+    let envelope = EventEnvelope::new(
+        1,
+        current_time_ms(),
+        CoreStreamEvent::Snapshot {
+            snapshot: snapshot.clone(),
+        },
+    );
+    on_event
+        .send(envelope)
+        .map_err(|_| AppError::internal("channel_send"))?;
+    let initial: BTreeMap<String, TorrentDto> = snapshot
+        .torrents
+        .iter()
+        .map(|row| (row.info_hash.clone(), row.clone()))
+        .collect();
+    spawn_core_forwarder(core, on_event, receiver, initial);
+    Ok(snapshot)
+}
+
+fn spawn_core_forwarder(
+    core: Arc<Core>,
+    channel: Channel<EventEnvelope<CoreStreamEvent>>,
+    mut events: tokio::sync::broadcast::Receiver<CoreEvent>,
+    mut last: BTreeMap<String, TorrentDto>,
+) {
+    tauri::async_runtime::spawn(async move {
+        let mut seq: u64 = 1;
+        loop {
+            match events.recv().await {
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+            // Coalesce bursts: every write triggers at most one delta computed
+            // from the authoritative list after draining queued events.
+            while events.try_recv().is_ok() {}
+            let Ok(snapshots) = core.list().await else {
+                continue;
+            };
+            let rows: Vec<TorrentDto> = snapshots.iter().map(torrent_dto).collect();
+            let mut next: BTreeMap<String, TorrentDto> = BTreeMap::new();
+            let mut upserted: Vec<TorrentDto> = Vec::new();
+            for row in rows {
+                if last.get(&row.info_hash) != Some(&row) {
+                    upserted.push(row.clone());
+                }
+                next.insert(row.info_hash.clone(), row);
+            }
+            let removed: Vec<String> = last
+                .keys()
+                .filter(|hash| !next.contains_key(*hash))
+                .cloned()
+                .collect();
+            last = next;
+            if upserted.is_empty() && removed.is_empty() {
+                continue;
+            }
+            seq = seq.saturating_add(1);
+            let envelope = EventEnvelope::new(
+                seq,
+                current_time_ms(),
+                CoreStreamEvent::Delta {
+                    delta: CoreDeltaDto { upserted, removed },
+                },
+            );
+            if channel.send(envelope).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+/// Returns aggregate session statistics and speed history.
+///
+/// # Errors
+///
+/// Returns the core error envelope when statistics cannot be read.
+#[tauri::command]
+pub async fn core_stats(state: State<'_, AppState>) -> Result<GlobalStatsDto, AppError> {
+    let totals = state
+        .core()
+        .global_stats()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(global_stats_to_dto(&totals))
+}
+
+/// Lists every managed torrent in queue order.
+///
+/// # Errors
+///
+/// Returns the core error envelope when the list cannot be read.
+#[tauri::command]
+pub async fn torrent_list(state: State<'_, AppState>) -> Result<Vec<TorrentDto>, AppError> {
+    let snapshots = state
+        .core()
+        .list()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(snapshots.iter().map(torrent_dto).collect())
+}
+
+/// Returns one managed torrent.
+///
+/// # Errors
+///
+/// Returns `torrent_not_found` when the info hash is unknown.
+#[tauri::command]
+pub async fn torrent_get(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .snapshot(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Previews a torrent source without adding it.
+///
+/// # Errors
+///
+/// Returns validation or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_preview(
+    state: State<'_, AppState>,
+    request: PreviewRequest,
+) -> Result<TorrentPreviewDto, AppError> {
+    let source = parse_source(&request.source_kind, &request.source, request.file_bytes)?;
+    let output_folder = parse_optional_path(request.output_folder);
+    let preview = state
+        .core()
+        .preview(source, output_folder, request.trackers)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(preview_to_dto(&preview))
+}
+
+/// Adds a torrent and returns its list row.
+///
+/// # Errors
+///
+/// Returns validation, duplicate, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_add(
+    state: State<'_, AppState>,
+    request: AddTorrentRequestDto,
+) -> Result<TorrentDto, AppError> {
+    let request = add_request_from_dto(request)?;
+    let snapshot = state
+        .core()
+        .add(request)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Pauses a torrent.
+///
+/// # Errors
+///
+/// Returns `torrent_not_found` when the info hash is unknown.
+#[tauri::command]
+pub async fn torrent_pause(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .pause(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Resumes a torrent under queue rules.
+///
+/// # Errors
+///
+/// Returns `torrent_not_found` when the info hash is unknown.
+#[tauri::command]
+pub async fn torrent_resume(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .resume(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Force-starts a torrent, bypassing active-slot limits.
+///
+/// # Errors
+///
+/// Returns `torrent_not_found` when the info hash is unknown.
+#[tauri::command]
+pub async fn torrent_force_start(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .force_start(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Re-checks a torrent's files on disk.
+///
+/// # Errors
+///
+/// Returns `torrent_not_found` or an engine error envelope.
+#[tauri::command]
+pub async fn torrent_force_recheck(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .force_recheck(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Removes a torrent, optionally deleting its downloaded files.
+///
+/// # Errors
+///
+/// Returns `torrent_not_found` or an engine error envelope.
+#[tauri::command]
+pub async fn torrent_remove(
+    state: State<'_, AppState>,
+    info_hash: String,
+    delete_files: bool,
+) -> Result<(), AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    state
+        .core()
+        .remove(hash, delete_files)
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Replaces the selected file set of a managed torrent.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_set_file_selection(
+    state: State<'_, AppState>,
+    info_hash: String,
+    files: Option<Vec<u32>>,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let selection = match files {
+        None => FileSelection::All,
+        Some(indices) => FileSelection::Selected(indices.into_iter().map(FileIndex::new).collect()),
+    };
+    let snapshot = state
+        .core()
+        .set_file_selection(hash, selection)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Returns files, trackers, peers, piece map, and speed history for a torrent.
+///
+/// # Errors
+///
+/// Returns validation or `torrent_not_found` error envelopes.
+#[tauri::command]
+pub async fn torrent_details(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<TorrentDetailsDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let core = state.core();
+    let snapshot = core
+        .snapshot(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    let files: Vec<TorrentFileDto> = core
+        .files(hash)
+        .await
+        .map_err(|error| core_error(&error))?
+        .iter()
+        .map(file_to_dto)
+        .collect();
+    let trackers = core.trackers(hash).await.unwrap_or_default();
+    let peers: Vec<PeerDto> = core
+        .peers(hash)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(peer_to_dto)
+        .collect();
+    let piece_map = core.piece_map(hash).await.map_or_else(
+        |_| PieceMapDto {
+            piece_length: 0,
+            total_pieces: 0,
+            have_count: 0,
+            pieces: Vec::new(),
+        },
+        |map| piece_map_to_dto(&map),
+    );
+    let speed_history = core
+        .speed_history(hash)
+        .await
+        .map_err(|error| core_error(&error))?
+        .iter()
+        .map(speed_point_to_dto)
+        .collect();
+    Ok(TorrentDetailsDto {
+        torrent: torrent_dto(&snapshot),
+        files,
+        trackers,
+        peers,
+        piece_map,
+        speed_history,
+    })
+}
+
+/// Returns live peers for a torrent.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_peers(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<Vec<PeerDto>, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let peers = state
+        .core()
+        .peers(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(peers.iter().map(peer_to_dto).collect())
+}
+
+/// Returns the tracker list for a torrent.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_trackers(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<Vec<String>, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    state
+        .core()
+        .trackers(hash)
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Replaces the tracker list for a torrent.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_set_trackers(
+    state: State<'_, AppState>,
+    info_hash: String,
+    trackers: Vec<String>,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .set_trackers(hash, trackers)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Returns the piece have-map for a torrent.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_piece_map(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<PieceMapDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let map = state
+        .core()
+        .piece_map(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(piece_map_to_dto(&map))
+}
+
+/// Returns recent speed-history samples for a torrent.
+///
+/// # Errors
+///
+/// Returns validation or `torrent_not_found` error envelopes.
+#[tauri::command]
+pub async fn torrent_speed_history(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<Vec<SpeedPointDto>, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let samples = state
+        .core()
+        .speed_history(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(samples.iter().map(speed_point_to_dto).collect())
+}
+
+/// Sets or clears a torrent's per-torrent transfer limit override.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_set_rate_limits(
+    state: State<'_, AppState>,
+    info_hash: String,
+    limits: Option<SpeedLimitsDto>,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let limits =
+        limits.map(|dto| SpeedLimits::new(Rate::new(dto.download_bps), Rate::new(dto.upload_bps)));
+    let snapshot = state
+        .core()
+        .set_torrent_rate_limits(hash, limits)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Sets or clears a torrent's seeding-goal override.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_set_seed_goal(
+    state: State<'_, AppState>,
+    info_hash: String,
+    goal: Option<SeedGoalDto>,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let goal = match goal {
+        Some(dto) => Some(seed_goal_from_dto(&dto)?),
+        None => None,
+    };
+    let snapshot = state
+        .core()
+        .set_seed_goal(hash, goal)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Replaces the complete label set of a torrent.
+///
+/// # Errors
+///
+/// Returns validation or `torrent_not_found` error envelopes.
+#[tauri::command]
+pub async fn torrent_set_labels(
+    state: State<'_, AppState>,
+    info_hash: String,
+    labels: Vec<String>,
+) -> Result<TorrentDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .set_labels(hash, labels)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(torrent_dto(&snapshot))
+}
+
+/// Rewrites the queue order; `order` must contain every managed torrent once.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn torrent_set_queue_order(
+    state: State<'_, AppState>,
+    order: Vec<String>,
+) -> Result<(), AppError> {
+    let mut parsed: Vec<InfoHash> = Vec::with_capacity(order.len());
+    for raw in &order {
+        parsed.push(parse_info_hash(raw)?);
+    }
+    state
+        .core()
+        .set_queue_order(&parsed)
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Creates a `.torrent` file from a local file or folder.
+///
+/// # Errors
+///
+/// Returns validation or engine error envelopes.
+#[tauri::command]
+pub async fn torrent_create(
+    state: State<'_, AppState>,
+    request: CreateTorrentRequestDto,
+) -> Result<CreatedTorrentDto, AppError> {
+    let created = state
+        .core()
+        .create_torrent(create_request_from_dto(request))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(created_to_dto(&created))
+}
+
+/// Lists labels currently attached to at least one torrent.
+///
+/// # Errors
+///
+/// Returns the core error envelope when labels cannot be read.
+#[tauri::command]
+pub async fn labels_list(state: State<'_, AppState>) -> Result<Vec<LabelDto>, AppError> {
+    let labels = state
+        .core()
+        .list_labels()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(labels.iter().map(label_to_dto).collect())
+}
+
+/// Deletes a label from every torrent.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn labels_delete(state: State<'_, AppState>, name: String) -> Result<bool, AppError> {
+    state
+        .core()
+        .delete_label(name)
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Returns all persisted settings.
+///
+/// # Errors
+///
+/// Returns the core error envelope when settings cannot be read.
+#[tauri::command]
+pub async fn settings_get(state: State<'_, AppState>) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .settings()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists new queue limits.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_queue(
+    state: State<'_, AppState>,
+    limits: QueueLimitsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_queue_limits(queue_limits_from_dto(limits))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists new speed limits and schedule.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_speed(
+    state: State<'_, AppState>,
+    speed: SpeedSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let speed = speed_settings_from_dto(speed)?;
+    let settings = state
+        .core()
+        .set_speed_settings(speed)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists a new default seeding goal.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_seeding(
+    state: State<'_, AppState>,
+    goal: SeedGoalDto,
+) -> Result<SettingsDto, AppError> {
+    let goal = seed_goal_from_dto(&goal)?;
+    let settings = state
+        .core()
+        .set_seeding_default(goal)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists completion actions.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_completion(
+    state: State<'_, AppState>,
+    actions: CompletionActionsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_completion_actions(completion_from_dto(actions))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists network, BitTorrent, proxy, and interface settings.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_network(
+    state: State<'_, AppState>,
+    network: NetworkSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let network = network_from_dto(network)?;
+    let settings = state
+        .core()
+        .set_network_settings(network)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists download path settings.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_paths(
+    state: State<'_, AppState>,
+    paths: PathsSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_paths_settings(paths_from_dto(paths))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists UI appearance preferences.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_ui(
+    state: State<'_, AppState>,
+    ui: UiSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let ui = ui_from_dto(&ui)?;
+    let settings = state
+        .core()
+        .set_ui_settings(ui)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists advanced engine settings.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_advanced(
+    state: State<'_, AppState>,
+    advanced: AdvancedSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_advanced_settings(advanced_from_dto(advanced))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists watch-folder settings.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_watch(
+    state: State<'_, AppState>,
+    watch: WatchSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_watch_settings(watch_from_dto(watch))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(settings_to_dto(&settings))
 }
 
 fn current_time_ms() -> u64 {

@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use tempfile::TempDir;
 
 use async_trait::async_trait;
 use swarm_domain::{Bytes, FileIndex, InfoHash, Rate, Ratio, TorrentState};
@@ -25,8 +26,11 @@ use crate::goals::{SeedGoal, SeedGoalAction};
 use crate::queue::QueueLimits;
 use crate::scheduler::{DaySet, SpeedSchedule};
 use crate::settings::{
-    AppSettings, SETTING_COMPLETION_KEY, SETTING_QUEUE_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
-    SettingsService, SpeedLimits, SpeedSettings,
+    AdvancedSettings, AppSettings, ListenModeSetting, NetworkSettings, PathsSettings,
+    SETTING_COMPLETION_KEY, SETTING_NETWORK_KEY, SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY,
+    SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SettingsService,
+    SpeedLimits, SpeedSettings, UiDensity, UiDirection, UiSettings, UiTheme, WatchSettings,
+    engine_config_from_settings,
 };
 
 const NOW_MS: u64 = 1_700_000_000_000;
@@ -128,6 +132,9 @@ struct FakeEngineInner {
     torrents: BTreeMap<InfoHash, FakeTorrent>,
     added_options: Vec<AddOptions>,
     rate_limits: Vec<RateLimits>,
+    trackers: BTreeMap<InfoHash, Vec<String>>,
+    torrent_limits: BTreeMap<InfoHash, RateLimits>,
+    selections: BTreeMap<InfoHash, FileSelection>,
     failures: Vec<(&'static str, EngineError)>,
     events: broadcast::Sender<EngineEvent>,
     shutdown: bool,
@@ -148,6 +155,9 @@ impl FakeEngine {
                 torrents: BTreeMap::new(),
                 added_options: Vec::new(),
                 rate_limits: Vec::new(),
+                trackers: BTreeMap::new(),
+                torrent_limits: BTreeMap::new(),
+                selections: BTreeMap::new(),
                 failures: Vec::new(),
                 events,
                 shutdown: false,
@@ -339,20 +349,36 @@ impl TorrentEngine for FakeEngine {
 
     async fn set_file_selection(
         &self,
-        _info_hash: InfoHash,
-        _selection: FileSelection,
+        info_hash: InfoHash,
+        selection: FileSelection,
     ) -> Result<(), EngineError> {
         tokio::task::yield_now().await;
-        Err(EngineError::Backend {
-            operation: EngineOperation::SetFileSelection,
-        })
+        self.log
+            .push(format!("engine.set_file_selection:{}", info_hash.to_hex()));
+        let mut inner = self.lock();
+        if let Some(error) = Self::take_failure(&mut inner, "set_file_selection") {
+            return Err(error);
+        }
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        inner.selections.insert(info_hash, selection);
+        Ok(())
     }
 
-    async fn force_recheck(&self, _info_hash: InfoHash) -> Result<TorrentSummary, EngineError> {
+    async fn force_recheck(&self, info_hash: InfoHash) -> Result<TorrentSummary, EngineError> {
         tokio::task::yield_now().await;
-        Err(EngineError::Backend {
-            operation: EngineOperation::ForceRecheck,
-        })
+        self.log
+            .push(format!("engine.force_recheck:{}", info_hash.to_hex()));
+        let mut inner = self.lock();
+        if let Some(error) = Self::take_failure(&mut inner, "force_recheck") {
+            return Err(error);
+        }
+        inner
+            .torrents
+            .get(&info_hash)
+            .map(FakeTorrent::summary)
+            .ok_or(EngineError::TorrentNotFound { info_hash })
     }
 
     async fn open_stream(
@@ -415,8 +441,116 @@ impl TorrentEngine for FakeEngine {
         Ok(Vec::new())
     }
 
-    fn trackers(&self, _info_hash: InfoHash) -> Result<Vec<String>, EngineError> {
-        Ok(Vec::new())
+    fn trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, EngineError> {
+        let inner = self.lock();
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        Ok(inner.trackers.get(&info_hash).cloned().unwrap_or_default())
+    }
+
+    async fn set_trackers(
+        &self,
+        info_hash: InfoHash,
+        trackers: Vec<String>,
+    ) -> Result<(), EngineError> {
+        tokio::task::yield_now().await;
+        self.log
+            .push(format!("engine.set_trackers:{}", info_hash.to_hex()));
+        let mut inner = self.lock();
+        if let Some(error) = Self::take_failure(&mut inner, "set_trackers") {
+            return Err(error);
+        }
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        inner.trackers.insert(info_hash, trackers);
+        Ok(())
+    }
+
+    fn piece_map(&self, info_hash: InfoHash) -> Result<swarm_engine::PieceMap, EngineError> {
+        let inner = self.lock();
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        Ok(swarm_engine::PieceMap {
+            piece_length: 1_024,
+            total_pieces: 2,
+            pieces: vec![1, 0],
+        })
+    }
+
+    async fn set_torrent_rate_limits(
+        &self,
+        info_hash: InfoHash,
+        limits: RateLimits,
+    ) -> Result<(), EngineError> {
+        tokio::task::yield_now().await;
+        self.log.push(format!(
+            "engine.set_torrent_rate_limits:{}:{}/{}",
+            info_hash.to_hex(),
+            limits.download_bps.get(),
+            limits.upload_bps.get()
+        ));
+        let mut inner = self.lock();
+        if let Some(error) = Self::take_failure(&mut inner, "set_torrent_rate_limits") {
+            return Err(error);
+        }
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        inner.torrent_limits.insert(info_hash, limits);
+        Ok(())
+    }
+
+    async fn preview(
+        &self,
+        source: TorrentSource,
+        options: swarm_engine::PreviewOptions,
+    ) -> Result<swarm_engine::TorrentPreview, EngineError> {
+        tokio::task::yield_now().await;
+        self.log.push("engine.preview");
+        let TorrentSource::TorrentFile(bytes) = source else {
+            return Err(EngineError::InvalidTorrent {
+                rule: "unsupported_source",
+            });
+        };
+        let (info_hash, name) = parse_source(&bytes)?;
+        let output_folder = options
+            .output_folder
+            .unwrap_or_else(|| self.lock().root.join(&name));
+        Ok(swarm_engine::TorrentPreview {
+            info_hash,
+            name,
+            output_folder,
+            files: Vec::new(),
+            total_bytes: Bytes::new(4_096),
+            trackers: options.trackers,
+        })
+    }
+
+    async fn create_torrent(
+        &self,
+        request: swarm_engine::CreateTorrentRequest,
+    ) -> Result<swarm_engine::CreatedTorrent, EngineError> {
+        tokio::task::yield_now().await;
+        self.log.push("engine.create_torrent");
+        let mut inner = self.lock();
+        if let Some(error) = Self::take_failure(&mut inner, "create_torrent") {
+            return Err(error);
+        }
+        let created_hash = hash(98);
+        let mut bytes = created_hash.as_bytes().to_vec();
+        bytes.extend_from_slice(b"created");
+        Ok(swarm_engine::CreatedTorrent {
+            info_hash: created_hash,
+            name: request.name.unwrap_or_else(|| "created".to_owned()),
+            total_bytes: Bytes::new(128),
+            file_count: 1,
+            output_path: request.output_path,
+            bytes,
+            magnet: format!("magnet:?xt=urn:btih:{}", created_hash.to_hex()),
+        })
     }
 
     fn set_rate_limits(&self, limits: RateLimits) -> Result<(), EngineError> {
@@ -1605,6 +1739,7 @@ async fn settings_commands_persist_and_roll_back_on_store_failure() {
         speed: speed.clone(),
         seeding,
         completion: completion.clone(),
+        ..AppSettings::default()
     };
     assert_eq!(core.settings().await.expect("settings"), expected);
     for key in [
@@ -1853,4 +1988,643 @@ async fn shutdown_failure_still_orders_teardown_and_second_call_is_noop() {
     core.shutdown().await.expect("second shutdown is a no-op");
     assert_eq!(log.entries(), entries);
     assert_eq!(core.list().await, Err(CoreError::Unavailable));
+}
+
+#[tokio::test]
+async fn labels_attach_count_and_delete_across_torrents() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let (h1, _) = add_torrent(&core, 1, "beta", false).await;
+
+    let labeled = core
+        .set_labels(h0, vec!["Linux".into(), " linux ".into(), "iso".into()])
+        .await
+        .expect("labels attach");
+    assert_eq!(labeled.labels, vec!["iso".to_owned(), "Linux".to_owned()]);
+    let labeled = core
+        .set_labels(h1, vec!["linux".into()])
+        .await
+        .expect("label attaches to second torrent");
+    assert_eq!(labeled.labels, vec!["Linux".to_owned()]);
+
+    let labels = core.list_labels().await.expect("labels list");
+    let summary: Vec<(String, u64)> = labels
+        .iter()
+        .map(|label| (label.name.clone(), label.torrent_count))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![("iso".to_owned(), 1), ("Linux".to_owned(), 2)]
+    );
+
+    let invalid = core.set_labels(h0, vec!["  ".into()]).await;
+    assert_eq!(
+        invalid,
+        Err(CoreError::Store(StoreError::InvalidInput {
+            field: "label",
+            rule: "empty"
+        }))
+    );
+
+    assert!(
+        core.delete_label("linux".into())
+            .await
+            .expect("delete label")
+    );
+    assert!(
+        !core
+            .delete_label("linux".into())
+            .await
+            .expect("already deleted")
+    );
+    let remaining = core.list_labels().await.expect("labels after delete");
+    let remaining: Vec<(String, u64)> = remaining
+        .iter()
+        .map(|label| (label.name.clone(), label.torrent_count))
+        .collect();
+    assert_eq!(remaining, vec![("iso".to_owned(), 1)]);
+    let listed: BTreeMap<InfoHash, Vec<String>> = core
+        .list()
+        .await
+        .expect("list")
+        .into_iter()
+        .map(|snapshot| (snapshot.info_hash, snapshot.labels))
+        .collect();
+    assert_eq!(listed.get(&h0), Some(&vec!["iso".to_owned()]));
+    assert_eq!(listed.get(&h1), Some(&Vec::new()));
+
+    let missing = core.set_labels(hash(99), vec!["x".into()]).await;
+    assert_eq!(
+        missing,
+        Err(CoreError::TorrentNotFound {
+            info_hash: hash(99)
+        })
+    );
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn seed_goal_override_and_rate_limits_persist_and_restore() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+
+    let override_goal = SeedGoal {
+        ratio: Some(ratio(150)),
+        time_minutes: None,
+        action: SeedGoalAction::Pause,
+    };
+    let snapshot = core
+        .set_seed_goal(h0, Some(override_goal))
+        .await
+        .expect("override set");
+    assert_eq!(snapshot.seed_goal, override_goal);
+    assert!(
+        store
+            .get_setting(SETTING_SEED_GOALS_KEY)
+            .await
+            .expect("read")
+            .is_some()
+    );
+
+    let limits = SpeedLimits::new(rate(64 * 1_024), rate(32 * 1_024));
+    let snapshot = core
+        .set_torrent_rate_limits(h0, Some(limits))
+        .await
+        .expect("limits set");
+    assert_eq!(snapshot.rate_limits, Some(limits));
+    assert!(
+        store
+            .get_setting(SETTING_TORRENT_LIMITS_KEY)
+            .await
+            .expect("read")
+            .is_some()
+    );
+
+    // Zero/zero clears the override, and the engine receives unlimited.
+    let cleared = core
+        .set_torrent_rate_limits(h0, Some(SpeedLimits::new(rate(0), rate(0))))
+        .await
+        .expect("zero/zero clears");
+    assert_eq!(cleared.rate_limits, None);
+    core.set_torrent_rate_limits(h0, Some(limits))
+        .await
+        .expect("restore limits override");
+
+    let too_fast = core
+        .set_torrent_rate_limits(h0, Some(SpeedLimits::new(rate(MAX_RATE_BPS + 1), rate(0))))
+        .await;
+    assert_eq!(
+        too_fast,
+        Err(CoreError::InvalidInput {
+            field: "download_bps",
+            rule: "out_of_range"
+        })
+    );
+    assert_eq!(
+        core.snapshot(h0).await.expect("snapshot").rate_limits,
+        Some(limits)
+    );
+
+    // Store failure rolls back the engine limit to the previous value.
+    store.fail_next("set_setting");
+    let error = core
+        .set_torrent_rate_limits(h0, Some(SpeedLimits::new(rate(1_024), rate(0))))
+        .await
+        .expect_err("store failure surfaces");
+    assert!(matches!(error, CoreError::Store(_)));
+    assert_eq!(
+        engine.lock().torrent_limits.get(&h0).copied(),
+        Some(limits.to_engine())
+    );
+
+    // Reaching the override pauses a torrent whose default goal is none.
+    engine.set_stats(h0, complete(4_096));
+    clock.advance_ms(1_000);
+    let first = core
+        .sample()
+        .await
+        .expect("sample")
+        .into_iter()
+        .find(|snapshot| snapshot.info_hash == h0)
+        .expect("torrent listed");
+    assert_eq!(first.state, TorrentState::Seeding);
+    assert!(!first.seed_goal_reached);
+    clock.advance_ms(100);
+    engine.set_stats(h0, complete(6_144));
+    let goal_snapshot = core
+        .sample()
+        .await
+        .expect("sample ratio")
+        .into_iter()
+        .find(|snapshot| snapshot.info_hash == h0)
+        .expect("torrent listed");
+    assert!(goal_snapshot.seed_goal_reached);
+    assert_eq!(goal_snapshot.state, TorrentState::Paused);
+
+    core.shutdown().await.expect("shutdown");
+    engine.clear_shutdown_for_restart();
+    engine.set_stats(h0, downloading(1_024));
+    let (restarted, report) = start_core(&engine, &store, &clock).await;
+    assert_eq!(report.restored, vec![h0]);
+    let restored = restarted.snapshot(h0).await.expect("restored snapshot");
+    assert_eq!(restored.seed_goal, override_goal);
+    assert_eq!(restored.rate_limits, Some(limits));
+    assert!(engine.lock().torrent_limits.contains_key(&h0));
+    restarted.shutdown().await.expect("shutdown restarted");
+}
+
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn trackers_pieces_files_speed_history_and_global_stats() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let (h1, _) = add_torrent(&core, 1, "beta", false).await;
+
+    let trackers = vec!["http://tracker.example:8080/announce".to_owned()];
+    core.set_trackers(h0, trackers.clone())
+        .await
+        .expect("set trackers");
+    assert_eq!(core.trackers(h0).await.expect("trackers"), trackers);
+    assert_eq!(core.files(h0).await.expect("files"), Vec::new());
+    let map = core.piece_map(h0).await.expect("piece map");
+    assert_eq!(map.piece_length, 1_024);
+    assert_eq!(map.total_pieces, 2);
+    assert_eq!(map.pieces, vec![1, 0]);
+    assert_eq!(map.have_count(), 1);
+    assert_eq!(core.peers(h0).await.expect("peers"), Vec::new());
+
+    let missing = hash(99);
+    assert_eq!(
+        core.trackers(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    assert_eq!(
+        core.piece_map(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    assert_eq!(
+        core.peers(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    assert_eq!(
+        core.speed_history(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    assert_eq!(core.speed_history(h0).await.expect("history").len(), 0);
+
+    let mut fast = downloading(1_024);
+    fast.download_speed_bps = rate(2_000);
+    fast.upload_speed_bps = rate(500);
+    engine.set_stats(h0, fast);
+    clock.advance_ms(1_000);
+    core.sample().await.expect("first sample");
+    clock.advance_ms(500);
+    core.sample().await.expect("too soon for history");
+    clock.advance_ms(500);
+    core.sample().await.expect("second sample");
+
+    let history = core.speed_history(h0).await.expect("history");
+    assert_eq!(history.len(), 2);
+    assert_eq!(
+        history.first().expect("first history point").download_bps,
+        rate(2_000)
+    );
+    assert_eq!(
+        history.get(1).expect("second history point").at_ms,
+        NOW_MS + 2_000
+    );
+
+    let stats = core.global_stats().await.expect("global stats");
+    assert_eq!(stats.torrent_count, 2);
+    assert_eq!(stats.downloading, 2);
+    assert_eq!(stats.download_bps, rate(2_000));
+    assert_eq!(stats.upload_bps, rate(500));
+    assert_eq!(stats.downloaded_bytes, Bytes::new(1_024));
+    assert_eq!(stats.history.len(), 2);
+    assert_eq!(
+        stats
+            .history
+            .first()
+            .expect("first global history point")
+            .upload_bps,
+        rate(500)
+    );
+
+    // Preview and creation pass through the engine with documented fields.
+    let preview_out = std::env::temp_dir().join("swarm-preview-out");
+    let preview = core
+        .preview(
+            source(h1, "beta"),
+            Some(preview_out.clone()),
+            vec!["udp://preview.example:6969/announce".to_owned()],
+        )
+        .await
+        .expect("preview");
+    assert_eq!(preview.info_hash, h1);
+    assert_eq!(preview.name, "beta");
+    assert_eq!(preview.output_folder, preview_out);
+    assert_eq!(preview.total_bytes, Bytes::new(4_096));
+    assert_eq!(
+        preview.trackers,
+        vec!["udp://preview.example:6969/announce".to_owned()]
+    );
+
+    let output_path = std::env::temp_dir().join("swarm-created.torrent");
+    let created = core
+        .create_torrent(swarm_engine::CreateTorrentRequest {
+            path: std::env::temp_dir(),
+            name: Some("bundle".to_owned()),
+            trackers: Vec::new(),
+            piece_length: None,
+            output_path: output_path.clone(),
+        })
+        .await
+        .expect("create torrent");
+    assert_eq!(created.name, "bundle");
+    assert_eq!(created.info_hash, hash(98));
+    assert_eq!(created.output_path, output_path);
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn file_selection_and_recheck_forward_to_engine_with_management_checks() {
+    let (engine, store, clock, log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    log.clear();
+
+    let updated = core
+        .set_file_selection(h0, FileSelection::Selected(vec![FileIndex::new(1)]))
+        .await
+        .expect("selection updates");
+    assert_eq!(updated.info_hash, h0);
+    assert_eq!(
+        engine.lock().selections.get(&h0),
+        Some(&FileSelection::Selected(vec![FileIndex::new(1)]))
+    );
+
+    let rechecked = core.force_recheck(h0).await.expect("recheck");
+    assert_eq!(rechecked.info_hash, h0);
+    let entries = log.entries();
+    assert!(entries.contains(&engine_call("set_file_selection", h0)));
+    assert!(entries.contains(&engine_call("force_recheck", h0)));
+
+    let missing = hash(99);
+    assert_eq!(
+        core.set_file_selection(missing, FileSelection::All).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    assert_eq!(
+        core.force_recheck(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+
+    engine.queue_failure(
+        "set_file_selection",
+        EngineError::InvalidSelection {
+            rule: "out_of_range",
+        },
+    );
+    assert_eq!(
+        core.set_file_selection(h0, FileSelection::Selected(vec![FileIndex::new(9)]))
+            .await,
+        Err(CoreError::Engine(EngineError::InvalidSelection {
+            rule: "out_of_range"
+        }))
+    );
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn watch_folder_adds_torrent_files_once_and_skips_invalid_entries() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let workspace = TempDir::new().expect("temp workspace");
+    let watch_dir = workspace.path().join("watch");
+    let output_dir = workspace.path().join("out");
+    std::fs::create_dir_all(&watch_dir).expect("watch dir");
+    std::fs::create_dir_all(&output_dir).expect("output dir");
+
+    let watched_hash = hash(9);
+    let mut valid = watched_hash.as_bytes().to_vec();
+    valid.extend_from_slice(b"watched");
+    std::fs::write(watch_dir.join("a-valid.torrent"), &valid).expect("write valid");
+    std::fs::write(watch_dir.join("b-bad.torrent"), b"short").expect("write bad");
+    std::fs::write(watch_dir.join("ignored.txt"), &valid).expect("write ignored");
+
+    let error = core
+        .set_watch_settings(WatchSettings {
+            enabled: true,
+            folder: None,
+            output_folder: None,
+        })
+        .await
+        .expect_err("enabled without folder");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "watch_folder",
+            rule: "empty"
+        }
+    );
+    let error = core
+        .set_watch_settings(WatchSettings {
+            enabled: true,
+            folder: Some(PathBuf::from("relative")),
+            output_folder: None,
+        })
+        .await
+        .expect_err("relative folder");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "watch_folder",
+            rule: "invalid_root"
+        }
+    );
+    core.set_watch_settings(WatchSettings {
+        enabled: true,
+        folder: Some(watch_dir.clone()),
+        output_folder: Some(output_dir.clone()),
+    })
+    .await
+    .expect("watch settings save");
+
+    let first = core.sample().await.expect("first scan");
+    let added: Vec<&super::TorrentSnapshot> = first
+        .iter()
+        .filter(|snapshot| snapshot.info_hash == watched_hash)
+        .collect();
+    assert_eq!(added.len(), 1);
+    let watched = added.first().expect("watched torrent");
+    assert_eq!(watched.name, "watched");
+    assert_eq!(watched.output_folder, output_dir);
+    assert_eq!(first.len(), 1);
+
+    clock.advance_ms(super::WATCH_SCAN_INTERVAL_MS + 1);
+    let second = core.sample().await.expect("second scan");
+    assert_eq!(second.len(), 1);
+
+    // Rewriting the same file with different content is treated as a new
+    // candidate; a file that vanishes is forgotten.
+    let mut replacement = hash(10).as_bytes().to_vec();
+    replacement.extend_from_slice(b"replacement");
+    clock.advance_ms(10);
+    std::fs::write(watch_dir.join("a-valid.torrent"), &replacement).expect("rewrite");
+    clock.advance_ms(super::WATCH_SCAN_INTERVAL_MS + 1);
+    let third = core.sample().await.expect("third scan");
+    assert!(third.iter().any(|snapshot| snapshot.info_hash == hash(10)));
+    core.shutdown().await.expect("shutdown");
+}
+
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn extended_settings_validate_persist_and_build_engine_config() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let workspace = TempDir::new().expect("temp workspace");
+    let download_root = workspace.path().join("downloads");
+    std::fs::create_dir_all(&download_root).expect("download root");
+
+    let default_network = core.settings().await.expect("settings").network;
+    assert_eq!(default_network, NetworkSettings::default());
+
+    let error = core
+        .set_network_settings(NetworkSettings {
+            listen_port: Some(0),
+            ..NetworkSettings::default()
+        })
+        .await
+        .expect_err("zero port");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "listen_port",
+            rule: "zero"
+        }
+    );
+    let error = core
+        .set_network_settings(NetworkSettings {
+            proxy_url: Some("http://127.0.0.1:8080".into()),
+            ..NetworkSettings::default()
+        })
+        .await
+        .expect_err("http proxy");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "proxy_url",
+            rule: "scheme"
+        }
+    );
+    let error = core
+        .set_network_settings(NetworkSettings {
+            proxy_url: Some("socks5://user:pass@127.0.0.1:1080".into()),
+            ..NetworkSettings::default()
+        })
+        .await
+        .expect_err("credentialed proxy");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "proxy_url",
+            rule: "credentials"
+        }
+    );
+
+    let network = NetworkSettings {
+        listen_port: Some(6881),
+        listen_mode: ListenModeSetting::TcpOnly,
+        enable_dht: false,
+        enable_trackers: true,
+        enable_local_discovery: false,
+        enable_upnp: true,
+        proxy_url: Some("socks5://127.0.0.1:1080".into()),
+        bind_device_name: None,
+    };
+    let saved = core
+        .set_network_settings(network.clone())
+        .await
+        .expect("valid network settings");
+    assert_eq!(saved.network, network);
+
+    if cfg!(windows) {
+        let error = core
+            .set_network_settings(NetworkSettings {
+                bind_device_name: Some("eth0".into()),
+                ..NetworkSettings::default()
+            })
+            .await
+            .expect_err("interface binding unsupported on Windows");
+        assert_eq!(
+            error,
+            CoreError::InvalidInput {
+                field: "bind_device_name",
+                rule: "platform_unsupported"
+            }
+        );
+    } else {
+        core.set_network_settings(NetworkSettings {
+            bind_device_name: Some("eth0".into()),
+            ..network.clone()
+        })
+        .await
+        .expect("interface binding on unix");
+        core.set_network_settings(network.clone())
+            .await
+            .expect("restore network without interface binding");
+    }
+
+    let error = core
+        .set_paths_settings(PathsSettings {
+            download_root: Some(PathBuf::from("relative/path")),
+        })
+        .await
+        .expect_err("relative download root");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "download_root",
+            rule: "invalid_root"
+        }
+    );
+    let paths = PathsSettings {
+        download_root: Some(download_root.clone()),
+    };
+    assert_eq!(
+        core.set_paths_settings(paths.clone())
+            .await
+            .expect("paths")
+            .paths,
+        paths
+    );
+
+    let error = core
+        .set_advanced_settings(AdvancedSettings {
+            max_pending_incoming_handshake_checks: 0,
+        })
+        .await
+        .expect_err("zero handshake budget");
+    assert_eq!(
+        error,
+        CoreError::InvalidInput {
+            field: "max_pending_incoming_handshake_checks",
+            rule: "out_of_range"
+        }
+    );
+    let advanced = AdvancedSettings {
+        max_pending_incoming_handshake_checks: 128,
+    };
+    assert_eq!(
+        core.set_advanced_settings(advanced)
+            .await
+            .expect("advanced")
+            .advanced,
+        advanced
+    );
+
+    let ui = UiSettings {
+        theme: UiTheme::Amoled,
+        density: UiDensity::Compact,
+        direction: UiDirection::Rtl,
+    };
+    assert_eq!(core.set_ui_settings(ui).await.expect("ui").ui, ui);
+
+    let watch_folder = workspace.path().join("watch");
+    std::fs::create_dir_all(&watch_folder).expect("watch folder");
+    let watch = WatchSettings {
+        enabled: true,
+        folder: Some(watch_folder),
+        output_folder: Some(download_root.clone()),
+    };
+    assert_eq!(
+        core.set_watch_settings(watch.clone())
+            .await
+            .expect("watch")
+            .watch,
+        watch
+    );
+
+    // A store failure leaves the live settings untouched.
+    store.fail_next("set_setting");
+    let error = core
+        .set_ui_settings(UiSettings::default())
+        .await
+        .expect_err("store failure");
+    assert!(matches!(error, CoreError::Store(_)));
+    assert_eq!(core.settings().await.expect("settings").ui, ui);
+    assert!(
+        store
+            .get_setting(SETTING_NETWORK_KEY)
+            .await
+            .expect("read")
+            .is_some()
+    );
+
+    core.shutdown().await.expect("shutdown");
+    let persisted = Core::load_settings(store.clone())
+        .await
+        .expect("load persisted settings");
+    assert_eq!(persisted.network, network);
+    assert_eq!(persisted.paths, paths);
+    assert_eq!(persisted.advanced, advanced);
+    assert_eq!(persisted.ui, ui);
+    assert_eq!(persisted.watch, watch);
+
+    let persistence_dir = workspace.path().join("engine");
+    let config = engine_config_from_settings(&persisted, &download_root, Some(&persistence_dir));
+    assert_eq!(config.download_root, download_root);
+    assert_eq!(config.persistence_dir, Some(persistence_dir));
+    assert_eq!(config.listen_addr, SocketAddr::from(([0, 0, 0, 0], 6881)));
+    assert_eq!(config.listen_mode, swarm_engine::ListenMode::TcpOnly);
+    assert!(!config.enable_dht);
+    assert!(config.enable_trackers);
+    assert!(!config.enable_local_discovery);
+    assert!(config.enable_upnp);
+    assert_eq!(config.proxy_url, network.proxy_url);
+    assert_eq!(config.max_pending_incoming_handshake_checks, 128);
+    assert_eq!(config.rate_limits, SpeedLimits::UNLIMITED.to_engine());
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -17,8 +18,11 @@
 
   import ErrorToastHost from "#lib/features/shell/ErrorToastHost.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
+  import { getSettings, toAppError } from "#lib/ipc/index.ts";
   import { windowSizeClass } from "#lib/layout/windowSize.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
+  import { errorToasts } from "#lib/state/errors.svelte.ts";
+  import { applyPersistedAppearance, persistAppearance } from "#lib/state/uiAppearance.ts";
 
   const { children } = $props();
 
@@ -41,8 +45,27 @@
     };
   });
 
+  onMount(() => {
+    let cancelled = false;
+    void getSettings()
+      .then((settings) => {
+        if (!cancelled) {
+          applyPersistedAppearance(settings.ui);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          errorToasts.push(toAppError(error));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   const navItems = $derived<NavigationItem[]>([
-    { id: "home", label: t("shell.nav.home"), icon: "home" },
+    { id: "torrents", label: t("shell.nav.torrents"), icon: "download" },
+    { id: "settings", label: t("shell.nav.settings"), icon: "settings" },
     { id: "gallery", label: t("shell.nav.gallery"), icon: "grid_view" },
     { id: "diagnostics", label: t("shell.nav.diagnostics"), icon: "bug_report" },
   ]);
@@ -52,15 +75,31 @@
       ? "diagnostics"
       : page.url.pathname.startsWith("/gallery")
         ? "gallery"
-        : "home",
+        : page.url.pathname.startsWith("/settings")
+          ? "settings"
+          : "torrents",
   );
 
   const onDiagnostics = $derived(page.url.pathname.startsWith("/diagnostics"));
-  const screenTitle = $derived(onDiagnostics ? t("diagnostics.title") : t("app.name"));
-  const screenSubtitle = $derived(
-    onDiagnostics ? t("diagnostics.appBarSubtitle") : t("app.tagline"),
+  const onSettings = $derived(page.url.pathname.startsWith("/settings"));
+
+  const screenTitle = $derived(
+    onDiagnostics ? t("diagnostics.title") : onSettings ? t("settings.title") : t("torrents.title"),
   );
-  const documentTitle = $derived(onDiagnostics ? t("diagnostics.documentTitle") : t("app.name"));
+  const screenSubtitle = $derived(
+    onDiagnostics
+      ? t("diagnostics.appBarSubtitle")
+      : onSettings
+        ? t("settings.subtitle")
+        : t("torrents.subtitle"),
+  );
+  const documentTitle = $derived(
+    onDiagnostics
+      ? t("diagnostics.documentTitle")
+      : onSettings
+        ? t("settings.documentTitle")
+        : t("torrents.documentTitle"),
+  );
 
   const themeOptions = $derived<RadioOption[]>([
     { value: "light", label: t("shell.appearance.theme.light") },
@@ -78,8 +117,11 @@
 
   function navigate(id: string): void {
     switch (id) {
-      case "home":
+      case "torrents":
         void goto(resolve("/(app)"));
+        break;
+      case "settings":
+        void goto(resolve("/(app)/settings"));
         break;
       case "gallery":
         void goto(resolve("/gallery"));
@@ -104,7 +146,13 @@
 {/snippet}
 
 {#snippet sheetActions()}
-  <Button variant="text" onclick={() => appearance.reset()}>
+  <Button
+    variant="text"
+    onclick={() => {
+      appearance.reset();
+      persistAppearance();
+    }}
+  >
     {t("shell.appearance.reset")}
   </Button>
   <Button
@@ -157,21 +205,30 @@
         label={t("shell.appearance.theme")}
         options={themeOptions}
         value={appearance.current.theme}
-        onchange={(value) => appearance.setTheme(value)}
+        onchange={(value) => {
+          appearance.setTheme(value);
+          persistAppearance();
+        }}
       />
       <RadioGroup
         name="shell-density"
         label={t("shell.appearance.density")}
         options={densityOptions}
         value={appearance.current.density}
-        onchange={(value) => appearance.setDensity(value)}
+        onchange={(value) => {
+          appearance.setDensity(value);
+          persistAppearance();
+        }}
       />
       <RadioGroup
         name="shell-direction"
         label={t("shell.appearance.direction")}
         options={directionOptions}
         value={appearance.current.direction}
-        onchange={(value) => appearance.setDirection(value)}
+        onchange={(value) => {
+          appearance.setDirection(value);
+          persistAppearance();
+        }}
       />
     </div>
   </SideSheet>

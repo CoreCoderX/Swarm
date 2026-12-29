@@ -1,0 +1,209 @@
+{
+  "mode": "launch1",
+  "date": "2026-12-29T04:31:18.032Z",
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "boot: isTauri true",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "boot: mock IPC absent",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "boot: window title",
+      "ok": true,
+      "detail": "Torrents - Swarm"
+    },
+    {
+      "name": "boot: url is tauri localhost",
+      "ok": true,
+      "detail": "http://tauri.localhost/"
+    },
+    {
+      "name": "boot: theme/density defaults",
+      "ok": true,
+      "detail": {
+        "theme": "light",
+        "density": "comfortable"
+      }
+    },
+    {
+      "name": "boot: primary nav",
+      "ok": true,
+      "detail": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+    },
+    {
+      "name": "boot: no CSP violations on load",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "boot: empty torrent list",
+      "ok": true
+    },
+    {
+      "name": "settings connection: default port empty (ephemeral)",
+      "ok": true,
+      "detail": {
+        "portBefore": ""
+      }
+    },
+    {
+      "name": "settings connection: port 70000 inline error",
+      "ok": true
+    },
+    {
+      "name": "settings connection: proxy scheme inline error",
+      "ok": true
+    },
+    {
+      "name": "settings connection: proxy credentials inline error",
+      "ok": true
+    },
+    {
+      "name": "settings connection: interface platform error",
+      "ok": true
+    },
+    {
+      "name": "settings connection: saved with port 51413 + socks5h proxy",
+      "ok": true
+    },
+    {
+      "name": "settings connection: persisted port + proxy",
+      "ok": true,
+      "detail": {
+        "listenPort": 51413,
+        "listenMode": "tcpAndUtp",
+        "enableDht": true,
+        "enableTrackers": true,
+        "enableLocalDiscovery": true,
+        "enableUpnp": false,
+        "proxyUrl": "socks5h://proxy.example.org:1080",
+        "bindDeviceName": null
+      }
+    },
+    {
+      "name": "settings connection: proxy cleared for next launch",
+      "ok": true,
+      "detail": {
+        "proxyUrl": null
+      }
+    },
+    {
+      "name": "settings bittorrent: UPnP persisted on",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "settings speed: enabled schedule without days rejected",
+      "ok": true
+    },
+    {
+      "name": "settings speed: start 25:00 inline error",
+      "ok": true
+    },
+    {
+      "name": "settings speed: session limits persisted (256/64 KiB/s)",
+      "ok": true,
+      "detail": {
+        "downloadBps": 262144,
+        "uploadBps": 65536
+      }
+    },
+    {
+      "name": "settings speed: schedule persisted (Mon 01:00-08:00)",
+      "ok": true,
+      "detail": {
+        "enabled": true,
+        "days": 1,
+        "startMinute": 60,
+        "endMinute": 480
+      }
+    },
+    {
+      "name": "settings queue: zero downloads inline error",
+      "ok": true
+    },
+    {
+      "name": "settings queue: 2/4 persisted",
+      "ok": true,
+      "detail": {
+        "maxActiveDownloads": 2,
+        "maxActiveSeeds": 4
+      }
+    },
+    {
+      "name": "settings seeding: default goal 1.5/60 persisted",
+      "ok": true,
+      "detail": {
+        "ratio": 1.5,
+        "timeMinutes": 60,
+        "action": "pause"
+      }
+    },
+    {
+      "name": "settings completion: empty program inline error",
+      "ok": true
+    },
+    {
+      "name": "settings paths: relative folder inline error",
+      "ok": true
+    },
+    {
+      "name": "settings watch: enabled without folder inline error",
+      "ok": true
+    },
+    {
+      "name": "settings paths: download root persisted",
+      "ok": true,
+      "detail": {
+        "downloadRoot": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\downloads"
+      }
+    },
+    {
+      "name": "settings watch: folder + output persisted",
+      "ok": true,
+      "detail": {
+        "enabled": true,
+        "folder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch",
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\verify-phase3\\watch-out"
+      }
+    },
+    {
+      "name": "settings advanced: handshake checks persisted",
+      "ok": true,
+      "detail": {
+        "maxPendingIncomingHandshakeChecks": 2048
+      }
+    },
+    {
+      "name": "settings labels: empty state",
+      "ok": true
+    },
+    {
+      "name": "settings appearance: dark/compact persisted",
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "density": "compact",
+        "direction": "ltr"
+      }
+    },
+    {
+      "name": "launch1: no CSP violations",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "launch1: no console/page errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "failures": [],
+  "consoleEntries": []
+}

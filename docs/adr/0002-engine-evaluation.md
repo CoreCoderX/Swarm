@@ -3,8 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Deciders:** Engineering agent (spike measurements and recommendation); project owner (D3 fixes librqbit; go/no-go recorded here)
-- **Related tasks:** T0.2
-- **Related ADRs:** ADR-0001, ADR-0003 … ADR-0007
+- **Related tasks:** T0.2, T3.1–T3.6
+- **Related ADRs:** ADR-0001, ADR-0003 … ADR-0007, ADR-0013
 
 ## Context
 
@@ -570,6 +570,49 @@ true`, JSON session persistence when a persistence directory is configured,
   `TestSeeder`, torrent builders, deterministic pattern files, bounded polling
   helpers) used by `crates/swarm-engine/tests/{download,lifecycle,persistence,
 safety}.rs` and reused by the T1.5 CLI scenario.
+
+## Phase 3 implementation follow-up
+
+Phase 3 (T3.1–T3.6) keeps librqbit 9.1.0 pinned and applies the ladder without
+patching upstream; ADR-0013 records the rules and remaining gaps in detail.
+
+- **Tracker editing and runtime per-torrent limits:** both use the existing
+  force-recheck-style forget/re-add primitive while keeping files. Tracker
+  edits first rewrite only the top-level `announce`/`announce-list` entries
+  (`crates/swarm-engine/src/tracker_edit.rs`), leaving the `info` dictionary
+  byte-identical so the info hash is unchanged. Paused state, `only_files`
+  selection, output folder, and limits survive the re-add; a failed re-add
+  restores the previous options.
+- **Preview and piece map:** `preview` reuses the magnet/torrent preparation
+  paths without adding; `piece_map` reads `api_dump_haves` (have-bitfield
+  only, no per-peer availability).
+- **Create torrent:** `create_torrent` calls librqbit's creator with
+  `BlockingSpawner::new(2)` and an explicit power-of-two piece length
+  (16 KiB–16 MiB). The private flag remains unavailable (hardcoded
+  `private: false`); upstream PR #750 is still the follow-up.
+- **Upload accounting:** the adapter banks live `uploaded_bytes` before
+  pause/re-add/recheck so ratios do not reset when librqbit leaves the live
+  state; the counter is session-scoped and resets on app restart.
+- **Proxy and binding:** SOCKS5 URLs (`socks5://`/`socks5h://`, host:port, no
+  credentials) are accepted; DHT is forced off at session start whenever a
+  proxy is configured. UDP trackers remain unproxied per the gap matrix.
+  `bind_device_name` is validated and applied on Linux/macOS; Windows fails
+  with `bind_device_name`/`platform_unsupported`. No interface-drop kill
+  switch was added in Phase 3.
+- **Watch folder:** implemented as a core poll (at most one scan per 2 s)
+  instead of enabling librqbit's `watch`/`notify` feature, so watched torrents
+  honour Swarm's output folder and queue rules; the dropped `.torrent` remains
+  in the watch folder.
+- **UI and settings:** all Phase 3 management and settings surfaces are wired
+  through the generated IPC contract; settings are validated in Rust before
+  persistence and mapped to localized inline errors via `details.field` and
+  `details.rule`. Per-torrent seed goals and limits persist in versioned JSON
+  maps; labels use the existing store schema.
+- **Still open from the matrix:** per-file priority tiers (#744/#762), tracker
+  announce status, peer flags/progress and piece availability (#643/#574),
+  MSE (#633), v2/hybrid/web seeds (#748/#739), proxy UDP support, Windows
+  interface binding, and the create-torrent private flag (#750). These remain
+  upstream/step-2 items or later-phase scope.
 
 ## Evidence and sources
 
