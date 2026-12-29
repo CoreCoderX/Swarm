@@ -82,6 +82,15 @@ export class AppearanceStore {
     }
   }
 
+  /** Applies settings persisted by the Rust core without losing reactivity. */
+  hydrate(next: DesignAppearance): void {
+    this.commit({
+      theme: pickOption(next.theme, DESIGN_THEMES, DEFAULT_APPEARANCE.theme),
+      density: pickOption(next.density, DESIGN_DENSITIES, DEFAULT_APPEARANCE.density),
+      direction: pickOption(next.direction, DESIGN_DIRECTIONS, DEFAULT_APPEARANCE.direction),
+    });
+  }
+
   setTheme(value: string): void {
     this.commit({
       ...this.current,

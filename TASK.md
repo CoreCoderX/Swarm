@@ -437,12 +437,12 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T2.1 | Done |
 | T2.2 | Done |
 | T2.3 | Done |
-| T3.1 | Not started |
-| T3.2 | Not started |
-| T3.3 | Not started |
-| T3.4 | Not started |
-| T3.5 | Not started |
-| T3.6 | Not started |
+| T3.1 | Done |
+| T3.2 | Done |
+| T3.3 | Done |
+| T3.4 | Done |
+| T3.5 | Done |
+| T3.6 | Done |
 | T4.1 | Not started |
 | T4.2 | Not started |
 | T4.3 | Not started |
@@ -473,7 +473,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 0 | Approved |
 | Phase 1 | Approved (2026-12-28; Android CI run 52310499423 green) |
 | Phase 2 | Approved (2026-12-29; owner's conditional approval satisfied — real-desktop review defects fixed and verified, CI run 52397634313 green; ADR-0012 flagged for explicit human sign-off) |
-| Phase 3 | Pending |
+| Phase 3 | Approved (2026-12-29; CI run 52496841471 green on all six jobs on ebe2bf0; real-desktop Windows rerun 75/75 in docs/reviews/phase-3; ADR-0013 and ADR-0012 accepted with no accepted privacy, security, or data-loss risk; manual screen-reader testing remains Needs human verification) |
 | Phase 4 | Pending |
 | Phase 5 | Pending |
 | Phase 6 | Pending |

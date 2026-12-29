@@ -9,6 +9,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Torrent management (Phase 3, T3.1–T3.6; ADR-0013): the Torrents screen
+  replaces the Home placeholder at `/` with a virtualized queue list (search,
+  state and label filters, single-row selection, move up/down, pause/resume/
+  force-start/force-recheck, remove with or without data, drag-and-drop and
+  clipboard intake), an Add dialog for file/magnet/URL sources with metadata
+  preview, per-file selection and priority tiers, save path, and labels, a
+  Create Torrent dialog with a BEP 27 private-torrent option, and a label
+  assignment dialog. A torrent details sheet exposes General (including
+  cumulative downloaded bytes), Files (select/skip and skip/low/normal/high
+  priorities), Peers (flags, pieces, rates), Trackers (add/remove/edit and
+  per-tracker announce status/errors), Pieces (have-map with per-piece peer
+  availability shading, summary and legend), and Speed (history graphs) tabs
+  plus per-torrent rate limits and seed-goal overrides.
+- Settings screen (`/settings`) with Connection, BitTorrent, Speed limits
+  (weekly alternate-speed schedule), Queue, Seeding goals, On completion,
+  Paths and watch folder, Appearance, Advanced, and Labels sections. Every
+  setting is validated in Rust before persistence and returned as
+  `details.field` + `details.rule` for localized inline errors; persisted keys
+  cover `settings.queue.v1`, `settings.speed.v1`, `settings.seeding.v1`,
+  `settings.completion.v1`, `settings.network.v1`, `settings.paths.v1`,
+  `settings.advanced.v1`, `settings.ui.v1`, and `settings.watch.v1`, plus
+  versioned per-torrent seed-goal and limit override maps. Appearance is now
+  persisted in the core with a one-time migration from the Phase 2
+  `localStorage` preference.
+- Engine and core management capabilities: metadata/URL preview, torrent
+  creation (validated name, trackers, piece length 16 KiB–16 MiB, and BEP 27
+  private flag), have-bitfield piece maps with per-piece peer availability,
+  tracker editing through a top-level bencode rewrite and tracker-preserving
+  re-add (info hash byte-identical), per-torrent rate limits via the same
+  re-add path, per-file priority tiers (`skip`/`low`/`normal`/`high`) at add
+  and runtime with session persistence, tracker announce status/errors
+  (`disabled`/`announcing`/`working`/`error` with sanitized tokens), peer
+  flags/pieces/derived per-peer rates, cumulative upload/download banking
+  persisted across restarts in SQLite schema V3 (ratios, global stats and
+  seed goals use cumulative downloaded bytes; selected progress is counted per
+  selected file so skipped boundary-piece bytes never push it past 100%),
+  SOCKS5 proxy configuration
+  (no credentials) that fails closed — incoming listener/uTP/UPnP, DHT, LSD,
+  and UDP trackers are disabled, while peer connections, HTTP(S) trackers and
+  metadata fetches use the proxy — interface binding on Linux, macOS and
+  Windows, an interface-drop kill switch that pauses active torrents while the
+  bound interface is unavailable and resumes them after it returns, core-side
+  watch folder polling (every 2 s, 16 files per scan, 16 MiB cap), 120-sample
+  speed history per torrent and globally at 1 s, label management, and queue
+  reorder. Engine-internal gaps use small vendored patches to librqbit 9.1.0,
+  librqbit-tracker-comms 9.1.0, and librqbit-dualstack-sockets 0.7.0 with an
+  ADR and rebase plan (ADR-0013).
+- Desktop wiring: `AppState` opens `swarm.sqlite3`, starts the engine from
+  persisted settings and the core actor under the app data folder
+  (`SWARM_DATA_DIR` override for isolated verification), shuts the engine down
+  on core startup failure and shuts the core down on `RunEvent::Exit`;
+  `dragDropEnabled: false` lets HTML5 file drops reach the webview. Core
+  commands (including `torrent_set_file_priorities`) with regenerated
+  TypeScript bindings and a torrent snapshot+delta projection store.
+- Phase 3 test coverage: UI unit tests for formatting, error mapping,
+  torrent/settings projections and appearance migration; Playwright
+  `phase3.spec.ts` (mock IPC flows plus axe checks) and a separate
+  `performance` project asserting the 2,000-row virtualized list stays within
+  a 60 fps scroll budget and filters/selects deep rows quickly; Rust
+  `phase3_e2e` add → download → pause → resume → restart → seed-to-ratio →
+  remove-with-data over loopback with the real `Core`;
+  `swarm-engine/tests/management.rs` create/preview/piece-map/tracker-rewrite/
+  limit round-trip and validation-before-network;
+  `swarm-engine/tests/phase3_gaps.rs` (private flag, priority tiers, skipped
+  boundary-piece progress, peer stats/availability, tracker status) and
+  `proxy.rs` (proxy fail-closed with a live loopback SOCKS5 proxy);
+  real-desktop Windows evidence under
+  `docs/reviews/phase-3/`.
 - Phase 2 design system foundations in `@swarm/ui`: HCT color roles generated
   from one seed via Material Color Utilities (light, dark, AMOLED), M3
   Expressive type scale with self-hosted Roboto Flex, shape scale and T0.6
@@ -95,6 +163,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Home placeholder route was replaced by Torrents (`/`); primary
+  navigation is now Torrents, Settings, Gallery, and Diagnostics, and the new
+  `/settings` route hosts all settings sections. Appearance changes persist
+  through the core UI-settings command in addition to local storage.
+- `DataTable<Row>` supports optional single-row selection (`selectedIndex`,
+  `onrowselect`, `aria-selected`); `TextField` prop types accept explicit
+  `undefined`. Core settings expanded from four to nine versioned sections
+  while keeping the existing `settings.queue.v1`, `settings.speed.v1`,
+  `settings.seeding.v1`, and `settings.completion.v1` keys compatible.
+  `swarm-ipc` now depends on `swarm-domain`, `swarm-core`, `swarm-engine`, and
+  `swarm-store` for DTO and error conversion (still no Tauri or platform code).
 - Removed the throwaway T0.3 hello spike (13 diagnostic commands, the hello
   page, wrappers, and error keys). The desktop shell now carries only the
   platform plugin, the sample IPC command, and the IPC contract self-test
@@ -103,6 +182,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Torrent table columns no longer clip at the real window widths; the Phase 3
+  column widths and overflow rules live in `TorrentsScreen.svelte` instead of
+  overriding the shared `DataTable` layout (real-desktop verification fix).
 - M3E component defects found during real-desktop Phase 2 verification: M3E
   `Switch` geometry, state layer and disabled states; `TextField` label/input
   and trailing-control overlap (including the outlined notch background);

@@ -1,0 +1,129 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  import { Button, Card, LinearProgress } from "@swarm/ui";
+
+  import AdvancedSection from "#lib/features/settings/AdvancedSection.svelte";
+  import AppearanceSection from "#lib/features/settings/AppearanceSection.svelte";
+  import BitTorrentSection from "#lib/features/settings/BitTorrentSection.svelte";
+  import CompletionSection from "#lib/features/settings/CompletionSection.svelte";
+  import ConnectionSection from "#lib/features/settings/ConnectionSection.svelte";
+  import LabelsSection from "#lib/features/settings/LabelsSection.svelte";
+  import PathsSection from "#lib/features/settings/PathsSection.svelte";
+  import QueueSection from "#lib/features/settings/QueueSection.svelte";
+  import SeedingSection from "#lib/features/settings/SeedingSection.svelte";
+  import SpeedSection from "#lib/features/settings/SpeedSection.svelte";
+  import { t } from "#lib/i18n/index.svelte.ts";
+  import { describeError } from "#lib/ipc/index.ts";
+  import { settingsStore } from "#lib/state/settings.svelte.ts";
+
+  const store = settingsStore;
+  let started = $state(false);
+
+  const showLoading = $derived(!started || store.loading);
+
+  onMount(() => {
+    started = true;
+    void store.load();
+  });
+</script>
+
+<div class="settings" data-settings data-testid="settings-screen">
+  <p class="settings__lede md-typescale-body-medium">{t("settings.lede")}</p>
+
+  {#if showLoading}
+    <Card variant="outlined">
+      <div
+        class="settings__loading"
+        role="status"
+        aria-live="polite"
+        data-testid="settings-loading"
+      >
+        <LinearProgress label={t("settings.loading")} />
+        <p class="settings__loading-text md-typescale-body-medium">{t("settings.loading")}</p>
+      </div>
+    </Card>
+  {:else if store.loadError !== null || store.settings === null}
+    <Card variant="outlined">
+      <div class="settings__load-error" data-testid="settings-load-error">
+        <h2 class="settings__load-title md-typescale-title-large">{t("settings.loadError")}</h2>
+        {#if store.loadError !== null}
+          <p class="settings__load-detail md-typescale-body-medium" role="alert">
+            {describeError(store.loadError)}
+          </p>
+        {/if}
+        <div class="settings__load-actions">
+          <Button
+            icon="refresh"
+            disabled={store.loading}
+            onclick={() => {
+              void store.load();
+            }}
+          >
+            {t("settings.retry")}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  {:else}
+    <div class="settings__grid">
+      <ConnectionSection {store} network={store.settings.network} />
+      <BitTorrentSection {store} network={store.settings.network} />
+      <SpeedSection {store} speed={store.settings.speed} />
+      <QueueSection {store} queue={store.settings.queue} />
+      <SeedingSection {store} seeding={store.settings.seeding} />
+      <CompletionSection {store} completion={store.settings.completion} />
+      <PathsSection {store} paths={store.settings.paths} watch={store.settings.watch} />
+      <AppearanceSection {store} />
+      <AdvancedSection {store} advanced={store.settings.advanced} />
+      <LabelsSection {store} />
+    </div>
+  {/if}
+</div>
+
+<style>
+  .settings {
+    display: grid;
+    gap: var(--md-sys-space-4);
+    max-width: 72rem;
+  }
+
+  .settings__lede,
+  .settings__loading-text,
+  .settings__load-title,
+  .settings__load-detail {
+    margin: 0;
+  }
+
+  .settings__lede {
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .settings__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: var(--md-sys-space-4);
+    align-items: start;
+  }
+
+  .settings__loading {
+    display: grid;
+    gap: var(--md-sys-space-3);
+  }
+
+  .settings__load-error {
+    display: grid;
+    gap: var(--md-sys-space-3);
+  }
+
+  .settings__load-detail {
+    color: var(--md-sys-color-error);
+    overflow-wrap: anywhere;
+  }
+
+  .settings__load-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--md-sys-space-3);
+  }
+</style>

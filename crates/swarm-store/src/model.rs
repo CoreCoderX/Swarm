@@ -73,6 +73,11 @@ pub struct TorrentMeta {
     pub queue_position: u64,
     /// Attached labels in canonical order (case-insensitive, then exact).
     pub labels: Vec<String>,
+    /// Lifetime uploaded bytes persisted across restarts.
+    pub uploaded_bytes: u64,
+    /// Lifetime downloaded payload bytes persisted across restarts and used
+    /// as the ratio denominator.
+    pub downloaded_bytes: u64,
 }
 
 /// A label and the number of torrents that currently use it.

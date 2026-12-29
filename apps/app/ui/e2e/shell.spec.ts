@@ -22,7 +22,11 @@ test.describe("adaptive app shell", () => {
     await expect(shell).toHaveAttribute("data-size", "compact");
     await expect(nav).toBeVisible();
     await expect(nav).toHaveClass(/\bnav-bar\b/);
-    await expect(nav.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("button", { name: "Torrents" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(page.getByRole("heading", { level: 1, name: "Torrents" })).toBeVisible();
 
     await page.setViewportSize({ width: 700, height: 800 });
     await expect(shell).toHaveAttribute("data-size", "medium");
@@ -32,6 +36,14 @@ test.describe("adaptive app shell", () => {
     await expect(shell).toHaveAttribute("data-size", "expanded");
     await expect(nav).toHaveClass(/\bnav-drawer\b/);
 
+    await nav.getByRole("button", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Settings" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
     await nav.getByRole("button", { name: "Diagnostics" }).click();
     await expect(page).toHaveURL(/\/diagnostics$/);
     await expect(page.getByRole("heading", { level: 1, name: "Diagnostics" })).toBeVisible();
@@ -39,11 +51,19 @@ test.describe("adaptive app shell", () => {
       "aria-current",
       "page",
     );
+
+    await nav.getByRole("button", { name: "Torrents" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(nav.getByRole("button", { name: "Torrents" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   test("diagnostics runs the mock IPC round-trip and surfaces typed errors", async ({ page }) => {
     await openHome(page);
-    await page.getByRole("button", { name: "Open diagnostics" }).click();
+    const nav = page.getByRole("navigation", { name: "Primary navigation" });
+    await nav.getByRole("button", { name: "Diagnostics" }).click();
     await expect(page).toHaveURL(/\/diagnostics$/);
 
     await expect(page.locator("[data-projection-status]")).toHaveText("Current");
@@ -169,8 +189,17 @@ test.describe("adaptive app shell", () => {
 });
 
 test.describe("app shell accessibility", () => {
-  test("axe: home shell in light comfortable ltr", async ({ page }) => {
+  test("axe: torrents shell in light comfortable ltr", async ({ page }) => {
     await openHome(page);
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("axe: settings screen in light comfortable ltr", async ({ page }) => {
+    await openHome(page);
+    await page.goto("/settings");
+    await expect(page.locator("[data-settings]")).toBeVisible();
+    await expect(page.locator("[data-testid='settings-loading']")).toHaveCount(0);
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
   });

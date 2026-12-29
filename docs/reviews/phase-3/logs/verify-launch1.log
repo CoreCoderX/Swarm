@@ -1,0 +1,70 @@
+MODE launch1 base=C:/Users/sivap/AppData/Local/Temp/opencode/phase3-gap-verify/run
+=== launch1: fresh profile, settings, private torrent, priorities, peers/pieces, persistent totals ===
+[helper] INFO_HASH=c9c61b34800b149d35463435bfb975ca38a7bcf6
+[helper] TRACKER_URL=http://127.0.0.1:59430/announce/verify
+[helper] SEEDER_ADDR=127.0.0.1:59431
+[helper] READY
+HELPER READY {"INFO_HASH":"c9c61b34800b149d35463435bfb975ca38a7bcf6","TRACKER_URL":"http://127.0.0.1:59430/announce/verify","SEEDER_ADDR":"127.0.0.1:59431"}
+ATTACHED http://tauri.localhost/
+PASS boot: environment :: {"url":"http://tauri.localhost/","title":"Torrents - Swarm","isTauri":true,"internalsKeys":["plugins"],"hasMetadata":true,"theme":"light","density":"comfortable","viewport":"1440x1000","dpr":1.0000000149011612,"nav":["Torrents","Settings","Gallery","Diagnostics"]}
+PASS boot: is Tauri runtime :: ["plugins"]
+PASS boot: url is tauri localhost :: "http://tauri.localhost/"
+PASS boot: window title :: "Torrents - Swarm"
+PASS boot: empty torrent list
+SCREENSHOT 01-torrents-empty.png
+PASS settings connection: port 70000 rejected inline
+PASS settings connection: proxy scheme rejected inline
+PASS settings connection: proxy credentials rejected inline
+PASS settings connection: kill switch requires an interface; valid proxy stays accepted
+SCREENSHOT 02-settings-connection-errors.png
+PASS settings connection: validation failures dismissible as expected
+PASS settings connection: saved port + Windows interface Wi-Fi, proxy cleared
+SCREENSHOT 03-settings-connection-saved.png
+PASS settings bittorrent: DHT/LSD/UPnP disabled, trackers kept on
+PASS settings speed: normal download limit 256 KiB/s saved
+SCREENSHOT 04-settings-speed.png
+PASS settings paths: default download root saved :: "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default"
+SCREENSHOT 05-create-private-dialog.png
+SCREENSHOT 06-create-private-result.png
+PASS create: private torrent result :: {"hash":"91104b004a70ec1fb8308d30353525b469e2dddd","summary":"Torrent created 64 KiB across 2 files Info hash 91104b004a70ec1fb8308d30353525b469e2dddd Saved to C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\Private Sample.torrent Magnet link magnet:?xt=urn:btih:91104b004a70ec1fb8308d30353525b469e2dddd&tr=udp%3A%2F%2F127.0.0.1%3A9%2Fannounce&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce"}
+PASS create: private .torrent carries BEP 27 private=1
+PASS create: public torrent result :: {"hash":"d2822f5205dd69478987950aeb40585d8e1c7d37"}
+PASS create: public .torrent omits BEP 27 private=1
+PASS create: private flag changes the info hash :: {"privateHash":"91104b004a70ec1fb8308d30353525b469e2dddd","publicHash":"d2822f5205dd69478987950aeb40585d8e1c7d37"}
+SCREENSHOT 07-add-priorities-preview.png
+PASS add: priority tiers chosen before add :: {"summary":"2 of 3 files selected (3 MiB)"}
+PASS add: real torrent downloading from local seeder
+SCREENSHOT 08-torrents-downloading.png
+PASS details general: hash matches :: "c9c61b34800b149d35463435bfb975ca38a7bcf6"
+PASS details general: save path uses explicit folder :: "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
+PASS details general: downloaded starts low :: "288 KiB"
+PASS details files: initial tiers persisted high/low/skip
+SCREENSHOT 09-details-files-priorities.png
+PASS details files: runtime priority update saved (part-2 low -> normal)
+PASS details trackers: HTTP tracker reports Working :: ["Status: Working"]
+SCREENSHOT 10-details-tracker-working.png
+PASS details peers: local seeder row shown with flags :: ["127.0.0.1:59431","rqbit 9.1.0","tcp","live","Outbound, Seeder, We do not choke, We are interested, Peer does not choke us, Peer is not interested","97 / 97 (100%)","245.8 KiB/s","0 B/s","672 KiB","0 B","0"]
+PASS details peers: pieces and rates reported :: {"pieces":"97 / 97 (100%)","downRate":"245.8 KiB/s","upRate":"0 B/s"}
+SCREENSHOT 11-details-peers.png
+PASS details pieces: availability from connected peers :: "97 of 97 pieces are available from connected peers (up to 1 peers per piece)."
+PASS details pieces: summary :: "27 of 97 pieces present (28%)"
+SCREENSHOT 12-details-pieces-availability.png
+PASS download: completed and state Seeding :: {"Downloaded":"3 MiB","Uploaded":"0 B","Ratio":"0.00"}
+RAW BEFORE UPLOAD {"infoHash":"c9c61b34800b149d35463435bfb975ca38a7bcf6","name":"Verify Peer","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer","queuePosition":0,"state":"seeding","forceStart":false,"totalBytes":3145728,"progressBytes":3145728,"downloadedBytes":3153920,"uploadedBytes":0,"downloadSpeedBps":0,"uploadSpeedBps":0,"finished":true,"progress":100,"ratio":0,"etaSeconds":null,"seedGoal":{"ratio":null,"timeMinutes":null,"action":"pause"},"seedGoalReached":false,"labels":[],"addedAtMs":1798537434870,"rateLimits":null}
+APP LISTEN PORT 53918
+PASS app: listener active on ephemeral port before saved port applies :: {"actualListenPort":53918}
+[helper] LEECH_PORT=53918
+[helper] LEECH state=Checking finished=false progress=32768/3145728 downloaded=0 uploaded=0 peers=[] trackers=["http://127.0.0.1:59430/announce/verify:Announcing:None"]
+[helper] LEECH state=Seeding finished=true progress=3145728/3145728 downloaded=3153920 uploaded=0 peers=[] trackers=["http://127.0.0.1:59430/announce/verify:Working:None"]
+[helper] LEECH_DONE
+PASS upload: helper leecher completed from the desktop app
+RAW AFTER UPLOAD {"infoHash":"c9c61b34800b149d35463435bfb975ca38a7bcf6","name":"Verify Peer","outputFolder":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer","queuePosition":0,"state":"seeding","forceStart":false,"totalBytes":3145728,"progressBytes":3145728,"downloadedBytes":3153920,"uploadedBytes":3153920,"downloadSpeedBps":0,"uploadSpeedBps":0,"finished":true,"progress":100,"ratio":1,"etaSeconds":null,"seedGoal":{"ratio":null,"timeMinutes":null,"action":"pause"},"seedGoalReached":false,"labels":[],"addedAtMs":1798537434870,"rateLimits":null}
+PASS upload: desktop Uploaded and Ratio are non-zero :: {"Uploaded":"3 MiB","Ratio":"1.00","Downloaded":"3 MiB"}
+PASS upload: raw IPC totals :: {"uploadedBytes":3153920,"downloadedBytes":3153920,"ratio":1}
+PASS download: progress is clamped to selected bytes :: {"progress":100,"progressBytes":3145728,"totalBytes":3145728}
+PASS ui: no error toast after upload
+SCREENSHOT 13-details-general-upload.png
+CLOSE CloseMainWindow pid=38556
+CLOSE app exited gracefully
+EVIDENCE C:\Users\sivap\AppData\Local\Temp\opencode\phase3-gap-verify\run\logs\evidence-launch1.json checks=38 failures=0
+SUMMARY 38/38 passed, failures=0

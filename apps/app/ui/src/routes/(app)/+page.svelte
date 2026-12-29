@@ -1,5 +1,5 @@
 <script lang="ts">
-  import HomeScreen from "#lib/features/home/HomeScreen.svelte";
+  import TorrentsScreen from "#lib/features/torrents/TorrentsScreen.svelte";
 </script>
 
-<HomeScreen />
+<TorrentsScreen />

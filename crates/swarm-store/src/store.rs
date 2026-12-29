@@ -35,6 +35,16 @@ pub trait Store: Send + Sync {
     /// torrent was already absent.
     async fn remove_torrent(&self, info_hash: InfoHash) -> Result<bool, StoreError>;
 
+    /// Records the latest cumulative transfer totals for a stored torrent.
+    ///
+    /// Fails with [`StoreError::NotFound`] when the torrent is not stored.
+    async fn set_transfer_totals(
+        &self,
+        info_hash: InfoHash,
+        uploaded_bytes: u64,
+        downloaded_bytes: u64,
+    ) -> Result<(), StoreError>;
+
     /// Rewrites the complete queue order in one transaction.
     ///
     /// `order` must contain every stored torrent exactly once; otherwise the

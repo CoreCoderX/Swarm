@@ -1,0 +1,335 @@
+{
+  "mode": "launch3",
+  "date": "2026-12-29T09:45:11.308Z",
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "boot: environment under proxy",
+      "ok": true,
+      "detail": {
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "hasMetadata": true,
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+      }
+    },
+    {
+      "name": "proxy: app booted with SOCKS5 proxy persisted",
+      "ok": true,
+      "detail": "Torrents - Swarm"
+    },
+    {
+      "name": "proxy: settings restored with DHT off and proxy supporting hint",
+      "ok": true
+    },
+    {
+      "name": "proxy: app peer listener port is not listening (incoming disabled)",
+      "ok": true,
+      "detail": {
+        "port": 51414,
+        "connected": false
+      }
+    },
+    {
+      "name": "proxy: torrent with HTTP + UDP trackers added",
+      "ok": true
+    },
+    {
+      "name": "proxy: HTTP tracker reports Working through the SOCKS proxy",
+      "ok": true,
+      "detail": [
+        "Status: Working",
+        "Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."
+      ]
+    },
+    {
+      "name": "proxy: UDP tracker reports Disabled fail-closed",
+      "ok": true,
+      "detail": [
+        "Status: Working",
+        "Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."
+      ]
+    },
+    {
+      "name": "proxy: download completed via SOCKS (tracker + peer traffic)",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "downloadedBytes": 2097152
+      }
+    },
+    {
+      "name": "proxy: default download root used on restart",
+      "ok": true,
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer"
+    },
+    {
+      "name": "proxy: tracker hostname resolved by the SOCKS proxy (socks5h)",
+      "ok": true,
+      "detail": [
+        "ip:127.0.0.1:59430",
+        "domain:verify-tracker.swarm.test:18081",
+        "ip:198.51.100.10:54055",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081"
+      ]
+    },
+    {
+      "name": "proxy: peer connection tunneled through the SOCKS proxy",
+      "ok": true,
+      "detail": [
+        "ip:127.0.0.1:59430",
+        "domain:verify-tracker.swarm.test:18081",
+        "ip:198.51.100.10:54055",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081",
+        "domain:verify-tracker.swarm.test:18081"
+      ]
+    },
+    {
+      "name": "proxy: HTTP tracker reached through proxy",
+      "ok": true,
+      "detail": [
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&event=started&port=4240&uploaded=0&downloaded=0&left=2097152&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=491520&left=1605632&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=786432&left=1310720&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1048576&left=1048576&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1310720&left=786432&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1572864&left=524288&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1835008&left=262144&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+        "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1"
+      ]
+    },
+    {
+      "name": "proxy: UDP tracker trap received zero datagrams",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "proxy: listener stays disabled while proxied",
+      "ok": true,
+      "detail": {
+        "port": 51414,
+        "connected": false
+      }
+    },
+    {
+      "name": "settings: kill switch enabled on disconnected Windows interface Ethernet, proxy cleared",
+      "ok": true
+    },
+    {
+      "name": "kill switch: saving on disconnected Ethernet pauses the active seeding torrent",
+      "ok": true,
+      "detail": {
+        "state": "paused",
+        "interface": "Ethernet",
+        "name": "Proxied Peer"
+      }
+    }
+  ],
+  "failures": [],
+  "consoleEntries": [],
+  "pageErrors": [],
+  "extra": {
+    "proxiedHelper": {
+      "INFO_HASH": "f29c8401516132a49648399b727693ba5eb2b979",
+      "SEEDER_ADDR": "127.0.0.1:54055"
+    },
+    "boot": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "hasMetadata": true,
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+    },
+    "proxyTrackerStatuses": [
+      "Status: Working",
+      "Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."
+    ],
+    "proxyRow": {
+      "infoHash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "name": "Proxied Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer",
+      "queuePosition": 1,
+      "state": "seeding",
+      "forceStart": false,
+      "totalBytes": 2097152,
+      "progressBytes": 2097152,
+      "downloadedBytes": 2097152,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 240937,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798537496889,
+      "rateLimits": null
+    },
+    "proxyGeneral": {
+      "Info hash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "State": "Seeding",
+      "Size": "2 MiB",
+      "Progress": "100%",
+      "Ratio": "0.00",
+      "Downloaded": "2 MiB",
+      "Uploaded": "0 B",
+      "Queue position": "2",
+      "Speed": "235.3 KiB/s / 0 B/s",
+      "Added": "Dec 29, 2026, 3:14 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer"
+    },
+    "socksLog": [
+      {
+        "label": "ip:127.0.0.1:59430",
+        "mapped": null
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "ip:198.51.100.10:54055",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 54055
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      },
+      {
+        "label": "domain:verify-tracker.swarm.test:18081",
+        "mapped": {
+          "host": "127.0.0.1",
+          "port": 18081
+        }
+      }
+    ],
+    "trackerLog": [
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&event=started&port=4240&uploaded=0&downloaded=0&left=2097152&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=491520&left=1605632&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=786432&left=1310720&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1048576&left=1048576&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1310720&left=786432&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1572864&left=524288&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1835008&left=262144&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1",
+      "GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1"
+    ],
+    "udpPacketCount": 0,
+    "killSwitchRuntimeRow": {
+      "infoHash": "f29c8401516132a49648399b727693ba5eb2b979",
+      "name": "Proxied Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer",
+      "queuePosition": 1,
+      "state": "paused",
+      "forceStart": false,
+      "totalBytes": 2097152,
+      "progressBytes": 2097152,
+      "downloadedBytes": 2097152,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798537496889,
+      "rateLimits": null
+    }
+  }
+}

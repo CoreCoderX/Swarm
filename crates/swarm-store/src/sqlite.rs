@@ -557,6 +557,8 @@ struct RawTorrent {
     output_folder: String,
     added_at_ms: u64,
     queue_position: u64,
+    uploaded_bytes: u64,
+    downloaded_bytes: u64,
 }
 
 fn read_torrent_row(row: &Row<'_>) -> rusqlite::Result<RawTorrent> {
@@ -566,6 +568,8 @@ fn read_torrent_row(row: &Row<'_>) -> rusqlite::Result<RawTorrent> {
         output_folder: row.get(2)?,
         added_at_ms: row.get(3)?,
         queue_position: row.get(4)?,
+        uploaded_bytes: row.get(5)?,
+        downloaded_bytes: row.get(6)?,
     })
 }
 
@@ -635,6 +639,8 @@ fn hydrate_torrent(
         added_at_ms: raw.added_at_ms,
         queue_position: raw.queue_position,
         labels,
+        uploaded_bytes: raw.uploaded_bytes,
+        downloaded_bytes: raw.downloaded_bytes,
     })
 }
 
@@ -733,6 +739,8 @@ impl Store for SqliteStore {
                 added_at_ms: torrent.added_at_ms,
                 queue_position,
                 labels: Vec::new(),
+                uploaded_bytes: 0,
+                downloaded_bytes: 0,
             })
         })
         .await
@@ -742,7 +750,8 @@ impl Store for SqliteStore {
         self.with_connection("get_torrent", move |connection| {
             let raw = connection
                 .query_row(
-                    "SELECT info_hash, name, output_folder, added_at_ms, queue_position \
+                    "SELECT info_hash, name, output_folder, added_at_ms, queue_position, \
+                            uploaded_bytes, downloaded_bytes \
                      FROM torrents WHERE info_hash = ?1",
                     params![info_hash.to_hex()],
                     read_torrent_row,
@@ -761,7 +770,8 @@ impl Store for SqliteStore {
         self.with_connection("list_torrents", move |connection| {
             let mut statement = connection
                 .prepare(
-                    "SELECT info_hash, name, output_folder, added_at_ms, queue_position \
+                    "SELECT info_hash, name, output_folder, added_at_ms, queue_position, \
+                            uploaded_bytes, downloaded_bytes \
                      FROM torrents ORDER BY queue_position ASC, info_hash ASC",
                 )
                 .map_err(|error| db_error("list_torrents", &error))?;
@@ -784,6 +794,8 @@ impl Store for SqliteStore {
                     added_at_ms: raw.added_at_ms,
                     queue_position: raw.queue_position,
                     labels: torrent_labels,
+                    uploaded_bytes: raw.uploaded_bytes,
+                    downloaded_bytes: raw.downloaded_bytes,
                 });
             }
             Ok(torrents)
@@ -810,6 +822,30 @@ impl Store for SqliteStore {
             tx.commit()
                 .map_err(|error| db_error("remove_torrent", &error))?;
             Ok(deleted > 0)
+        })
+        .await
+    }
+
+    async fn set_transfer_totals(
+        &self,
+        info_hash: InfoHash,
+        uploaded_bytes: u64,
+        downloaded_bytes: u64,
+    ) -> Result<(), StoreError> {
+        validate_u64("uploaded_bytes", uploaded_bytes)?;
+        validate_u64("downloaded_bytes", downloaded_bytes)?;
+        self.with_connection("set_transfer_totals", move |connection| {
+            let updated = connection
+                .execute(
+                    "UPDATE torrents SET uploaded_bytes = ?1, downloaded_bytes = ?2 \
+                     WHERE info_hash = ?3",
+                    params![uploaded_bytes, downloaded_bytes, info_hash.to_hex()],
+                )
+                .map_err(|error| db_error("set_transfer_totals", &error))?;
+            if updated == 0 {
+                return Err(StoreError::NotFound { entity: "torrent" });
+            }
+            Ok(())
         })
         .await
     }

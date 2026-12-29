@@ -1,0 +1,377 @@
+{
+  "mode": "launch1",
+  "date": "2026-12-29T09:44:15.794Z",
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "boot: environment",
+      "ok": true,
+      "detail": {
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "hasMetadata": true,
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+      }
+    },
+    {
+      "name": "boot: is Tauri runtime",
+      "ok": true,
+      "detail": ["plugins"]
+    },
+    {
+      "name": "boot: url is tauri localhost",
+      "ok": true,
+      "detail": "http://tauri.localhost/"
+    },
+    {
+      "name": "boot: window title",
+      "ok": true,
+      "detail": "Torrents - Swarm"
+    },
+    {
+      "name": "boot: empty torrent list",
+      "ok": true
+    },
+    {
+      "name": "settings connection: port 70000 rejected inline",
+      "ok": true
+    },
+    {
+      "name": "settings connection: proxy scheme rejected inline",
+      "ok": true
+    },
+    {
+      "name": "settings connection: proxy credentials rejected inline",
+      "ok": true
+    },
+    {
+      "name": "settings connection: kill switch requires an interface; valid proxy stays accepted",
+      "ok": true
+    },
+    {
+      "name": "settings connection: validation failures dismissible as expected",
+      "ok": true
+    },
+    {
+      "name": "settings connection: saved port + Windows interface Wi-Fi, proxy cleared",
+      "ok": true
+    },
+    {
+      "name": "settings bittorrent: DHT/LSD/UPnP disabled, trackers kept on",
+      "ok": true
+    },
+    {
+      "name": "settings speed: normal download limit 256 KiB/s saved",
+      "ok": true
+    },
+    {
+      "name": "settings paths: default download root saved",
+      "ok": true,
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default"
+    },
+    {
+      "name": "create: private torrent result",
+      "ok": true,
+      "detail": {
+        "hash": "91104b004a70ec1fb8308d30353525b469e2dddd",
+        "summary": "Torrent created 64 KiB across 2 files Info hash 91104b004a70ec1fb8308d30353525b469e2dddd Saved to C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\Private Sample.torrent Magnet link magnet:?xt=urn:btih:91104b004a70ec1fb8308d30353525b469e2dddd&tr=udp%3A%2F%2F127.0.0.1%3A9%2Fannounce&tr=http%3A%2F%2F127.0.0.1%3A9%2Fannounce"
+      }
+    },
+    {
+      "name": "create: private .torrent carries BEP 27 private=1",
+      "ok": true
+    },
+    {
+      "name": "create: public torrent result",
+      "ok": true,
+      "detail": {
+        "hash": "d2822f5205dd69478987950aeb40585d8e1c7d37"
+      }
+    },
+    {
+      "name": "create: public .torrent omits BEP 27 private=1",
+      "ok": true
+    },
+    {
+      "name": "create: private flag changes the info hash",
+      "ok": true,
+      "detail": {
+        "privateHash": "91104b004a70ec1fb8308d30353525b469e2dddd",
+        "publicHash": "d2822f5205dd69478987950aeb40585d8e1c7d37"
+      }
+    },
+    {
+      "name": "add: priority tiers chosen before add",
+      "ok": true,
+      "detail": {
+        "summary": "2 of 3 files selected (3 MiB)"
+      }
+    },
+    {
+      "name": "add: real torrent downloading from local seeder",
+      "ok": true
+    },
+    {
+      "name": "details general: hash matches",
+      "ok": true,
+      "detail": "c9c61b34800b149d35463435bfb975ca38a7bcf6"
+    },
+    {
+      "name": "details general: save path uses explicit folder",
+      "ok": true,
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
+    },
+    {
+      "name": "details general: downloaded starts low",
+      "ok": true,
+      "detail": "288 KiB"
+    },
+    {
+      "name": "details files: initial tiers persisted high/low/skip",
+      "ok": true
+    },
+    {
+      "name": "details files: runtime priority update saved (part-2 low -> normal)",
+      "ok": true
+    },
+    {
+      "name": "details trackers: HTTP tracker reports Working",
+      "ok": true,
+      "detail": ["Status: Working"]
+    },
+    {
+      "name": "details peers: local seeder row shown with flags",
+      "ok": true,
+      "detail": [
+        "127.0.0.1:59431",
+        "rqbit 9.1.0",
+        "tcp",
+        "live",
+        "Outbound, Seeder, We do not choke, We are interested, Peer does not choke us, Peer is not interested",
+        "97 / 97 (100%)",
+        "245.8 KiB/s",
+        "0 B/s",
+        "672 KiB",
+        "0 B",
+        "0"
+      ]
+    },
+    {
+      "name": "details peers: pieces and rates reported",
+      "ok": true,
+      "detail": {
+        "pieces": "97 / 97 (100%)",
+        "downRate": "245.8 KiB/s",
+        "upRate": "0 B/s"
+      }
+    },
+    {
+      "name": "details pieces: availability from connected peers",
+      "ok": true,
+      "detail": "97 of 97 pieces are available from connected peers (up to 1 peers per piece)."
+    },
+    {
+      "name": "details pieces: summary",
+      "ok": true,
+      "detail": "27 of 97 pieces present (28%)"
+    },
+    {
+      "name": "download: completed and state Seeding",
+      "ok": true,
+      "detail": {
+        "Downloaded": "3 MiB",
+        "Uploaded": "0 B",
+        "Ratio": "0.00"
+      }
+    },
+    {
+      "name": "app: listener active on ephemeral port before saved port applies",
+      "ok": true,
+      "detail": {
+        "actualListenPort": 53918
+      }
+    },
+    {
+      "name": "upload: helper leecher completed from the desktop app",
+      "ok": true
+    },
+    {
+      "name": "upload: desktop Uploaded and Ratio are non-zero",
+      "ok": true,
+      "detail": {
+        "Uploaded": "3 MiB",
+        "Ratio": "1.00",
+        "Downloaded": "3 MiB"
+      }
+    },
+    {
+      "name": "upload: raw IPC totals",
+      "ok": true,
+      "detail": {
+        "uploadedBytes": 3153920,
+        "downloadedBytes": 3153920,
+        "ratio": 1
+      }
+    },
+    {
+      "name": "download: progress is clamped to selected bytes",
+      "ok": true,
+      "detail": {
+        "progress": 100,
+        "progressBytes": 3145728,
+        "totalBytes": 3145728
+      }
+    },
+    {
+      "name": "ui: no error toast after upload",
+      "ok": true
+    }
+  ],
+  "failures": [],
+  "consoleEntries": [],
+  "pageErrors": [],
+  "extra": {
+    "helper": {
+      "INFO_HASH": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "TRACKER_URL": "http://127.0.0.1:59430/announce/verify",
+      "SEEDER_ADDR": "127.0.0.1:59431"
+    },
+    "boot": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "hasMetadata": true,
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+    },
+    "create": {
+      "privateHash": "91104b004a70ec1fb8308d30353525b469e2dddd",
+      "publicHash": "d2822f5205dd69478987950aeb40585d8e1c7d37",
+      "privateFlag": true,
+      "publicFlag": false
+    },
+    "firstGeneral": {
+      "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "State": "Downloading",
+      "Size": "3 MiB",
+      "Progress": "9.1%",
+      "Ratio": "0.00",
+      "Downloaded": "288 KiB",
+      "Uploaded": "0 B",
+      "Queue position": "1",
+      "Speed": "1.4 MiB/s / 0 B/s",
+      "Added": "Dec 29, 2026, 3:13 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer",
+      "ETA": "2 s"
+    },
+    "trackerStatus": ["Status: Working"],
+    "peerCells": [
+      "127.0.0.1:59431",
+      "rqbit 9.1.0",
+      "tcp",
+      "live",
+      "Outbound, Seeder, We do not choke, We are interested, Peer does not choke us, Peer is not interested",
+      "97 / 97 (100%)",
+      "245.8 KiB/s",
+      "0 B/s",
+      "672 KiB",
+      "0 B",
+      "0"
+    ],
+    "pieces": {
+      "summaryText": "27 of 97 pieces present (28%)",
+      "availabilityText": "97 of 97 pieces are available from connected peers (up to 1 peers per piece)."
+    },
+    "beforeUpload": {
+      "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "State": "Seeding",
+      "Size": "3 MiB",
+      "Progress": "100%",
+      "Ratio": "0.00",
+      "Downloaded": "3 MiB",
+      "Uploaded": "0 B",
+      "Queue position": "1",
+      "Speed": "0 B/s / 0 B/s",
+      "Added": "Dec 29, 2026, 3:13 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
+    },
+    "rawBeforeUpload": {
+      "infoHash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "name": "Verify Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer",
+      "queuePosition": 0,
+      "state": "seeding",
+      "forceStart": false,
+      "totalBytes": 3145728,
+      "progressBytes": 3145728,
+      "downloadedBytes": 3153920,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798537434870,
+      "rateLimits": null
+    },
+    "actualListenPort": 53918,
+    "afterUpload": {
+      "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "State": "Seeding",
+      "Size": "3 MiB",
+      "Progress": "100%",
+      "Ratio": "1.00",
+      "Downloaded": "3 MiB",
+      "Uploaded": "3 MiB",
+      "Queue position": "1",
+      "Speed": "0 B/s / 0 B/s",
+      "Added": "Dec 29, 2026, 3:13 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
+    },
+    "rawAfterUpload": {
+      "infoHash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "name": "Verify Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer",
+      "queuePosition": 0,
+      "state": "seeding",
+      "forceStart": false,
+      "totalBytes": 3145728,
+      "progressBytes": 3145728,
+      "downloadedBytes": 3153920,
+      "uploadedBytes": 3153920,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 1,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798537434870,
+      "rateLimits": null
+    }
+  }
+}

@@ -21,6 +21,12 @@ packages=""
 manifests=""
 staged_rs="$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs' || true)"
 for file in $staged_rs; do
+    # Vendored patches are excluded from the workspace and linted upstream;
+    # their own manifests are checked through swarm-engine tests and the ADR-0013
+    # rebase procedure, not by per-commit Clippy with the vendor crate's features.
+    case "$file" in
+        vendor/*) continue ;;
+    esac
     dir="$(dirname "$file")"
     while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
         manifest="$dir/Cargo.toml"
@@ -56,9 +62,12 @@ for manifest in $manifests; do
 done
 
 # Prettier on staged files; --ignore-unknown skips binary and unknown types.
-if git diff --cached --name-only --diff-filter=ACMR | grep -q .; then
+# Skip vendor/ up front: its files are ignored by .prettierignore anyway, and
+# passing hundreds of long paths can exceed the Windows command-line limit.
+staged_prettier="$(git diff --cached --name-only --diff-filter=ACMR | grep -v '^vendor/' || true)"
+if [ -n "$staged_prettier" ]; then
     echo "pre-commit: prettier"
-    git diff --cached --name-only --diff-filter=ACMR -z |
+    printf '%s\n' "$staged_prettier" | tr '\n' '\0' |
         xargs -0 pnpm exec prettier --check --ignore-unknown
 fi
 

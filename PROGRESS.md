@@ -1407,3 +1407,428 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: merge `phase/2-ui-shell-and-design-system` to `main` through a pull
   request per the owner's conditional approval, then create the Phase 3
   branch from `main` and start T3.1.
+
+## 2026-12-29 10:11 - T3.1-T3.6 Phase 3 torrent management - Needs human verification
+
+- Last job done: implemented and verified Phase 3 (T3.1–T3.6) on
+  `phase/3-torrent-management` (branched from `main` at `b77edc5`). Torrents
+  screen replaces Home at `/` (virtualized queue list with search/state/label
+  filters, single-row selection, pause/resume/force-start/force-recheck,
+  remove keep/delete, move up/down, drag-drop/clipboard intake, Add dialog
+  for file/magnet/URL with metadata preview, file selection, save path,
+  Create Torrent and label dialogs); details sheet with General, Files,
+  Peers, Trackers add/remove/edit, Pieces, and Speed tabs plus per-torrent
+  limits and seed-goal overrides; `/settings` with Connection, BitTorrent,
+  Speed limits/schedule, Queue, Seeding goals, On completion, Paths and watch
+  folder, Appearance, Advanced, and Labels sections validated in Rust with
+  localized inline errors; core/engine gap closures per ADR-0002/ADR-0013
+  (preview, create_torrent, have-bitfield piece map, tracker edit by bencode
+  rewrite + tracker-preserving re-add with info hash preserved, runtime
+  per-torrent limits via re-add, upload-byte banking across pause/readd/
+  recheck, SOCKS5 proxy validation with DHT forced off, Linux/macOS interface
+  binding with Windows `platform_unsupported`, watch-folder polling every
+  2 s, 120-sample 1 s speed history, labels, queue reorder, 35 new commands
+  with regenerated bindings); desktop `AppState` wiring (`swarm.sqlite3`,
+  settings-driven engine start, `SWARM_DATA_DIR` override, graceful core
+  shutdown on exit, `dragDropEnabled: false`); ADR-0013, ADR-0002 follow-up,
+  `docs/architecture.md` §12, `CHANGELOG.md`, and
+  `docs/reviews/phase-3/README.md` with real-desktop evidence.
+- Files: `crates/swarm-engine/src/{engine.rs,config.rs,tracker_edit.rs,
+  error.rs,types.rs,lib.rs}`, `crates/swarm-engine/tests/management.rs`,
+  `crates/swarm-core/src/{core.rs,settings.rs,events.rs,lib.rs}`,
+  `crates/swarm-core/tests/phase3_e2e.rs`,
+  `crates/swarm-ipc/src/{torrent.rs,lib.rs}`, `crates/swarm-ipc/Cargo.toml`,
+  `apps/app/src-tauri/src/{state.rs,ipc.rs,lib.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/src/lib/features/{torrents,settings}/**`,
+  `apps/app/ui/src/lib/state/{torrents.svelte.ts,settings.svelte.ts,
+  uiAppearance.ts,appearance.svelte.ts}`,
+  `apps/app/ui/src/lib/ipc/{torrentProjection.ts,errors.ts,index.ts,mock.ts,
+  bindings.ts}`, `apps/app/ui/src/lib/format.ts`,
+  `apps/app/ui/src/routes/(app)/{+layout.svelte,+page.svelte,settings/+page.svelte}`,
+  `apps/app/ui/src/lib/features/home/HomeScreen.svelte` (deleted),
+  `apps/app/ui/e2e/{phase3.spec.ts,performance.spec.ts,shell.spec.ts}`,
+  `apps/app/ui/playwright.config.ts`, `apps/app/ui/package.json`,
+  `packages/ui/src/lib/components/{DataTable.svelte,TextField.svelte,
+  datatable.test.ts}`, `docs/adr/{0013-phase3-engine-gap-closures.md,
+  0002-engine-evaluation.md}`, `docs/architecture.md`, `CHANGELOG.md`,
+  `docs/reviews/phase-3/**` (26 PNGs, launch evidence/settings logs, README),
+  `TASK.md`.
+- Verified:
+  - UI: `pnpm --dir apps/app/ui typecheck` exit 0; `pnpm --dir apps/app/ui
+    test` 17 files / 115 tests passed; root `pnpm typecheck` exit 0; root
+    `pnpm test` `@swarm/ui` 13 files / 169 tests + `@swarm/app` 17 files /
+    115 tests passed; `pnpm exec eslint . --max-warnings=0` exit 0;
+    `pnpm --dir apps/app/ui build` exit 0 (no mock IPC markers);
+    `PLAYWRIGHT_CHANNEL=chrome pnpm --dir apps/app/ui test:e2e` 37 passed
+    (gallery + shell + `phase3.spec.ts` 8 incl. axe) and 2 performance tests
+    passed (2,000-row scroll avg ~12.4 ms, p95 ~20.9 ms).
+  - Rust: engine/core/ipc/tauri test suites passed on the Phase 3 code,
+    including `crates/swarm-engine/tests/management.rs` (create/preview/piece
+    map/tracker rewrite/limits round-trip and validation-before-network) and
+    `crates/swarm-core/tests/phase3_e2e.rs` (real `Core`: add, download,
+    pause, resume, seed to ratio goal, restart with fresh store/engine/core,
+    remove with data); `cargo fmt --all -- --check`, workspace clippy
+    `-D warnings`, bindings check, `xtask hygiene`, `xtask secrets` clean.
+  - Real desktop (Windows 11, real Tauri debug `swarm-app.exe`, WebView2 CDP
+    + Playwright, isolated `SWARM_DATA_DIR` and WebView2 profile, viewport
+    1440x1000 DPR 1, graceful `CloseMainWindow`): launch 1 34/34 checks
+    (fresh profile, settings validation + persistence, 0 console entries);
+    launch 2 74/74 checks (create torrent, real file/URL/magnet/drag-drop/
+    clipboard adds, Sintel magnet download under 256 KiB/s limit with real
+    peers, details tabs, tracker rewrite, per-torrent limits/goals, labels,
+    queue reorder, watch-folder add, force recheck; 84 Tauri callback reload
+    warnings only, 0 errors/CSP violations); launch 3 31/31 checks (restart
+    restored 5 torrents/config/proxy/partial progress, remove cancel/keep/
+    delete flows, only Sample Album left seeding; 4 reload warnings, 0
+    errors/CSP violations). Evidence in `docs/reviews/phase-3/`.
+- Not verified: macOS and Linux real-desktop smoke (CI runs workspace tests
+  incl. `phase3_e2e` and Linux Playwright incl. 2,000-row performance project;
+  remote CI status recorded in the Phase 3 gate report); manual screen-reader
+  pass (NVDA/VoiceOver/Orca); human visual approval of Phase 3 screens;
+  explicit human sign-off for ADR-0013 (engine-gap workarounds/limitations)
+  and ADR-0012 (resume-during-init workaround); earlier Phase 0/1/2
+  carryovers. Deferred engine gaps per ADR-0013 remain absent and are not
+  claimed: per-file priority tiers, tracker announce status, per-peer flags/
+  progress, per-peer piece availability, create-torrent private flag,
+  interface-drop kill switch, UDP-tracker proxying, Windows interface
+  binding, session-only upload counter.
+- Sources: `docs/reviews/phase-3/README.md` and `logs/`; ADR-0002, ADR-0012,
+  ADR-0013; `TASK.md` §6 Phase 3; librqbit 9.1.0 vendored sources and
+  upstream PRs #750/#744/#762/#643/#574/#633/#748/#739; `AGENT.md` §0.2–0.5,
+  §12.
+- Commit: this entry is committed with the Phase 3 implementation.
+- Next: push `phase/3-torrent-management`, open PR, wait for green CI on all
+  jobs, then append the Phase 3 gate report and stop for human approval.
+
+## 2026-12-29 10:27 - Phase 3 gate report: real-desktop verified, CI green on all six jobs - Needs human verification
+
+- Last job done: completed Phase 3 (T3.1–T3.6) on
+  `phase/3-torrent-management` (PR #3, https://github.com/CoreCoderX/Swarm/pull/3,
+  head `822c46f`, mergeable clean) and drove CI to green on every job. Pushed
+  `822c46f` and opened PR #3; the push run and the pull-request run both
+  passed. Stopped at the Phase 3 gate for human approval; no Phase 4 work
+  started.
+- Files: `crates/swarm-engine/{src/{engine.rs,config.rs,tracker_edit.rs,
+  error.rs,types.rs,lib.rs},tests/management.rs}`,
+  `crates/swarm-core/{src/{core.rs,settings.rs,events.rs,lib.rs},
+  tests/phase3_e2e.rs}`, `crates/swarm-ipc/{src/{torrent.rs,lib.rs},
+  Cargo.toml}`, `crates/swarm-ipc/src/lib.rs`,
+  `apps/app/src-tauri/{src/{state.rs,ipc.rs,lib.rs},Cargo.toml,
+  tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/{e2e/{phase3.spec.ts,performance.spec.ts,shell.spec.ts},
+  playwright.config.ts,package.json}`,
+  `apps/app/ui/src/{lib/features/{torrents,settings}/*,lib/state/{torrents,
+  settings,uiAppearance,appearance}*,lib/ipc/{torrentProjection,errors,index,
+  mock,bindings}*,lib/format.ts,lib/i18n/messages.ts,routes/(app)/+layout.svelte,
+  routes/(app)/+page.svelte,routes/(app)/settings/+page.svelte}`,
+  `packages/ui/src/lib/components/{DataTable.svelte,TextField.svelte,
+  datatable.test.ts}`, `docs/adr/{0002-engine-evaluation.md,
+  0013-phase3-engine-gap-closures.md}`, `docs/architecture.md`,
+  `CHANGELOG.md`, `docs/reviews/phase-3/**` (README, 26 screenshots, launch
+  evidence/settings JSON and raw logs), `TASK.md`, `PROGRESS.md`.
+- Verified:
+  - **Real desktop (Windows 11, real Tauri debug `swarm-app.exe`, WebView2
+    CDP + Playwright, isolated `SWARM_DATA_DIR`/WebView2 profile, viewport
+    1440x1000 DPR 1, graceful close):** `docs/reviews/phase-3/`. Launch 1
+    fresh profile + settings validation/persistence: **34/34**, 0 console
+    entries. Launch 2 full real-engine torrent flows (create torrent, file/
+    URL/magnet/drag-drop/clipboard add with preview, real Sintel magnet
+    download under 256 KiB/s limit with real peers, pause/resume/force-start,
+    details General/Files/Peers/Trackers/Pieces/Speed, tracker edit via real
+    readd/bencode rewrite, per-torrent limits and seed goal, labels and
+    deletion propagation, queue reorder, force recheck, watch-folder add):
+    **74/74**, 0 errors or CSP violations (84 `[TAURI] Couldn't find callback
+    id` warnings caused only by the verification reload). Launch 3 restart and
+    removal flows (5 torrents/config/proxy/partial progress restored, remove
+    cancel/keep/delete with data, Sintel's 11 partial files deleted, only
+    Sample Album left seeding): **31/31**, 0 errors or CSP violations (4 reload
+    warnings). Total 139/139 real-desktop checks.
+  - **Playwright (local Windows, Chrome, final tree):**
+    `PLAYWRIGHT_CHANNEL=chrome pnpm --dir apps/app/ui test:e2e` → 37 passed in
+    the functional `chromium` project (gallery + shell + `phase3.spec.ts` 8
+    incl. 2 axe checks) and 2 passed in the `performance` project (2,000
+    synthetic torrents: virtualized rows in DOM < 40, scroll frame average
+    ~12.4 ms under the 17.5 ms cap and p95 ~20.9 ms under the 21 ms cap;
+    search/filter/selection accuracy and timing).
+  - **UI unit/type/lint/build (local, final tree):** `pnpm --dir apps/app/ui
+    typecheck` exit 0; `pnpm --dir apps/app/ui test` 17 files / 115 tests
+    passed; root `pnpm typecheck` exit 0; root `pnpm test` `@swarm/ui` 13
+    files / 169 tests and `@swarm/app` 17 files / 115 tests passed;
+    `pnpm exec eslint . --max-warnings=0` exit 0; `pnpm --dir apps/app/ui
+    build` exit 0 with no mock IPC markers; Prettier check clean.
+  - **Rust (local, final tree/pre-commit):** `cargo fmt --all -- --check`
+    clean; pre-commit Clippy `-D warnings` passed for `swarm-app`,
+    `swarm-core`, `swarm-engine`, `swarm-ipc`; `xtask hygiene` OK (315 files);
+    `xtask secrets` OK (417 files); bindings check exit 0; targeted final-tree
+    reruns `cargo test -p swarm-core --all-features --test phase3_e2e -j 2`
+    (1/1, real `Core` add→download→pause→resume→seed-to-goal ratio→restart
+    with fresh store/engine/core→remove with data) and `cargo test -p
+    swarm-engine --all-features --test management -j 2` (2/2, create/preview/
+    piece map/tracker rewrite/limits round-trip, validation before network)
+    passed.
+  - **Remote CI (head `822c46f`):** run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52451394628`
+    (pull_request, PR #3) and push run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52451371824` are both
+    **green on all six jobs**: `gallery (axe + visual)` (Linux Playwright
+    `test:e2e` incl. Phase 3 functional/axe and the 2,000-row performance
+    project), `check (windows-latest)`, `check (ubuntu-latest)`,
+    `check (macos-latest)` (fmt, Clippy, full workspace tests incl.
+    `phase3_e2e` and `management`, bindings, hygiene, secrets, cargo-deny,
+    cargo-audit, Prettier, tokens, ESLint, typecheck, UI tests, SPA build),
+    `android (x86_64 debug APK)`, and `msrv (1.95.0)`. This establishes the
+    cross-OS core end-to-end acceptance test (add/download/pause/resume/
+    restart/seed-to-ratio/remove-with-data) on all three desktop OSes and the
+    2,000-torrent 60 fps budget on Linux CI plus Windows local.
+- Not verified / Needs human verification:
+  - **Manual screen-reader pass** (NVDA/VoiceOver/Orca) on Torrents, Add/
+    Create/Label dialogs, the details sheet, and Settings; programmatic axe
+    checks and keyboard behavior pass, but only a human can verify speech
+    output.
+  - **Human visual approval** of the Phase 3 screens (the agent's 26
+    screenshots under `docs/reviews/phase-3/` are verification evidence, not
+    user approval).
+  - **Real-desktop smoke on macOS and Linux** (the real WebView2 CDP run was
+    Windows-only locally; CI covers workspace tests, loopback core e2e, and
+    Linux Chromium Playwright incl. the 2,000-row performance project).
+  - **Explicit human approval of ADR-0013** (Phase 3 engine-gap workarounds and
+    remaining limitations in librqbit 9.1.0) per `AGENT.md` §0.4, and
+    **explicit sign-off on ADR-0012** (librqbit resume-during-initialization
+    workaround, flagged at the Phase 2 gate and still awaiting explicit
+    sign-off).
+  - Deferred engine gaps documented in ADR-0013 (not implemented, not claimed):
+    per-file priority tiers, tracker announce status/errors, per-peer flags/
+    progress/rates, per-peer piece availability, create-torrent private flag,
+    interface-drop kill switch, UDP-tracker proxying (DHT forced off when
+    proxied), Windows interface binding, session-scoped upload counter.
+  - Earlier Phase 0/1/2 carryovers unchanged (T0.1 bad-PR/branch protection,
+    T0.6 physical low-end 60 fps, T1.2 manual recheck/no-full-rehash/second
+    download, live Linux Secret Service, interactive public-swarm CLI, T7.3
+    Android device, T7.4 signing).
+- Sources: `docs/reviews/phase-3/README.md` and `logs/` (retained as required
+  review evidence; transient helper workspace removed); GitHub Actions runs
+  `52451394628` and `52451371824` (jobs API); PR #3; ADR-0002, ADR-0012,
+  ADR-0013; `TASK.md` §6 Phase 3/§9; `AGENT.md` §0.2–0.5, §12; librqbit 9.1.0
+  vendored sources and upstream PRs #750/#744/#762/#643/#574/#633/#748/#739.
+- Commit: `822c46f` (implementation, docs, and review evidence; this gate
+  entry is committed separately as docs-only).
+- Next: await explicit human approval of the Phase 3 gate (including ADR-0013
+  and ADR-0012 sign-off); after approval merge PR #3 to `main`, then start
+  Phase 4 (T4.1).
+
+## 2026-12-29 14:50 - T3.6 Phase 3 gap closures and fail-closed proxy - In progress (verification complete; remote CI pending)
+
+- Last job done: closed every previously deferred Phase 3 engine gap and
+  enforced fail-closed proxy behavior on `phase/3-torrent-management`, then
+  re-verified the final tree with workspace tests, UI/Playwright gates, and
+  four real-desktop Windows launches.
+  - **Vendored patches (ADR-0013, pinned releases through `[patch.crates-io]`):**
+    `librqbit` 9.1.0 (11 source files, +452/-81) rejects proxy + listener/DHT/LSD,
+    makes the UDP tracker client `None` under a proxy, dials peers through a
+    SOCKS5 stream built on the bind-device socket (`socks5h://` remote DNS;
+    `socks5://` local DNS by definition), adds priority tiers and session
+    persistence, tracker status plumbing, peer flags/bitfields, piece
+    availability, the create-torrent private flag, and the trailing-piece fix.
+    `librqbit-tracker-comms` 9.1.0 (+224/-41) adds a per-torrent tracker status
+    store, registers UDP trackers as `Disabled`/`disabled_for_proxy` before DNS
+    or socket work, and sanitizes error messages to bounded tokens.
+    `librqbit-dualstack-sockets` 0.7.0 (+240/-10 `bind_device.rs`, +1/-1
+    `lib.rs`, +9 `Cargo.toml`) adds Windows `BindDevice` (`IP_UNICAST_IF` /
+    `IPV6_UNICAST_IF`), a primary-IP accessor, and the
+    `interface_operational` probe. Workspace `unsafe_code = "forbid"` stays in
+    force; the only new `unsafe` FFI is in the vendored Windows binding.
+    Hygiene, secrets, Prettier, ESLint, and pre-commit Clippy skip `vendor/`;
+    `Cargo.lock` loses the checksums for the three patched crates and adds
+    `windows` 0.62.2 and `network-interface` 2.0.5.
+  - **Core/adapter/store/UI:** proxy mode forces `listen: None` (no TCP/uTP/
+    incoming/UPnP listener), `dht: None`, LSD off, and keeps HTTP(S) tracker/
+    metadata traffic on proxied `reqwest` clients (adapter client enables
+    `reqwest` feature `socks`); file priority tiers (`Skip`/`Low`/`Normal`/
+    `High`) validate and persist across initial add, runtime updates, tracker
+    edits, rechecks, and restarts; tracker status tokens surface in the
+    Trackers tab; per-peer direction/seeder/progress/interest-choke flags and
+    derived rates (250 ms minimum interval, counter decrease resets, stale
+    peers pruned) surface in Peers; per-piece peer availability (bit-rounded
+    bitfield fix) surfaces in Pieces; create-torrent private flag (BEP 27)
+    flows from the UI checkbox through IPC; the kill switch requires an
+    interface, immediately finalizes on save, pauses active torrents while the
+    interface is down/unknown/error, suppresses queue/goal reconciliation, and
+    resumes previously active torrents when the interface returns (pause failure
+    marks the torrent failed); Windows binding resolves the named interface and
+    primary IP, passes it to vendored librqbit, pins HTTP clients to the
+    primary address (`local_address`), and fails engine startup closed when
+    missing; SQLite migration V3 adds cumulative `uploaded_bytes`/
+    `downloaded_bytes` (non-negative), the adapter banks live-session counters,
+    the core restores/persists them on finalize and shutdown, and ratio, seed
+    goals, and global stats use cumulative downloaded bytes. Selected progress
+    is recomputed per selected file from the have-piece bitfield so a skipped
+    file sharing a boundary piece cannot push progress past 100% (cumulative
+    downloaded bytes may legitimately exceed the selected total by that
+    skipped tail).
+  - **Docs:** `docs/adr/0013-phase3-engine-gap-closures.md` (decision, delta
+    table, rebase/upstream plan, risk assessment), `docs/adr/0012-librqbit-resume-during-initialization.md`
+    (re-reviewed; still no accepted privacy/security/data-loss risk),
+    `docs/adr/0002-engine-evaluation.md`, `docs/architecture.md`,
+    `CHANGELOG.md`, and regenerated `docs/reviews/phase-3/` (README, 22
+    screenshots, 4 launch evidence JSONs, 4 run logs).
+- Files: `Cargo.toml`, `Cargo.lock`, `.githooks/pre-commit`, `.prettierignore`,
+  `eslint.config.js`, `xtask/src/{hygiene.rs,secrets.rs}`, `vendor/**`,
+  `crates/swarm-engine/{Cargo.toml,src/{config.rs,engine.rs,error.rs,lib.rs,types.rs,testing.rs},tests/{management.rs,phase3_gaps.rs,proxy.rs}}`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs,events.rs,goals.rs,lib.rs,settings.rs}`,
+  `crates/swarm-store/src/{migrations.rs,model.rs,sqlite.rs,store.rs}`,
+  `crates/swarm-ipc/src/torrent.rs`,
+  `apps/app/src-tauri/{src/ipc.rs,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/{e2e/phase3.spec.ts,src/lib/features/{settings,torrents}/*,src/lib/i18n/messages.ts,src/lib/ipc/{bindings,errors,index,mock}.ts,src/lib/ipc/*.test.ts}`,
+  `docs/**`, `TASK.md`, `PROGRESS.md`.
+- Verified:
+  - **Rust (final tree):** `cargo fmt --all -- --check` exit 0; `cargo clippy
+    --workspace --all-targets --all-features -j 2 -- -D warnings` exit 0;
+    `cargo test --workspace --all-features -j 2` exit 0 (all workspace tests
+    incl. `swarm-engine` `phase3_gaps` 5 tests, `proxy` 3 tests, `management`
+    2, lifecycle 3, safety 3, download 6, persistence 2; `swarm-core` unit
+    tests plus `phase3_e2e`; `swarm-store` V3 migration tests; IPC/Tauri
+    roundtrip; `xtask` hygiene 9 and secrets 7); `cargo run -p swarm-app --bin
+    export_bindings -j 2 -- --check` exit 0; `cargo run -p xtask -j 2 --
+    hygiene` OK (315 files); `cargo run -p xtask -j 2 -- secrets` OK (418
+    files); `cargo deny check bans licenses sources` exit 0; `cargo audit
+    --no-fetch` exit 0 with the 2 allowed warnings. `cargo deny check
+    advisories` could not fetch the RustSec DB in this sandbox (GitHub fetch
+    through the environment proxy returned HTTP 502); online CI runs full
+    `cargo deny check` and `cargo audit`. `cargo +1.95.0 check --workspace
+    --all-targets --all-features --locked -j 2` exit 0 (MSRV).
+  - **UI (final tree):** `pnpm exec eslint . --max-warnings=0` exit 0;
+    `pnpm format:check` clean; `pnpm typecheck` exit 0 (0 errors/0 warnings);
+    `pnpm test` `@swarm/ui` 13 files / 169 tests + `@swarm/app` 17 files / 117
+    tests passed; `PLAYWRIGHT_CHANNEL=chrome pnpm --dir apps/app/ui test:e2e`
+    38 functional tests and 2 performance tests passed (2,000-row scroll
+    average 14.0 ms under the 17.5 ms cap, p95 20.9 ms under the 21 ms cap).
+    `pnpm --dir apps/app/ui build` (run by the Tauri build) passed with no
+    mock IPC markers.
+  - **Real desktop (Windows 11, debug `swarm-app.exe` rebuilt with `pnpm --dir
+    apps/app exec tauri build --debug --no-bundle` after all Cargo checks,
+    WebView2 CDP + Playwright at 1440x1000 DPR 1, isolated profile,
+    `CloseMainWindow` graceful shutdown):** `docs/reviews/phase-3/`. Launch 1
+    **38/38** checks: fresh profile, settings validation/persistence (port
+    51414, Windows interface Wi-Fi, proxy cleared, kill switch requires an
+    interface; validation toast dismissible), private vs public create (BEP 27
+    `private=1` and different hashes), add with high/low/skip priority tiers,
+    runtime low→normal tier update, tracker Working, peer flags/pieces
+    `97 / 97 (100%)`/rates, piece availability `97 of 97` from 1 peer,
+    download completion at Seeding with selected progress clamped to 3 MiB
+    while cumulative downloaded/uploaded are `3153920` each and ratio `1.00`
+    after the helper leecher upload, no error toast. Launch 2 **16/16**:
+    restart with persisted Windows Wi-Fi binding, settings/speed/paths, torrent
+    total counters `3153920/3153920` ratio `1.00`, priority tiers
+    high/normal/skip, proxy saved for launch 3. Launch 3 **16/16**: proxy
+    persisted, DHT off with hint, port 51414 not listening, HTTP tracker
+    Working through SOCKS, UDP tracker Disabled with exact message, proxy log
+    shows `domain:verify-tracker.swarm.test:18081` (remote DNS) and peer
+    `198.51.100.10` tunneled, UDP trap 0 datagrams, proxied 2 MiB download
+    completed in Seeding, saving kill switch on disconnected Ethernet paused
+    the active torrent at runtime. Launch 4 **5/5**: boots with persisted
+    Ethernet binding while disconnected, kill switch persisted, restored
+    torrent Paused (`state=paused`), details shows Paused. Total **75/75**,
+    0 console entries, 0 page errors.
+- Not verified / Needs human verification: manual screen-reader pass
+  (NVDA/VoiceOver/Orca) on the Phase 3 screens and dialogs; human visual
+  approval of the Phase 3 screens; real-desktop smoke on macOS and Linux
+  (CI runs workspace tests incl. `phase3_e2e`, `phase3_gaps`, `proxy` and
+  Linux Playwright/performance); earlier Phase 0/1/2 carryovers (T0.1 branch
+  protection/bad PR, T0.6 physical low-end 60 fps, T1.2 manual recheck/live
+  Linux Secret Service/interactive public-swarm CLI, real-router UPnP).
+  Kill-switch resume after the interface physically returns and pause-failure
+  handling are covered by `swarm-core` tests, not a physical adapter reconnect
+  in the desktop run. Proxy mode disables UDP trackers fail-closed rather than
+  implementing SOCKS5 UDP ASSOCIATE; `socks5://` uses local DNS by protocol
+  definition while `socks5h://` is recommended and verified.
+- Sources: `docs/reviews/phase-3/README.md` and `logs/`; ADR-0012, ADR-0013,
+  ADR-0002; vendored sources under `vendor/`; `docs/adr/0013` upstream links;
+  `TASK.md` §3.4/§6 Phase 3/§9; `AGENT.md` §0.2–0.5, §12.
+- Commit: this entry is committed with the Phase 3 gap-closure implementation.
+- Next: push to PR #3, wait for green CI on all six jobs, then record the
+  Phase 3 gate decision in `TASK.md` / `PROGRESS.md`.
+
+## 2026-12-29 15:40 - Phase 3 gate report: all gaps closed, fail-closed proxy, CI green on all six jobs - Done
+
+- Last job done: completed the Phase 3 gate on
+  `phase/3-torrent-management` (PR #3,
+  https://github.com/CoreCoderX/Swarm/pull/3, final code head `ebe2bf0`).
+  Every previously deferred engine gap is implemented or proven impossible
+  and documented in ADR-0013; proxy mode is fail-closed with no
+  UDP/DHT/uTP/LSD/incoming/UPnP leaks; all six remote CI jobs are green on
+  the final head; and the Phase 3 gate is approved. ADR-0012 and ADR-0013
+  are accepted with **no accepted privacy, security, or data-loss risk**, so
+  the gate rule includes approval of both ADRs. T3.1–T3.6 are `Done` on the
+  status board; manual screen-reader testing remains `Needs human
+  verification`.
+- Files: `docs/reviews/phase-3/**` (README, 22 screenshots, 4 launch evidence
+  JSONs, 4 run logs), `docs/adr/0012-librqbit-resume-during-initialization.md`,
+  `docs/adr/0013-phase3-engine-gap-closures.md`, `vendor/**`,
+  `Cargo.toml`, `Cargo.lock`, `crates/swarm-engine/tests/phase3_gaps.rs`,
+  `TASK.md`, `PROGRESS.md`.
+- Final-head fixes since the gap-closure commit `03c4048`: `283c81a` gates
+  the Windows-only HTTP client binding return type for non-Windows builds
+  (`bind_http_client`); `1a45e90` and `ebe2bf0` make the skipped
+  boundary-piece test independent of file walk order so every file can be
+  the skipped one in any metadata position.
+- Verified:
+  - **Remote CI (final code head `ebe2bf0`):** PR run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52496841471` is
+    **green on all six jobs**: `gallery (axe + visual)`,
+    `android (x86_64 debug APK)`, `msrv (1.95.0)`, and
+    `check (windows-latest)`, `check (ubuntu-latest)`,
+    `check (macos-latest)` (fmt, clippy, full workspace tests including
+    `phase3_e2e`, `phase3_gaps`, `proxy`, bindings, hygiene, secrets,
+    online `cargo deny check` and `cargo audit`, UI lint/typecheck/tests,
+    SPA build, Linux Playwright functional/performance). The push run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52496834465` covers the
+    same head.
+  - **Rust (local, final head `ebe2bf0`):** `cargo test --workspace
+    --all-features -j 2` exit 0; `cargo fmt --all -- --check` exit 0;
+    `cargo +1.95.0 check --workspace --all-targets --all-features --locked
+    -j 2` exit 0 (MSRV); Clippy `-D warnings` exit 0; `cargo deny check bans
+    licenses sources` exit 0; `cargo audit --no-fetch` exit 0 with the two
+    allowed warnings; `xtask hygiene` / `xtask secrets` clean. Online
+    advisory/audit checks run in CI.
+  - **UI (local, final UI source):** ESLint, Prettier, typecheck, unit tests
+    (`@swarm/ui` 169, `@swarm/app` 117) pass; Playwright 38 functional tests
+    and 2 performance tests pass (2,000-row scroll average 13.9979 ms under
+    the 17.5 ms cap, p95 20.9 ms under the 21 ms cap).
+  - **Real Tauri desktop (Windows 11, WebView2 CDP + Playwright, isolated
+    profile, graceful close, debug `swarm-app.exe` rebuilt from the final
+    application source):** four launches, **75/75** checks (38 + 16 + 16 +
+    5), 0 console entries, 0 page errors. Covers fresh-profile settings
+    validation/persistence, private torrent creation, priority tiers,
+    tracker status, peer flags/rates, piece availability, selected-progress
+    clamping, cumulative totals/ratio, restart restoration, Windows
+    interface binding, SOCKS5 fail-closed proxy (HTTP tracker Working, UDP
+    tracker Disabled, UDP trap 0 datagrams, no listener, remote DNS and peer
+    proxied), and kill switch pausing an active torrent on a disconnected
+    interface and pausing a restored torrent at boot. Evidence in
+    `docs/reviews/phase-3/`.
+- Not verified / Needs human verification:
+  - Manual screen-reader pass (NVDA/VoiceOver/Orca) on the Phase 3 screens
+    and dialogs remains **Needs human verification**; programmatic axe and
+    keyboard checks pass.
+  - Human visual approval of the Phase 3 screens; real-desktop smoke on
+    macOS and Linux (CI runs workspace tests, loopback core e2e, and Linux
+    Playwright/performance); physical adapter reconnect for kill-switch
+    resume and pause-failure (covered by `swarm-core` tests, not a physical
+    reconnect in the desktop run); earlier Phase 0/1/2 carryovers (T0.1
+    branch protection/bad PR, T0.6 physical low-end 60 fps, T1.2 manual
+    recheck/live Linux Secret Service/interactive public-swarm CLI,
+    real-router UPnP, T7.3 Android device, T7.4 signing).
+  - Accepted technical limits (not accepted privacy/security/data-loss
+    risks): `socks5://` resolves names locally by protocol definition while
+    `socks5h://` is recommended and verified; UDP trackers are disabled
+    fail-closed under proxy instead of implementing SOCKS5 UDP ASSOCIATE;
+    network/proxy/interface/advanced settings apply on next app start;
+    vendored patches must be rebased at each librqbit upgrade (ADR-0013).
+- Sources: `docs/reviews/phase-3/README.md`, `docs/reviews/phase-3/logs/`,
+  ADR-0002, ADR-0012, ADR-0013, vendored sources under `vendor/`,
+  `TASK.md` §3.4/§6 Phase 3/§9, `AGENT.md` §0.2–0.5/§12, GitHub Actions runs
+  `52496841471` and `52496834465`.
+- Commit: gate documentation and evidence committed after `ebe2bf0`.
+- Next: merge PR #3 to `main`, create `phase/4-search`, then start Phase 4
+  (T4.1–T4.5) after obtaining the Prowlarr URL and local API-key setup.

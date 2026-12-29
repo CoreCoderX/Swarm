@@ -1,0 +1,29 @@
+MODE launch3 base=C:/Users/sivap/AppData/Local/Temp/opencode/phase3-gap-verify/run
+=== launch3: SOCKS5 proxy fail-closed, proxied tracker+peer, UDP disabled, no listener ===
+[helper] INFO_HASH=f29c8401516132a49648399b727693ba5eb2b979
+[helper] SEEDER_ADDR=127.0.0.1:54055
+[helper] READY
+ATTACHED http://tauri.localhost/
+PASS boot: environment under proxy :: {"url":"http://tauri.localhost/","title":"Torrents - Swarm","isTauri":true,"internalsKeys":["plugins"],"hasMetadata":true,"theme":"light","density":"comfortable","viewport":"1440x1000","dpr":1.0000000149011612,"nav":["Torrents","Settings","Gallery","Diagnostics"]}
+PASS proxy: app booted with SOCKS5 proxy persisted :: "Torrents - Swarm"
+PASS proxy: settings restored with DHT off and proxy supporting hint
+PASS proxy: app peer listener port is not listening (incoming disabled) :: {"port":51414,"connected":false}
+PASS proxy: torrent with HTTP + UDP trackers added
+PASS proxy: HTTP tracker reports Working through the SOCKS proxy :: ["Status: Working","Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."]
+PASS proxy: UDP tracker reports Disabled fail-closed :: ["Status: Working","Status: Disabled· UDP trackers are disabled while a SOCKS5 proxy is configured."]
+SCREENSHOT 18-proxy-trackers.png
+PASS proxy: download completed via SOCKS (tracker + peer traffic) :: {"state":"seeding","downloadedBytes":2097152}
+PASS proxy: default download root used on restart :: "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\default\\Proxied Peer"
+SCREENSHOT 19-proxy-details-general.png
+PASS proxy: tracker hostname resolved by the SOCKS proxy (socks5h) :: ["ip:127.0.0.1:59430","domain:verify-tracker.swarm.test:18081","ip:198.51.100.10:54055","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081"]
+PASS proxy: peer connection tunneled through the SOCKS proxy :: ["ip:127.0.0.1:59430","domain:verify-tracker.swarm.test:18081","ip:198.51.100.10:54055","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081","domain:verify-tracker.swarm.test:18081"]
+PASS proxy: HTTP tracker reached through proxy :: ["GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&event=started&port=4240&uploaded=0&downloaded=0&left=2097152&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=491520&left=1605632&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=786432&left=1310720&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1048576&left=1048576&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1310720&left=786432&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1572864&left=524288&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=1835008&left=262144&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1","GET /announce/proxy?info_hash=%F2%9C%84%01Qa2%A4%96H9%9Brv%93%BA%5E%B2%B9y&peer_id=-rQ9100-nd%3F%01Cx%B3%1C%18%19%93%A0&port=4240&uploaded=0&downloaded=2097152&left=0&compact=1&no_peer_id=0&key=4006784436 HTTP/1.1"]
+PASS proxy: UDP tracker trap received zero datagrams :: 0
+PASS proxy: listener stays disabled while proxied :: {"port":51414,"connected":false}
+PASS settings: kill switch enabled on disconnected Windows interface Ethernet, proxy cleared
+PASS kill switch: saving on disconnected Ethernet pauses the active seeding torrent :: {"state":"paused","interface":"Ethernet","name":"Proxied Peer"}
+SCREENSHOT 20-settings-kill-switch-saved.png
+CLOSE CloseMainWindow pid=30836
+CLOSE app exited gracefully
+EVIDENCE C:\Users\sivap\AppData\Local\Temp\opencode\phase3-gap-verify\run\logs\evidence-launch3.json checks=16 failures=0
+SUMMARY 16/16 passed, failures=0

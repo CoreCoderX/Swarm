@@ -21,6 +21,53 @@ const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   "error.ipc.internal": "error.ipc.internal",
   "error.ipc.unavailable": "error.ipc.unavailable",
   "error.ipc.invalid_request": "error.ipc.invalid_request",
+  "error.core.torrent_not_found": "error.core.torrent_not_found",
+  "error.core.torrent_exists": "error.core.torrent_exists",
+  "error.domain.invalid_magnet": "error.domain.invalid_magnet",
+  "error.domain.unsafe_path": "error.domain.unsafe_path",
+  "error.domain.invalid_value": "error.domain.invalid_value",
+  "error.engine.failure": "error.engine.failure",
+};
+
+/** Localized explanations keyed by the `details.rule` tokens Rust emits. */
+const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
+  empty: "error.rule.empty",
+  zero: "error.rule.zero",
+  out_of_range: "error.rule.out_of_range",
+  too_large: "error.rule.too_large",
+  too_long: "error.rule.too_long",
+  too_many: "error.rule.too_many",
+  invalid: "error.rule.invalid",
+  invalid_character: "error.rule.invalid_character",
+  control_character: "error.rule.control_character",
+  relative: "error.rule.relative",
+  encoding: "error.rule.encoding",
+  nul: "error.rule.nul",
+  invalid_root: "error.rule.invalid_root",
+  whitespace: "error.rule.whitespace",
+  unparseable: "error.rule.unparseable",
+  scheme: "error.rule.scheme",
+  missing_host: "error.rule.missing_host",
+  missing_port: "error.rule.missing_port",
+  credentials: "error.rule.credentials",
+  path: "error.rule.path",
+  extra_component: "error.rule.extra_component",
+  interface_required: "error.rule.interface_required",
+  priority_count: "error.rule.priority_count",
+  priority_conflict: "error.rule.priority_conflict",
+  mismatch: "error.rule.mismatch",
+  missing: "error.rule.missing",
+  duplicate: "error.rule.duplicate",
+};
+
+/**
+ * Field-specific overrides for rules whose generic wording names another
+ * protocol (the proxy scheme rule shares its token with tracker validation).
+ */
+const FIELD_RULE_MESSAGE_KEYS: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
+  proxy_url: {
+    scheme: "error.field.proxy_url.scheme",
+  },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -76,4 +123,31 @@ export function errorMessageKey(error: unknown): MessageKey {
 /** Returns the localized user-facing message for an error. */
 export function formatError(error: unknown): string {
   return t(errorMessageKey(error));
+}
+
+/**
+ * Returns a localized, rule-specific message when the error carries a known
+ * `details.rule` token, otherwise falls back to the `message_key` text.
+ *
+ * Used for inline field errors so a rejected field explains what the user can
+ * change instead of the generic invalid-request sentence.
+ */
+export function describeError(error: unknown): string {
+  const normalized = toAppError(error);
+  const rule = normalized.details.rule;
+  if (rule !== undefined) {
+    const field = normalized.details.field;
+    const fieldKey = field === undefined ? undefined : FIELD_RULE_MESSAGE_KEYS[field]?.[rule];
+    const key = fieldKey ?? RULE_MESSAGE_KEYS[rule];
+    if (key !== undefined) {
+      return t(key);
+    }
+  }
+  return formatError(normalized);
+}
+
+/** Returns true when the error names the given backend field in its details. */
+export function errorTargetsField(error: unknown, ...fields: string[]): boolean {
+  const field = toAppError(error).details.field;
+  return field !== undefined && fields.includes(field);
 }

@@ -1,11 +1,13 @@
 # ADR-0012: Work around librqbit 9.1.0 dropping resumes during initialization
 
-- **Status:** Accepted (implemented; flagged for human approval at the Phase 2
-  gate per AGENT.md §0.4 because it is an upstream-bug workaround)
+- **Status:** Accepted (implemented; re-reviewed for the Phase 3 gate. The
+  workaround accepts no privacy, security, or data-loss risk; Phase 3 gate
+  decision recorded in `PROGRESS.md`)
 - **Date:** 2026-12-29
-- **Deciders:** Engineering agent; project owner approval pending
+- **Deciders:** Engineering agent; project owner gate decision
 - **Related tasks:** T1.2 regression fix found during Phase 2 verification
-- **Related ADRs:** ADR-0002 (librqbit 9.1.0 engine and documented gaps)
+- **Related ADRs:** ADR-0002 (librqbit 9.1.0 engine and documented gaps),
+  ADR-0013 (vendored patches to librqbit 9.1.0)
 
 ## Context
 
@@ -39,10 +41,13 @@ With no `peer_rx` there are no tracker announces, no peers and no progress.
 
 ## Options considered
 
-1. **Pin a patched librqbit fork or patch the crate.** Rejected: no upstream
-   fix exists in 9.1.0, a vendored patch adds a maintenance and supply-chain
-   burden, and the queue path can avoid the race without touching the
-   dependency.
+1. **Pin a patched librqbit fork or patch the crate.** Rejected for this bug:
+   no upstream fix exists in 9.1.0, a vendored patch adds a maintenance and
+   supply-chain burden, and the queue path can avoid the race without touching
+   the dependency. (Phase 3 later carries small vendored patches for unrelated
+   engine gaps under ADR-0013, but they deliberately do not touch the
+   `start`/`unpause` initialization path, and the pinned version remains
+   9.1.0.)
 2. **Retry `unpause` with delays until the state becomes `Live`.** Rejected:
    timing-dependent, fire-and-forget polling, and could still race or mask
    real failures.
@@ -67,8 +72,9 @@ does not outlive the session.
 
 Adopt option 4 in `crates/swarm-engine/src/engine.rs`. Because librqbit 9.1.0
 is fixed by D3 and the workaround compensates for a reproducible upstream race
-that has no error surface, it is recorded here for human approval as required
-by AGENT.md §0.4.
+that has no error surface, it is recorded here for review. It accepts no
+privacy, security, or data-loss risk: it only delays the backend unpause until
+the initial check settles and cancels on any later user action or shutdown.
 
 ## Consequences
 
@@ -88,10 +94,10 @@ by AGENT.md §0.4.
 
 ## Evidence and sources
 
-- librqbit 9.1.0 source under
-  `C:\Users\sivap\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\librqbit-9.1.0\src\`:
-  `session.rs:1624` (`unpause`), `torrent_state/mod.rs:338` (`start`),
-  `torrent_state/initializing.rs:76` (`try_start_check`).
+- librqbit 9.1.0 source in `vendor/librqbit/src/` (same upstream code for these
+  functions; the ADR-0013 patches do not change them): `session.rs`
+  (`unpause`), `torrent_state/mod.rs` (`start`),
+  `torrent_state/initializing.rs` (`try_start_check`).
 - `crates/swarm-core/src/core.rs`: `handle_add` adds paused (`:1121`) and
   `reconcile_queue` resumes immediately (`:975`).
 - `crates/swarm-engine/tests/lifecycle.rs`:

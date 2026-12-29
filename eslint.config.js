@@ -131,6 +131,9 @@ export default defineConfig(
       "**/.svelte-kit/**",
       "**/coverage/**",
       "**/target/**",
+      // Vendored librqbit crates (Rust patches) include upstream web UI assets
+      // that are not part of this project's lint surface.
+      "vendor/**",
       "**/gen/**",
       "**/playwright-report/**",
       "**/test-results/**",

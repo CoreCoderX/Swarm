@@ -25,8 +25,12 @@
     onsort?: (columnId: string) => void;
     /** Called on Enter or double-click of a data cell. */
     onrowactivate?: (row: Row, index: number) => void;
+    /** Called when a data cell is clicked or focused, for row selection. */
+    onrowselect?: (row: Row, index: number) => void;
     /** Shown across the table when there are no rows. */
     emptyText?: string;
+    /** Zero-based data row to mark selected; `null` disables row selection. */
+    selectedIndex?: number | null;
     class?: string;
   }
 
@@ -39,7 +43,9 @@
     sort = null,
     onsort,
     onrowactivate,
+    onrowselect,
     emptyText,
+    selectedIndex = null,
     class: className = "",
   }: Props = $props();
 
@@ -99,6 +105,10 @@
       return "none";
     }
     return sort.direction;
+  }
+
+  function isSelected(index: number): boolean {
+    return selectedIndex !== null && index === selectedIndex;
   }
 
   function sortIcon(columnId: string): IconName {
@@ -178,6 +188,11 @@
       if (column?.sortable === true) {
         onsort?.(column.id);
       }
+    } else {
+      const row = rows[cell.row - 1];
+      if (row !== undefined) {
+        onrowselect?.(row, cell.row - 1);
+      }
     }
   }
 
@@ -197,6 +212,12 @@
     if (cell !== null) {
       activeRow = cell.row;
       activeCol = cell.col;
+      if (cell.row > 0) {
+        const row = rows[cell.row - 1];
+        if (row !== undefined) {
+          onrowselect?.(row, cell.row - 1);
+        }
+      }
     }
   }
 
@@ -333,9 +354,10 @@
           {#if row !== undefined}
             {const gridRow = rowIndex + 1}
             <div
-              class="data-table__row"
+              class="data-table__row {isSelected(rowIndex) ? 'data-table__row--selected' : ''}"
               role="row"
               aria-rowindex={gridRow + 1}
+              aria-selected={selectedIndex !== null ? isSelected(rowIndex) : undefined}
               style:grid-template-columns={gridTemplate}
               style:height={`${rowHeight}px`}
               style:transform={`translateY(${rowIndex * rowHeight}px)`}
@@ -428,6 +450,15 @@
     background: color-mix(
       in srgb,
       var(--md-sys-color-on-surface) calc(var(--md-sys-state-hover-opacity) * 50%),
+      var(--md-sys-color-surface)
+    );
+  }
+
+  .data-table__row--selected,
+  .data-table__row--selected:hover {
+    background: color-mix(
+      in srgb,
+      var(--md-sys-color-primary) calc(var(--md-sys-state-focus-opacity) * 100%),
       var(--md-sys-color-surface)
     );
   }

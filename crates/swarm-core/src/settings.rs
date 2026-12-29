@@ -7,10 +7,16 @@
 //! `swarm-store` rejects keys that name secret material, and API keys live in
 //! the OS keychain behind `SecretStore`.
 
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use swarm_domain::Rate;
-use swarm_engine::{MAX_RATE_BPS, RateLimits as EngineRateLimits};
+use swarm_domain::{InfoHash, Rate};
+use swarm_engine::{
+    EngineConfig, ListenMode, MAX_RATE_BPS, RateLimits as EngineRateLimits,
+    validate_interface_name, validate_proxy_url,
+};
 use swarm_store::Store;
 
 use crate::actions::CompletionActions;
@@ -28,6 +34,25 @@ pub const SETTING_SPEED_KEY: &str = "settings.speed.v1";
 pub const SETTING_SEEDING_KEY: &str = "settings.seeding.v1";
 /// Persisted settings key for completion actions (format version 1).
 pub const SETTING_COMPLETION_KEY: &str = "settings.completion.v1";
+/// Persisted settings key for network and proxy settings (format version 1).
+pub const SETTING_NETWORK_KEY: &str = "settings.network.v1";
+/// Persisted settings key for download path settings (format version 1).
+pub const SETTING_PATHS_KEY: &str = "settings.paths.v1";
+/// Persisted settings key for advanced engine settings (format version 1).
+pub const SETTING_ADVANCED_KEY: &str = "settings.advanced.v1";
+/// Persisted settings key for desktop UI preferences (format version 1).
+pub const SETTING_UI_KEY: &str = "settings.ui.v1";
+/// Persisted settings key for the watch folder (format version 1).
+pub const SETTING_WATCH_KEY: &str = "settings.watch.v1";
+/// Persisted settings key for per-torrent seeding-goal overrides (version 1).
+pub const SETTING_SEED_GOALS_KEY: &str = "settings.torrent_seed_goals.v1";
+/// Persisted settings key for per-torrent transfer limit overrides (version 1).
+pub const SETTING_TORRENT_LIMITS_KEY: &str = "settings.torrent_limits.v1";
+
+/// Minimum accepted pending incoming handshake check budget.
+pub const MIN_PENDING_HANDSHAKE_CHECKS: usize = 16;
+/// Maximum accepted pending incoming handshake check budget.
+pub const MAX_PENDING_HANDSHAKE_CHECKS: usize = 65_536;
 
 /// Default alternate download limit (512 KiB/s).
 pub const DEFAULT_ALT_DOWNLOAD_BPS: u64 = 512 * 1_024;
@@ -133,6 +158,260 @@ impl SpeedSettings {
     }
 }
 
+/// Listener transport mode persisted in settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ListenModeSetting {
+    /// Listen on TCP and uTP, falling back to TCP when uTP cannot bind.
+    #[default]
+    TcpAndUtp,
+    /// Listen on TCP only.
+    TcpOnly,
+}
+
+impl ListenModeSetting {
+    /// Converts to the engine's listener mode.
+    #[must_use]
+    pub const fn to_engine(self) -> ListenMode {
+        match self {
+            Self::TcpAndUtp => ListenMode::TcpAndUtp,
+            Self::TcpOnly => ListenMode::TcpOnly,
+        }
+    }
+}
+
+/// Network, BitTorrent and proxy settings applied when the engine starts.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NetworkSettings {
+    /// Fixed listen port, or `None` for an ephemeral port.
+    pub listen_port: Option<u16>,
+    /// Listener transport mode.
+    pub listen_mode: ListenModeSetting,
+    /// Whether DHT is enabled (forced off while a proxy is configured).
+    pub enable_dht: bool,
+    /// Whether tracker announces are enabled.
+    pub enable_trackers: bool,
+    /// Whether local service discovery is enabled.
+    pub enable_local_discovery: bool,
+    /// Whether the listener requests UPnP port forwarding.
+    pub enable_upnp: bool,
+    /// Optional SOCKS5 proxy URL without credentials.
+    pub proxy_url: Option<String>,
+    /// Optional network interface name (Linux, macOS, or Windows).
+    pub bind_device_name: Option<String>,
+    /// When `true`, all traffic stops (active torrents pause) while the bound
+    /// interface is not operationally up. Requires `bind_device_name`.
+    #[serde(default)]
+    pub kill_switch: bool,
+}
+
+impl Default for NetworkSettings {
+    fn default() -> Self {
+        Self {
+            listen_port: None,
+            listen_mode: ListenModeSetting::TcpAndUtp,
+            enable_dht: true,
+            enable_trackers: true,
+            enable_local_discovery: true,
+            enable_upnp: false,
+            proxy_url: None,
+            bind_device_name: None,
+            kill_switch: false,
+        }
+    }
+}
+
+impl NetworkSettings {
+    /// Validates port, proxy URL and interface name.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if self.listen_port == Some(0) {
+            return Err(CoreError::InvalidInput {
+                field: "listen_port",
+                rule: "zero",
+            });
+        }
+        if let Some(proxy) = &self.proxy_url {
+            map_engine_validation(&validate_proxy_url(proxy))?;
+        }
+        if let Some(interface) = &self.bind_device_name {
+            map_engine_validation(&validate_interface_name(interface))?;
+        }
+        if self.kill_switch && self.bind_device_name.is_none() {
+            return Err(CoreError::InvalidInput {
+                field: "kill_switch",
+                rule: "interface_required",
+            });
+        }
+        Ok(())
+    }
+}
+
+fn map_engine_validation(result: &Result<(), swarm_engine::EngineError>) -> Result<(), CoreError> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(swarm_engine::EngineError::InvalidConfig { field, rule }) => {
+            let field = match *field {
+                "proxy_url" => "proxy_url",
+                "bind_device_name" => "bind_device_name",
+                _ => "network",
+            };
+            Err(CoreError::InvalidInput { field, rule })
+        }
+        Err(_) => Err(CoreError::InvalidInput {
+            field: "network",
+            rule: "invalid",
+        }),
+    }
+}
+
+/// Download path settings applied when the engine starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PathsSettings {
+    /// Default download root; `None` uses the platform default folder.
+    pub download_root: Option<PathBuf>,
+}
+
+impl PathsSettings {
+    /// Validates the download root when set.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if let Some(root) = &self.download_root {
+            validate_setting_directory(root, "download_root")?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_setting_directory(path: &Path, field: &'static str) -> Result<(), CoreError> {
+    let valid = !path.as_os_str().is_empty()
+        && path.is_absolute()
+        && path.to_str().is_some()
+        && !path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir));
+    if valid {
+        Ok(())
+    } else {
+        Err(CoreError::InvalidInput {
+            field,
+            rule: "invalid_root",
+        })
+    }
+}
+
+/// Theme preference persisted by the desktop UI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTheme {
+    /// Light scheme.
+    #[default]
+    Light,
+    /// Dark scheme.
+    Dark,
+    /// AMOLED black scheme.
+    Amoled,
+}
+
+/// Density preference persisted by the desktop UI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiDensity {
+    /// Comfortable spacing.
+    #[default]
+    Comfortable,
+    /// Compact spacing.
+    Compact,
+}
+
+/// Layout direction preference persisted by the desktop UI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiDirection {
+    /// Left-to-right layout.
+    #[default]
+    Ltr,
+    /// Right-to-left layout.
+    Rtl,
+}
+
+/// Desktop appearance preferences.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct UiSettings {
+    /// Color theme.
+    pub theme: UiTheme,
+    /// Spacing density.
+    pub density: UiDensity,
+    /// Layout direction.
+    pub direction: UiDirection,
+}
+
+/// Advanced settings applied when the engine starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdvancedSettings {
+    /// Maximum concurrent pending incoming handshake checks.
+    pub max_pending_incoming_handshake_checks: usize,
+}
+
+impl Default for AdvancedSettings {
+    fn default() -> Self {
+        Self {
+            max_pending_incoming_handshake_checks:
+                swarm_engine::DEFAULT_MAX_PENDING_HANDSHAKE_CHECKS,
+        }
+    }
+}
+
+impl AdvancedSettings {
+    /// Validates the pending handshake check budget.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if !(MIN_PENDING_HANDSHAKE_CHECKS..=MAX_PENDING_HANDSHAKE_CHECKS)
+            .contains(&self.max_pending_incoming_handshake_checks)
+        {
+            return Err(CoreError::InvalidInput {
+                field: "max_pending_incoming_handshake_checks",
+                rule: "out_of_range",
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Watch-folder settings: `.torrent` files dropped into `folder` are added
+/// automatically (polled by the core while sampling).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct WatchSettings {
+    /// Whether the watch folder is active.
+    pub enabled: bool,
+    /// Absolute path of the watched folder.
+    pub folder: Option<PathBuf>,
+    /// Optional explicit output folder for added torrents.
+    pub output_folder: Option<PathBuf>,
+}
+
+impl WatchSettings {
+    /// Validates the watched folder and output folder when set.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if self.enabled && self.folder.is_none() {
+            return Err(CoreError::InvalidInput {
+                field: "watch_folder",
+                rule: "empty",
+            });
+        }
+        if let Some(folder) = &self.folder {
+            validate_setting_directory(folder, "watch_folder")?;
+        }
+        if let Some(output_folder) = &self.output_folder {
+            validate_setting_directory(output_folder, "watch_output_folder")?;
+        }
+        Ok(())
+    }
+}
+
 /// Complete typed application settings owned by the core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
@@ -144,6 +423,16 @@ pub struct AppSettings {
     pub seeding: SeedGoal,
     /// Actions requested when a torrent completes.
     pub completion: CompletionActions,
+    /// Network, BitTorrent and proxy settings (applied at engine start).
+    pub network: NetworkSettings,
+    /// Download path settings (applied at engine start).
+    pub paths: PathsSettings,
+    /// Advanced engine settings (applied at engine start).
+    pub advanced: AdvancedSettings,
+    /// Desktop appearance preferences.
+    pub ui: UiSettings,
+    /// Watch-folder ingestion settings.
+    pub watch: WatchSettings,
 }
 
 impl Default for AppSettings {
@@ -153,6 +442,11 @@ impl Default for AppSettings {
             speed: SpeedSettings::default(),
             seeding: SeedGoal::none(),
             completion: CompletionActions::default(),
+            network: NetworkSettings::default(),
+            paths: PathsSettings::default(),
+            advanced: AdvancedSettings::default(),
+            ui: UiSettings::default(),
+            watch: WatchSettings::default(),
         }
     }
 }
@@ -164,8 +458,43 @@ impl AppSettings {
         self.speed.validate()?;
         self.seeding.validate()?;
         self.completion.validate()?;
+        self.network.validate()?;
+        self.paths.validate()?;
+        self.advanced.validate()?;
+        self.watch.validate()?;
         Ok(())
     }
+}
+
+/// Builds an engine configuration from persisted settings.
+///
+/// `download_root` is the resolved download folder (settings override or
+/// platform default) and `persistence_dir` is the engine persistence folder.
+/// Network, proxy, interface, and advanced options are applied here; changing
+/// them takes effect at the next application start.
+#[must_use]
+pub fn engine_config_from_settings(
+    settings: &AppSettings,
+    download_root: &Path,
+    persistence_dir: Option<&Path>,
+) -> EngineConfig {
+    let mut config = EngineConfig::new(download_root);
+    config.persistence_dir = persistence_dir.map(Path::to_path_buf);
+    let port = settings.network.listen_port.unwrap_or(0);
+    config.listen_addr = std::net::SocketAddr::from(([0, 0, 0, 0], port));
+    config.listen_mode = settings.network.listen_mode.to_engine();
+    config.enable_dht = settings.network.enable_dht;
+    config.enable_trackers = settings.network.enable_trackers;
+    config.enable_local_discovery = settings.network.enable_local_discovery;
+    config.enable_upnp = settings.network.enable_upnp;
+    config.max_pending_incoming_handshake_checks =
+        settings.advanced.max_pending_incoming_handshake_checks;
+    config.proxy_url.clone_from(&settings.network.proxy_url);
+    config
+        .bind_device_name
+        .clone_from(&settings.network.bind_device_name);
+    config.rate_limits = settings.speed.normal.to_engine();
+    config
 }
 
 /// Loads and persists typed settings over the `Store` seam.
@@ -212,11 +541,46 @@ impl SettingsService {
             Some(_) => invalid_section("completion", CompletionActions::default()),
             None => CompletionActions::default(),
         };
+        let network_section =
+            load_section::<NetworkSettings>(store, SETTING_NETWORK_KEY, "network").await?;
+        let network = match network_section {
+            Some(network) if network.validate().is_ok() => network,
+            Some(_) => invalid_section("network", NetworkSettings::default()),
+            None => NetworkSettings::default(),
+        };
+        let paths_section =
+            load_section::<PathsSettings>(store, SETTING_PATHS_KEY, "paths").await?;
+        let paths = match paths_section {
+            Some(paths) if paths.validate().is_ok() => paths,
+            Some(_) => invalid_section("paths", PathsSettings::default()),
+            None => PathsSettings::default(),
+        };
+        let advanced_section =
+            load_section::<AdvancedSettings>(store, SETTING_ADVANCED_KEY, "advanced").await?;
+        let advanced = match advanced_section {
+            Some(advanced) if advanced.validate().is_ok() => advanced,
+            Some(_) => invalid_section("advanced", AdvancedSettings::default()),
+            None => AdvancedSettings::default(),
+        };
+        let ui_section = load_section::<UiSettings>(store, SETTING_UI_KEY, "ui").await?;
+        let ui = ui_section.unwrap_or_default();
+        let watch_section =
+            load_section::<WatchSettings>(store, SETTING_WATCH_KEY, "watch").await?;
+        let watch = match watch_section {
+            Some(watch) if watch.validate().is_ok() => watch,
+            Some(_) => invalid_section("watch", WatchSettings::default()),
+            None => WatchSettings::default(),
+        };
         Ok(AppSettings {
             queue,
             speed,
             seeding,
             completion,
+            network,
+            paths,
+            advanced,
+            ui,
+            watch,
         })
     }
 
@@ -266,6 +630,183 @@ impl SettingsService {
             SETTING_COMPLETION_KEY,
             "completion",
             actions,
+            updated_at_ms,
+        )
+        .await
+    }
+
+    /// Validates and persists the network settings.
+    pub async fn save_network(
+        &self,
+        store: &dyn Store,
+        network: &NetworkSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        network.validate()?;
+        write_section(
+            store,
+            SETTING_NETWORK_KEY,
+            "network",
+            network,
+            updated_at_ms,
+        )
+        .await
+    }
+
+    /// Validates and persists the paths settings.
+    pub async fn save_paths(
+        &self,
+        store: &dyn Store,
+        paths: &PathsSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        paths.validate()?;
+        write_section(store, SETTING_PATHS_KEY, "paths", paths, updated_at_ms).await
+    }
+
+    /// Validates and persists the advanced settings.
+    pub async fn save_advanced(
+        &self,
+        store: &dyn Store,
+        advanced: &AdvancedSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        advanced.validate()?;
+        write_section(
+            store,
+            SETTING_ADVANCED_KEY,
+            "advanced",
+            advanced,
+            updated_at_ms,
+        )
+        .await
+    }
+
+    /// Persists the UI appearance preferences.
+    pub async fn save_ui(
+        &self,
+        store: &dyn Store,
+        ui: &UiSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        write_section(store, SETTING_UI_KEY, "ui", ui, updated_at_ms).await
+    }
+
+    /// Validates and persists the watch-folder settings.
+    pub async fn save_watch(
+        &self,
+        store: &dyn Store,
+        watch: &WatchSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        watch.validate()?;
+        write_section(store, SETTING_WATCH_KEY, "watch", watch, updated_at_ms).await
+    }
+
+    /// Loads persisted per-torrent seeding-goal overrides keyed by info hash.
+    ///
+    /// Invalid keys and invalid goals are ignored so a corrupted entry cannot
+    /// prevent startup.
+    pub async fn load_seed_goal_overrides(
+        &self,
+        store: &dyn Store,
+    ) -> Result<BTreeMap<InfoHash, SeedGoal>, CoreError> {
+        let raw = store.get_setting(SETTING_SEED_GOALS_KEY).await?;
+        let Some(raw) = raw else {
+            return Ok(BTreeMap::new());
+        };
+        let Ok(parsed) = serde_json::from_str::<BTreeMap<String, SeedGoal>>(&raw) else {
+            tracing::warn!(
+                section = "seed_goals",
+                rule = "invalid_value",
+                "ignoring invalid stored settings section"
+            );
+            return Ok(BTreeMap::new());
+        };
+        let mut overrides = BTreeMap::new();
+        for (key, goal) in parsed {
+            if goal.validate().is_ok()
+                && let Ok(info_hash) = key.parse::<InfoHash>()
+            {
+                overrides.insert(info_hash, goal);
+            }
+        }
+        Ok(overrides)
+    }
+
+    /// Persists per-torrent seeding-goal overrides.
+    pub async fn save_seed_goal_overrides(
+        &self,
+        store: &dyn Store,
+        overrides: &BTreeMap<InfoHash, SeedGoal>,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        let mut encoded: BTreeMap<String, SeedGoal> = BTreeMap::new();
+        for (info_hash, goal) in overrides {
+            goal.validate()?;
+            encoded.insert(info_hash.to_hex(), *goal);
+        }
+        write_section(
+            store,
+            SETTING_SEED_GOALS_KEY,
+            "seed_goals",
+            &encoded,
+            updated_at_ms,
+        )
+        .await
+    }
+
+    /// Loads persisted per-torrent transfer limit overrides.
+    ///
+    /// Entries with invalid keys or limits are ignored.
+    pub async fn load_torrent_limits(
+        &self,
+        store: &dyn Store,
+    ) -> Result<BTreeMap<InfoHash, SpeedLimits>, CoreError> {
+        let raw = store.get_setting(SETTING_TORRENT_LIMITS_KEY).await?;
+        let Some(raw) = raw else {
+            return Ok(BTreeMap::new());
+        };
+        let Ok(parsed) = serde_json::from_str::<BTreeMap<String, SpeedLimits>>(&raw) else {
+            tracing::warn!(
+                section = "torrent_limits",
+                rule = "invalid_value",
+                "ignoring invalid stored settings section"
+            );
+            return Ok(BTreeMap::new());
+        };
+        let mut limits = BTreeMap::new();
+        for (key, value) in parsed {
+            if value.validate().is_ok()
+                && !(value.download_bps.get() == 0 && value.upload_bps.get() == 0)
+                && let Ok(info_hash) = key.parse::<InfoHash>()
+            {
+                limits.insert(info_hash, value);
+            }
+        }
+        Ok(limits)
+    }
+
+    /// Persists per-torrent transfer limit overrides.
+    pub async fn save_torrent_limits(
+        &self,
+        store: &dyn Store,
+        limits: &BTreeMap<InfoHash, SpeedLimits>,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        let mut encoded: BTreeMap<String, SpeedLimits> = BTreeMap::new();
+        for (info_hash, value) in limits {
+            value.validate()?;
+            if value.download_bps.get() == 0 && value.upload_bps.get() == 0 {
+                continue;
+            }
+            encoded.insert(info_hash.to_hex(), *value);
+        }
+        write_section(
+            store,
+            SETTING_TORRENT_LIMITS_KEY,
+            "torrent_limits",
+            &encoded,
             updated_at_ms,
         )
         .await
@@ -463,6 +1004,7 @@ mod tests {
                 speed,
                 seeding,
                 completion,
+                ..AppSettings::default()
             }
         );
         for key in [

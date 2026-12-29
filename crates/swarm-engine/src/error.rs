@@ -26,6 +26,8 @@ pub enum EngineOperation {
     AddMagnet,
     /// Adding a torrent from an HTTP(S) URL.
     AddUrl,
+    /// Previews a torrent source without adding it.
+    Preview,
     /// Pausing a torrent.
     Pause,
     /// Resuming a torrent.
@@ -34,6 +36,8 @@ pub enum EngineOperation {
     Remove,
     /// Updating the selected files of a torrent.
     SetFileSelection,
+    /// Updating the per-file priority tiers of a torrent.
+    SetFilePriorities,
     /// Re-checking a torrent's files on disk.
     ForceRecheck,
     /// Opening a byte stream for one file.
@@ -50,6 +54,14 @@ pub enum EngineOperation {
     Peers,
     /// Reading tracker URLs.
     Trackers,
+    /// Replacing a torrent's tracker list.
+    SetTrackers,
+    /// Reading a torrent's piece have-map.
+    PieceMap,
+    /// Replacing a torrent's per-torrent rate limits.
+    SetTorrentRateLimits,
+    /// Creating a `.torrent` file.
+    CreateTorrent,
     /// Stopping the engine session.
     Shutdown,
     /// Subscribing to engine events.
@@ -65,10 +77,12 @@ impl EngineOperation {
             Self::AddTorrent => "add_torrent",
             Self::AddMagnet => "add_magnet",
             Self::AddUrl => "add_url",
+            Self::Preview => "preview",
             Self::Pause => "pause",
             Self::Resume => "resume",
             Self::Remove => "remove",
             Self::SetFileSelection => "set_file_selection",
+            Self::SetFilePriorities => "set_file_priorities",
             Self::ForceRecheck => "force_recheck",
             Self::OpenStream => "open_stream",
             Self::SetRateLimits => "set_rate_limits",
@@ -77,6 +91,10 @@ impl EngineOperation {
             Self::Stats => "stats",
             Self::Peers => "peers",
             Self::Trackers => "trackers",
+            Self::SetTrackers => "set_trackers",
+            Self::PieceMap => "piece_map",
+            Self::SetTorrentRateLimits => "set_torrent_rate_limits",
+            Self::CreateTorrent => "create_torrent",
             Self::Shutdown => "shutdown",
             Self::Subscribe => "subscribe",
         }

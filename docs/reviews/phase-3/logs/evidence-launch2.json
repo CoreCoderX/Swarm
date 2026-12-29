@@ -1,0 +1,208 @@
+{
+  "mode": "launch2",
+  "date": "2026-12-29T09:44:40.609Z",
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "boot: environment",
+      "ok": true,
+      "detail": {
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "hasMetadata": true,
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+      }
+    },
+    {
+      "name": "boot: is Tauri runtime after restart",
+      "ok": true
+    },
+    {
+      "name": "boot: window title after restart",
+      "ok": true,
+      "detail": "Torrents - Swarm"
+    },
+    {
+      "name": "restart: connection settings persisted (port, Wi-Fi interface, no proxy, kill switch off)",
+      "ok": true
+    },
+    {
+      "name": "restart: engine started with persisted Windows Wi-Fi binding",
+      "ok": true,
+      "detail": {
+        "note": "engine startup resolves the Wi-Fi interface and primary IP; a missing interface or IP would abort app setup",
+        "interface": "Wi-Fi"
+      }
+    },
+    {
+      "name": "restart: speed limit persisted",
+      "ok": true
+    },
+    {
+      "name": "restart: default download root persisted",
+      "ok": true
+    },
+    {
+      "name": "restart: downloaded bytes persisted",
+      "ok": true,
+      "detail": {
+        "before": 3153920,
+        "after": 3153920
+      }
+    },
+    {
+      "name": "restart: uploaded bytes persisted",
+      "ok": true,
+      "detail": {
+        "before": 3153920,
+        "after": 3153920
+      }
+    },
+    {
+      "name": "restart: ratio persisted / derived from cumulative totals",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "name": "restart: details Downloaded shows cumulative bytes",
+      "ok": true,
+      "detail": "3 MiB"
+    },
+    {
+      "name": "restart: details Uploaded shows cumulative bytes",
+      "ok": true,
+      "detail": "3 MiB"
+    },
+    {
+      "name": "restart: details Ratio is non-zero",
+      "ok": true,
+      "detail": "1.00"
+    },
+    {
+      "name": "restart: restored general facts",
+      "ok": true,
+      "detail": {
+        "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+        "State": "Seeding",
+        "Size": "3 MiB",
+        "Progress": "100%",
+        "Ratio": "1.00",
+        "Downloaded": "3 MiB",
+        "Uploaded": "3 MiB",
+        "Queue position": "1",
+        "Speed": "0 B/s / 0 B/s",
+        "Added": "Dec 29, 2026, 3:13 PM",
+        "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
+      }
+    },
+    {
+      "name": "restart: priority tiers persisted high/normal/skip",
+      "ok": true,
+      "detail": [
+        {
+          "path": "notes.txt",
+          "priority": "skip",
+          "selected": false
+        },
+        {
+          "path": "part-1.bin",
+          "priority": "high",
+          "selected": true
+        },
+        {
+          "path": "part-2.bin",
+          "priority": "normal",
+          "selected": true
+        }
+      ]
+    },
+    {
+      "name": "settings: proxy socks5h://127.0.0.1 configured for next launch",
+      "ok": true,
+      "detail": "socks5h://127.0.0.1:18080"
+    }
+  ],
+  "failures": [],
+  "consoleEntries": [],
+  "pageErrors": [],
+  "extra": {
+    "boot": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "hasMetadata": true,
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Settings", "Gallery", "Diagnostics"]
+    },
+    "restoredRow": {
+      "infoHash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "name": "Verify Peer",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer",
+      "queuePosition": 0,
+      "state": "seeding",
+      "forceStart": false,
+      "totalBytes": 3145728,
+      "progressBytes": 3145728,
+      "downloadedBytes": 3153920,
+      "uploadedBytes": 3153920,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 1,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798537434870,
+      "rateLimits": null
+    },
+    "restoredGeneral": {
+      "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
+      "State": "Seeding",
+      "Size": "3 MiB",
+      "Progress": "100%",
+      "Ratio": "1.00",
+      "Downloaded": "3 MiB",
+      "Uploaded": "3 MiB",
+      "Queue position": "1",
+      "Speed": "0 B/s / 0 B/s",
+      "Added": "Dec 29, 2026, 3:13 PM",
+      "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
+    },
+    "restoredFiles": [
+      {
+        "path": "notes.txt",
+        "priority": "skip",
+        "selected": false
+      },
+      {
+        "path": "part-1.bin",
+        "priority": "high",
+        "selected": true
+      },
+      {
+        "path": "part-2.bin",
+        "priority": "normal",
+        "selected": true
+      }
+    ]
+  }
+}

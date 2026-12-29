@@ -798,6 +798,7 @@ pub async fn create_torrent_bytes(
             name,
             trackers: trackers.clone(),
             piece_length: Some(piece_length),
+            private: false,
         },
         &spawner,
     )

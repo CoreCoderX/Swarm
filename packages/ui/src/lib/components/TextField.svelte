@@ -9,9 +9,9 @@
     label: string;
     variant?: "filled" | "outlined";
     type?: "text" | "email" | "password" | "search" | "url" | "number" | "tel";
-    supportingText?: string;
+    supportingText?: string | undefined;
     /** When set, replaces supporting text and marks the field invalid. */
-    errorText?: string;
+    errorText?: string | undefined;
     disabled?: boolean;
     readonly?: boolean;
     required?: boolean;

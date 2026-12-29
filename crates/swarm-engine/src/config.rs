@@ -10,6 +10,7 @@ use swarm_domain::{FileIndex, MagnetLink, Rate};
 use url::Url;
 
 use crate::error::EngineError;
+use crate::types::FilePriority;
 
 /// Largest rate limit accepted by the engine, in bytes per second.
 ///
@@ -24,6 +25,18 @@ pub const MAX_TRACKER_URL_BYTES: usize = 2_048;
 
 /// Maximum accepted length of a torrent download URL in bytes.
 pub const MAX_TORRENT_URL_BYTES: usize = 4_096;
+
+/// Maximum accepted length of a network interface name in bytes.
+pub const MAX_INTERFACE_NAME_BYTES: usize = 64;
+
+/// Maximum accepted length of a SOCKS5 proxy URL in bytes.
+pub const MAX_PROXY_URL_BYTES: usize = 2_048;
+
+/// Minimum accepted explicit piece length for torrent creation (16 KiB).
+pub const MIN_CREATE_PIECE_LENGTH: u32 = 16 * 1_024;
+
+/// Maximum accepted explicit piece length for torrent creation (16 MiB).
+pub const MAX_CREATE_PIECE_LENGTH: u32 = 16 * 1_024 * 1_024;
 
 /// Default pending incoming handshake check budget for public swarms.
 ///
@@ -132,6 +145,21 @@ pub struct EngineConfig {
     pub max_pending_incoming_handshake_checks: usize,
     /// Session transfer limits.
     pub rate_limits: RateLimits,
+    /// Optional SOCKS5 proxy URL (`socks5://host:port` or `socks5h://host:port`).
+    ///
+    /// Credentials are rejected here so proxy secrets never travel through
+    /// persisted settings. When set, the engine fails closed: the peer
+    /// listener (TCP, uTP, UPnP), DHT, local service discovery, and UDP
+    /// trackers are all disabled, peer connections go through the proxy over
+    /// TCP, and HTTP(S) tracker and metadata requests use the proxy client.
+    /// `socks5h://` resolves remote hostnames at the proxy.
+    pub proxy_url: Option<String>,
+    /// Optional network interface name for interface binding.
+    ///
+    /// Supported on Linux and macOS through the socket bind-device option and
+    /// on Windows through `IP_UNICAST_IF`/`IPV6_UNICAST_IF` plus local address
+    /// binding for HTTP clients (ADR-0013).
+    pub bind_device_name: Option<String>,
 }
 
 impl EngineConfig {
@@ -154,6 +182,8 @@ impl EngineConfig {
             enable_upnp: false,
             max_pending_incoming_handshake_checks: DEFAULT_MAX_PENDING_HANDSHAKE_CHECKS,
             rate_limits: RateLimits::UNLIMITED,
+            proxy_url: None,
+            bind_device_name: None,
         }
     }
 
@@ -175,8 +205,77 @@ impl EngineConfig {
                 rule: "zero",
             });
         }
+        if let Some(proxy_url) = &self.proxy_url {
+            validate_proxy_url(proxy_url)?;
+        }
+        if let Some(interface) = &self.bind_device_name {
+            validate_interface_name(interface)?;
+        }
         self.rate_limits.validate()
     }
+}
+
+/// Validates a SOCKS5 proxy URL without credentials.
+pub fn validate_proxy_url(raw: &str) -> Result<(), EngineError> {
+    let invalid = |rule: &'static str| EngineError::InvalidConfig {
+        field: "proxy_url",
+        rule,
+    };
+    if raw.is_empty() {
+        return Err(invalid("empty"));
+    }
+    if raw.len() > MAX_PROXY_URL_BYTES {
+        return Err(invalid("too_long"));
+    }
+    if raw
+        .chars()
+        .any(|character| character.is_control() || character.is_whitespace())
+    {
+        return Err(invalid("invalid_character"));
+    }
+    let parsed = Url::parse(raw).map_err(|_| invalid("unparseable"))?;
+    match parsed.scheme() {
+        "socks5" | "socks5h" => {}
+        _ => return Err(invalid("scheme")),
+    }
+    if parsed.host().is_none() {
+        return Err(invalid("missing_host"));
+    }
+    if parsed.port().is_none() {
+        return Err(invalid("missing_port"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(invalid("credentials"));
+    }
+    if parsed.path() != "/" && !parsed.path().is_empty() {
+        return Err(invalid("path"));
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(invalid("extra_component"));
+    }
+    Ok(())
+}
+
+/// Validates a network interface name for interface binding.
+pub fn validate_interface_name(raw: &str) -> Result<(), EngineError> {
+    let invalid = |rule: &'static str| EngineError::InvalidConfig {
+        field: "bind_device_name",
+        rule,
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(invalid("empty"));
+    }
+    if trimmed.len() > MAX_INTERFACE_NAME_BYTES {
+        return Err(invalid("too_long"));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(invalid("invalid_character"));
+    }
+    if trimmed != raw {
+        return Err(invalid("whitespace"));
+    }
+    Ok(())
 }
 
 /// Checks that a configured directory is absolute, non-empty, UTF-8, and free
@@ -264,7 +363,16 @@ impl FileSelection {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AddOptions {
     /// Initial file selection. Defaults to all files.
+    ///
+    /// Mutually exclusive with [`AddOptions::file_priorities`]; when priority
+    /// tiers are provided, files with [`FilePriority::Skip`] are not selected.
     pub file_selection: FileSelection,
+    /// Initial per-file priority tiers in metadata order.
+    ///
+    /// When set, the length must match the torrent's file count and
+    /// `Skip` files are excluded from the selected set. `High`, `Normal`, and
+    /// `Low` files are downloaded in that tier order.
+    pub file_priorities: Option<Vec<FilePriority>>,
     /// Explicit output folder.
     ///
     /// When set, torrent files are written directly below this directory (no
@@ -277,6 +385,8 @@ pub struct AddOptions {
     /// Additional validated tracker URLs merged with trackers from the
     /// torrent metadata or magnet link.
     pub trackers: Vec<String>,
+    /// Per-torrent transfer limits applied when the torrent is added.
+    pub rate_limits: RateLimits,
 }
 
 impl AddOptions {
@@ -290,8 +400,14 @@ impl AddOptions {
                 rule: "invalid_root",
             })?;
         }
+        self.rate_limits.validate()?;
         let trackers = validate_trackers(&self.trackers)?;
         if let FileSelection::Selected(indices) = &self.file_selection {
+            if self.file_priorities.is_some() {
+                return Err(EngineError::InvalidSelection {
+                    rule: "priority_conflict",
+                });
+            }
             if indices.is_empty() {
                 return Err(EngineError::InvalidSelection { rule: "empty" });
             }
@@ -312,8 +428,42 @@ impl AddOptions {
     }
 }
 
+/// Options applied when previewing a torrent source.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewOptions {
+    /// Explicit output folder; when unset the engine resolves its default.
+    pub output_folder: Option<PathBuf>,
+    /// Additional validated tracker URLs merged into the preview.
+    pub trackers: Vec<String>,
+}
+
+impl PreviewOptions {
+    /// Validates the output folder and tracker list.
+    pub fn validate(&self) -> Result<(), EngineError> {
+        if let Some(output_folder) = &self.output_folder {
+            validate_directory(output_folder).map_err(|()| EngineError::InvalidOutputFolder {
+                rule: "invalid_root",
+            })?;
+        }
+        let trackers = validate_trackers(&self.trackers)?;
+        drop(trackers);
+        Ok(())
+    }
+
+    pub(crate) fn to_add_options(&self) -> AddOptions {
+        AddOptions {
+            file_selection: FileSelection::All,
+            file_priorities: None,
+            output_folder: self.output_folder.clone(),
+            paused: true,
+            trackers: self.trackers.clone(),
+            rate_limits: RateLimits::UNLIMITED,
+        }
+    }
+}
+
 /// Validates, normalizes, and deduplicates caller-supplied tracker URLs.
-pub(crate) fn validate_trackers(trackers: &[String]) -> Result<Vec<String>, EngineError> {
+pub fn validate_trackers(trackers: &[String]) -> Result<Vec<String>, EngineError> {
     if trackers.len() > MAX_ADD_TRACKERS {
         return Err(EngineError::InvalidTracker { rule: "too_many" });
     }
@@ -405,7 +555,8 @@ mod tests {
 
     use super::{
         AddOptions, EngineConfig, FileSelection, ListenMode, MAX_RATE_BPS, RateLimits,
-        TorrentSource, validate_torrent_url, validate_trackers,
+        TorrentSource, validate_interface_name, validate_proxy_url, validate_torrent_url,
+        validate_trackers,
     };
     use crate::error::EngineError;
     use swarm_domain::MagnetLink;
@@ -490,6 +641,60 @@ mod tests {
             })
         );
         config.rate_limits = RateLimits::new(Rate::new(MAX_RATE_BPS), Rate::new(1));
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn proxy_and_interface_rules_reject_credentials_bad_schemes_and_whitespace() {
+        assert_eq!(validate_proxy_url("socks5://127.0.0.1:1080"), Ok(()));
+        assert_eq!(validate_proxy_url("socks5h://proxy.example:1080"), Ok(()));
+        assert_eq!(
+            validate_proxy_url("http://127.0.0.1:8080"),
+            Err(EngineError::InvalidConfig {
+                field: "proxy_url",
+                rule: "scheme"
+            })
+        );
+        assert_eq!(
+            validate_proxy_url("socks5://user:pass@127.0.0.1:1080"),
+            Err(EngineError::InvalidConfig {
+                field: "proxy_url",
+                rule: "credentials"
+            })
+        );
+        assert_eq!(
+            validate_proxy_url("socks5://127.0.0.1"),
+            Err(EngineError::InvalidConfig {
+                field: "proxy_url",
+                rule: "missing_port"
+            })
+        );
+        assert_eq!(
+            validate_proxy_url("socks5://127.0.0.1:1080/path"),
+            Err(EngineError::InvalidConfig {
+                field: "proxy_url",
+                rule: "path"
+            })
+        );
+        assert_eq!(validate_interface_name("eth0"), Ok(()));
+        assert_eq!(
+            validate_interface_name(" eth0"),
+            Err(EngineError::InvalidConfig {
+                field: "bind_device_name",
+                rule: "whitespace"
+            })
+        );
+        assert_eq!(
+            validate_interface_name(""),
+            Err(EngineError::InvalidConfig {
+                field: "bind_device_name",
+                rule: "empty"
+            })
+        );
+        let mut config = EngineConfig::new(absolute_root());
+        config.proxy_url = Some("socks5://127.0.0.1:1080".to_owned());
+        assert_eq!(config.validate(), Ok(()));
+        config.bind_device_name = Some("eth0".to_owned());
         assert_eq!(config.validate(), Ok(()));
     }
 
