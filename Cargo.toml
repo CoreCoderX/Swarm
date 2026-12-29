@@ -36,7 +36,7 @@ missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
-# Safety-critical restrictions (AGENT.md §0.2, §3.2). Clippy's test-aware options
+# Safety-critical restrictions (AGENTS.md §0.2, §3.2). Clippy's test-aware options
 # live in clippy.toml so tests stay ergonomic while production code stays strict.
 unwrap_used = "deny"
 expect_used = "deny"

@@ -7,11 +7,11 @@ on:
       - "phase/**"
   pull_request:
   schedule:
-    # Weekly dependency and advisory check (AGENT.md §14).
+    # Weekly dependency and advisory check (AGENTS.md §14).
     - cron: "23 5 * * 1"
   workflow_dispatch:
 
-# Least privilege: CI only reads the repository (AGENT.md §5.2, §7).
+# Least privilege: CI only reads the repository (AGENTS.md §5.2, §7).
 permissions:
   contents: read
 
@@ -81,7 +81,7 @@ jobs:
       - name: Run all quality gates
         run: just check
 
-  # The declared MSRV must keep compiling the workspace (AGENT.md §3.1).
+  # The declared MSRV must keep compiling the workspace (AGENTS.md §3.1).
   msrv:
     name: msrv (1.95.0)
     runs-on: ubuntu-latest

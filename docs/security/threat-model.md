@@ -1,6 +1,6 @@
 # Swarm threat model
 
-> Living document (`AGENT.md` §5.1). Updated as architecture and features land;
+> Living document (`AGENTS.md` §5.1). Updated as architecture and features land;
 > the Phase 9 security review (T9.1) re-validates it end to end.
 
 ## 1. Assets
@@ -45,7 +45,7 @@
 | Swarm ↔ OS keystore              | API keys                                                             | Read/write                         | `SecretStore` trait, desktop keychain in T1.3, Android Keystore in T7.1; no plaintext fallback                                                                           |
 | Diagnostics export               | Logs and state for the user                                          | Local file                         | Manual only, redacted paths and IPs, previewed before saving (T6/T9)                                                                                                     |
 
-## 4. Mandatory controls (mapped to `AGENT.md` §5.2)
+## 4. Mandatory controls (mapped to `AGENTS.md` §5.2)
 
 | #   | Control                                                                                                                                                                                                                 | Owner / phase          |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
@@ -84,4 +84,4 @@
   optional proxy/interface binding and protocol encryption where the engine
   supports it (ADR-0002 records actual support).
 - **Content legality**: the app ships with no indexers or content links; users are
-  responsible for what they download (`AGENT.md` §5.4).
+  responsible for what they download (`AGENTS.md` §5.4).

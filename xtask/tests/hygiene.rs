@@ -117,7 +117,7 @@ fn skips_dependencies_build_output_docs_and_fixtures() {
     tree.write("node_modules/pkg/index.js", &format!("// {marker}\n"));
     tree.write("target/debug/gen.rs", &format!("// {marker}\n"));
     tree.write("docs/adr/0001.md", &format!("{marker} in docs is fine\n"));
-    tree.write("AGENT.md", &format!("{marker}\n"));
+    tree.write("AGENTS.md", &format!("{marker}\n"));
     tree.write(
         "crates/demo/tests/fixtures/sample.json",
         &format!("{{\"q\":\"{marker}\"}}\n"),

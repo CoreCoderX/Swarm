@@ -44,7 +44,7 @@ just check xtask  # narrow check of a single Rust package (shared-machine friend
 
 `just check` defaults to the entire workspace, which is what CI runs. On a shared
 machine, pass a package name so Cargo only builds what you changed, and always pass
-`-j 2` to any direct `cargo` command (see `AGENT.md` §16).
+`-j 2` to any direct `cargo` command (see `AGENTS.md` §16).
 
 The IPC contract is defined in Rust (`crates/swarm-ipc` and the command list in
 `apps/app/src-tauri/src/ipc.rs`). After changing a command signature or wire type,
@@ -54,7 +54,7 @@ contract.
 
 ## Documentation
 
-- `AGENT.md` — engineering standards and quality bar.
+- `AGENTS.md` — engineering standards and quality bar.
 - `TASK.md` — product requirements and phased work breakdown.
 - `PROGRESS.md` — append-only log of completed work.
 - `docs/architecture.md` — crate map, data flow, and state ownership.

@@ -22,7 +22,7 @@ Constraints that shaped the design:
 - The UI is a static SvelteKit SPA (`ssr = false`) embedded in Tauri; Tauri
   serves `index.html` for any non-file route, and the strict CSP uses
   `style-src 'self'`.
-- `AGENT.md` allows Tauri APIs only inside `apps/app/ui/src/lib/ipc/`; ESLint
+- `AGENTS.md` allows Tauri APIs only inside `apps/app/ui/src/lib/ipc/`; ESLint
   `no-restricted-imports` enforces the boundary.
 - Rust is the source of truth for the IPC contract (ADR-0007). Errors arrive
   as `{ code, message_key, details }` with no user-facing prose; the UI maps

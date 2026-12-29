@@ -8,7 +8,7 @@
 - **Related tasks:** T0.6; follow-ups T2.1 (`@swarm/ui` foundations), T2.2
   (progress and loading indicator components), T4.3 (search loading state)
 - **Related ADRs:** ADR-0001 (foundations and tooling baseline); TASK.md §4
-  Material 3 Expressive research notes; AGENT.md §4 and §9
+  Material 3 Expressive research notes; AGENTS.md §4 and §9
 
 ## Context
 

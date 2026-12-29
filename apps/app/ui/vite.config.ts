@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     sveltekit({
       compilerOptions: {
-        // Svelte 5 runes everywhere in app code (AGENT.md §4); dependencies keep their own mode.
+        // Svelte 5 runes everywhere in app code (AGENTS.md §4); dependencies keep their own mode.
         runes: ({ filename }) =>
           filename.split(/[/\\]/).includes("node_modules") ? undefined : true,
       },

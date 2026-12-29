@@ -65,7 +65,7 @@ the verified Phase 1/3 adapter. Rejected.
 ### Option D - emulate missing data or hide unsupported controls
 
 For example, fabricate peer flags/availability or expose a kill switch that
-never triggers. Rejected: silent no-ops violate `AGENT.md` §0.2 and §5.2.
+never triggers. Rejected: silent no-ops violate `AGENTS.md` §0.2 and §5.2.
 
 ## Decision
 
@@ -86,6 +86,14 @@ librqbit-dualstack-sockets = { path = "vendor/librqbit-dualstack-sockets" }
 ```
 
 The vendor directories are the published crate sources plus the deltas below.
+Upstream librqbit's `webui/` directory (83 files; the React web UI for rqbit's
+built-in HTTP server) was removed from `vendor/librqbit` on 2026-12-29: verify
+with `git grep webui` and `cargo tree --workspace -e features -i librqbit` that
+Swarm enables only `rust-tls` and `http-api-client` and never the `webui`
+feature, so no build or target references those files. The `webui` Cargo
+feature remains upstream-defined but is intentionally unsupported in the
+vendored copy and must not be enabled; Swarm's UI is Svelte 5 under
+`apps/app/ui`. This does not change the patched source deltas below.
 `Cargo.toml` package versions are unchanged; `Cargo.lock` changes only the
 source/checksum entries for these three crates and adds the Windows-only
 `windows` 0.62 dependency to `librqbit-dualstack-sockets`. Tooling excludes

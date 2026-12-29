@@ -8,7 +8,7 @@
 
 ## Context
 
-Phase 0 starts from an empty repository containing only `AGENT.md` and `TASK.md`.
+Phase 0 starts from an empty repository containing only `AGENTS.md` and `TASK.md`.
 T0.1 requires a Cargo workspace, a pnpm workspace, a pinned toolchain, `just`
 workflows, lint policy, dependency policy, CI on Windows/macOS/Linux, and a
 pre-commit hook. Several fixed decisions (D1–D11) and open questions (H1–H7)
@@ -65,7 +65,7 @@ extension.
   `exactOptionalPropertyTypes`, `noUnusedLocals`, `noUnusedParameters`,
   `verbatimModuleSyntax`. ESLint additionally forbids `any`, non-null assertions,
   `@ts-ignore`/`@ts-nocheck`, `console`, `eval`, and `var`.
-- CI must fail on forbidden markers and ignored/skipped tests (`AGENT.md` §0.2).
+- CI must fail on forbidden markers and ignored/skipped tests (`AGENTS.md` §0.2).
   `xtask hygiene` implements this as a zero-dependency Rust scanner so it runs
   identically on every OS; `xtask secrets` adds a high-signal secret scan for the
   pre-commit hook and CI.
@@ -83,7 +83,7 @@ extension.
 
 ### `just check` on shared machines
 
-`AGENT.md` §16 limits local Cargo invocations to `-j 2`, one process at a time,
+`AGENTS.md` §16 limits local Cargo invocations to `-j 2`, one process at a time,
 and narrow package selections. `just check` therefore takes an optional package
 argument: `just check` (no argument) targets the whole workspace for CI, while
 `just check <package>` runs fmt/clippy/tests for that package plus every
@@ -142,7 +142,7 @@ Cargo's default job count.
 
 ## Evidence and sources
 
-- `TASK.md` §2.1, §2.2, §6 (Phase 0); `AGENT.md` §3.1, §4, §0.2, §16.
+- `TASK.md` §2.1, §2.2, §6 (Phase 0); `AGENTS.md` §3.1, §4, §0.2, §16.
 - crates.io API: `tauri 2.13.1` (`rust-version = 1.92`), `specta 2.0.0-rc.29`
   (`rust-version = 1.95`), `librqbit 9.1.0` (`Apache-2.0`).
 - npm registry + `pnpm peers check`: `typescript-eslint@8.77.0` peer range

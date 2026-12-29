@@ -16,10 +16,10 @@
 ## Dependency changes
 
 <!-- New/removed crates or npm packages with: purpose, alternatives considered,
-maintenance signal, license, transitive weight, enabled features (AGENT.md §3.5).
+maintenance signal, license, transitive weight, enabled features (AGENTS.md §3.5).
 Write "None" if none. -->
 
-## Definition of Done (AGENT.md §12)
+## Definition of Done (AGENTS.md §12)
 
 - [ ] Acceptance criteria in `TASK.md` met and demonstrated by commands/outcomes above.
 - [ ] Tests added/updated (unit + relevant integration/contract/UI); no new flakiness.

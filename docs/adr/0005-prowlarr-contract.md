@@ -91,7 +91,7 @@ drive `wiremock` contract tests in T4.2. Chosen.
 
 Hand-write a minimal asynchronous client in `swarm-search` (T4.1). The
 transport is `reqwest` with rustls (no OpenSSL), keeping one TLS stack alongside
-librqbit's `rust-tls`; T4.1 adds the dependency with the AGENT.md section 3.2
+librqbit's `rust-tls`; T4.1 adds the dependency with the AGENTS.md section 3.2
 note (purpose, alternatives, maintenance, license, weight, minimal features).
 Every request carries `X-Api-Key: <key>` in a header; the key is never placed in
 URLs sent by Swarm and must be redacted from logs and error values. Prowlarr

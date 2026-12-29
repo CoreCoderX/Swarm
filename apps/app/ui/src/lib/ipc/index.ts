@@ -1,4 +1,4 @@
-// The only module that talks to the Tauri shell (AGENT.md §4).
+// The only module that talks to the Tauri shell (AGENTS.md §4).
 //
 // Command names, argument names, and DTOs come from the generated
 // `bindings.ts` (ADR-0007). This module adds error normalization and the

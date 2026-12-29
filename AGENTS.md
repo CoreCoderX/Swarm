@@ -1,4 +1,4 @@
-# AGENT.md — Engineering Discipline and Quality Bar
+# AGENTS.md — Engineering Discipline and Quality Bar
 
 This file governs **how** you work on the Swarm project (Rust core + Svelte 5 UI + Tauri 2). `TASK.md` says *what* to build. If they conflict, or if a rule here blocks a task, stop and use the BLOCKED template in `TASK.md` §0.3. Do not bend a rule silently.
 
@@ -58,7 +58,7 @@ Work through the whole approved phase without asking between tasks (`TASK.md` §
 ### 0.7 Subagents
 - You remain the lead and do most of the work. All complex, large, architectural, security-sensitive, and root-cause work stays with you.
 - Use subagents only for small, well-defined, independent side tasks: code and docs searches, API lookups, checking screenshots or logs, independent review, and small isolated tests.
-- Give each subagent a clear scope, expected output, and the relevant `AGENT.md` rules. Never let two agents edit the same files.
+- Give each subagent a clear scope, expected output, and the relevant `AGENTS.md` rules. Never let two agents edit the same files.
 - Subagents do not commit, merge, push, or approve. Verify their results yourself before relying on or reporting them.
 
 ---
@@ -122,6 +122,8 @@ Adding a crate requires, in the PR description: purpose, alternatives considered
 
 ## 4. Svelte / TypeScript standards
 
+- **Svelte 5 only.** All UI code uses Svelte 5; do not add React, JSX/TSX, or React dependencies to our code. Any exception requires explicit human approval first.
+- **CPU- and network-heavy work stays in Rust.** The UI only renders state, formats display values, and dispatches intents.
 - Svelte 5 **runes** (`$state`, `$derived`, `$effect`, `$props`). No legacy stores or reactive statements in new code. Effects are for syncing to the outside world, not for deriving state.
 - TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`. **No `any`**, no non-null assertions without a comment, no `@ts-ignore` (use `@ts-expect-error` with a reason).
 - ESLint (with `eslint-plugin-svelte`), Prettier, `svelte-check` in CI with zero warnings.
