@@ -2040,3 +2040,24 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: push `phase/4-search`, wait for all six CI jobs green, update
   `TASK.md` gate/status and PROGRESS with CI results, merge PR #5, then start
   Phase 5 on `phase/5-streaming`.
+
+## 2026-12-30 00:14 — Phase 4 gate approval and CI — Done
+
+- Last job done: pushed `28ada6c` (`fix(search): complete Phase 4
+  verification and design review`) to `phase/4-search`. Both GitHub Actions CI
+  runs completed success on all six jobs: push run `52587242087` and PR run
+  `52587252782` (android x86_64 debug APK, gallery axe+visual, msrv 1.95.0,
+  check ubuntu/macos/windows). Updated `TASK.md` Phase 4 gate to Approved per
+  the owner's conditional approval (real-desktop evidence + design review +
+  green CI); live Prowlarr/Torznab and manual screen-reader testing remain
+  Needs human verification, T4.6 not started.
+- Files: `TASK.md`, `PROGRESS.md`.
+- Verified: GitHub Actions API jobs for runs `52587242087` and `52587252782`
+  -> all 6 jobs success on each run; pushed `28ada6cebb4887c08cbb27c07799afd070c4fc26`.
+- Not verified: live Prowlarr/Torznab servers, manual screen-reader/keyboard
+  pass, macOS/Linux real-desktop smoke.
+- Sources: GitHub Actions API runs `52587242087`, `52587252782`;
+  `docs/reviews/phase-4/README.md`.
+- Commit: 28ada6c (implementation/evidence); this docs commit records gate.
+- Next: merge PR #5 (squash), sync `main`, create `phase/5-streaming`, and
+  implement T5.1–T5.6.

@@ -491,7 +491,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 1 | Approved (2026-12-28; Android CI run 52310499423 green) |
 | Phase 2 | Approved (2026-12-29; owner's conditional approval satisfied — real-desktop review defects fixed and verified, CI run 52397634313 green; ADR-0012 flagged for explicit human sign-off) |
 | Phase 3 | Approved (2026-12-29; CI run 52496841471 green on all six jobs on ebe2bf0; real-desktop Windows rerun 75/75 in docs/reviews/phase-3; ADR-0013 and ADR-0012 accepted with no accepted privacy, security, or data-loss risk; manual screen-reader testing remains Needs human verification) |
-| Phase 4 | Pending |
+| Phase 4 | Approved (2026-12-30; commit 28ada6c CI runs 52587242087/52587252782 green on all six jobs; real-desktop Windows Internet Archive search + peerless web-seed download 31/31 in docs/reviews/phase-4; Search/Settings design review 30 screenshots with fixes; live Prowlarr/Torznab and manual screen-reader testing remain Needs human verification; T4.6 not started) |
 | Phase 5 | Pending |
 | Phase 6 | Pending |
 | Phase 7 | Pending |
