@@ -1928,3 +1928,39 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Sources: ADR-0014, ADR-0015, ADR-0005, `docs/reviews/phase-4/README.md`, `docs/architecture.md`, `TASK.md` T4.1–T4.5, `AGENTS.md` §§0.5/4/5/12/16.
 - Commit: this commit (docs and gate evidence folded in).
 - Next: push `phase/4-search`, open PR to `main`, verify all six CI jobs, append CI evidence, clean temporary files and large build cache, then stop at the Phase 4 gate awaiting human approval.
+
+## 2026-12-29 21:26 - Phase 4 search Android build fix, PR #5 and CI - Done
+
+- Last job done: fixed the Android CI build break from T4.4:
+  `apps/app/src-tauri/src/state.rs` now cfg-gates
+  `swarm_store::DesktopSecretStore` to Windows/macOS/Linux and passes
+  `None: Option<Arc<dyn SecretStore>>` on Android (no Android Keystore until
+  T7.1; fail closed so keyed providers report `secret_unavailable`, no
+  plaintext fallback). Opened PR #5 for `phase/4-search` -> `main`
+  (https://github.com/CoreCoderX/Swarm/pull/5).
+- Files: apps/app/src-tauri/src/state.rs, PROGRESS.md.
+- Verified:
+  - `cargo fmt --all -- --check` -> exit 0.
+  - `cargo clippy -p swarm-app --all-targets --all-features -j 2 -- -D warnings`
+    -> exit 0.
+  - `cargo test -p swarm-app --all-features -j 2` -> exit 0: 5
+    `ipc_roundtrip` tests passed.
+  - `cargo check -p swarm-app --target x86_64-linux-android --features
+    tauri/custom-protocol --lib -j 2` with local NDK 28.2.13676358 -> exit 0
+    (one pre-existing `unused_must_use` warning on the `mobile_entry_point`
+    macro; Android CI builds without `-D warnings`).
+  - Pre-commit hook on `5c1d668`: fmt, xtask hygiene (341 files), secrets (451
+    files), clippy swarm-app, prettier all passed.
+  - GitHub Actions on `5c1d66832dbf3e4a55d3d10d359e8779058895ae`: PR run
+    `52554467974` completed success (all 6 jobs: android, gallery, msrv, check
+    ubuntu/macos/windows); push run `52554459073` completed success (all 6
+    jobs).
+- Not verified: live Prowlarr/Torznab, full live Archive.org web-seed content
+  download, and manual screen-reader/design review remain Needs human
+  verification (`docs/reviews/phase-4/README.md`).
+- Sources: CI Android log for run 52551071441 (job 162593258717),
+  `crates/swarm-store/src/lib.rs`, `apps/app/src-tauri/src/state.rs`, GitHub
+  Actions API runs 52554467974/52554459073.
+- Commit: 5c1d668 (fix); this PROGRESS update in the following docs commit.
+- Next: clean temporary files and `target/` build caches, report reclaimed
+  space, then stop at the Phase 4 gate awaiting human approval.
