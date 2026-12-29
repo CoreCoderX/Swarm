@@ -15,13 +15,13 @@ PASS restart: ratio persisted / derived from cumulative totals :: {"before":1,"a
 PASS restart: details Downloaded shows cumulative bytes :: "3 MiB"
 PASS restart: details Uploaded shows cumulative bytes :: "3 MiB"
 PASS restart: details Ratio is non-zero :: "1.00"
-PASS restart: restored general facts :: {"Info hash":"c9c61b34800b149d35463435bfb975ca38a7bcf6","State":"Seeding","Size":"3 MiB","Progress":"100%","Ratio":"1.00","Downloaded":"3 MiB","Uploaded":"3 MiB","Queue position":"1","Speed":"0 B/s / 0 B/s","Added":"Dec 29, 2026, 2:37 PM","Save path":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"}
+PASS restart: restored general facts :: {"Info hash":"c9c61b34800b149d35463435bfb975ca38a7bcf6","State":"Seeding","Size":"3 MiB","Progress":"100%","Ratio":"1.00","Downloaded":"3 MiB","Uploaded":"3 MiB","Queue position":"1","Speed":"0 B/s / 0 B/s","Added":"Dec 29, 2026, 3:13 PM","Save path":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"}
 SCREENSHOT 15-restart-details-general.png
 PASS restart: priority tiers persisted high/normal/skip :: [{"path":"notes.txt","priority":"skip","selected":false},{"path":"part-1.bin","priority":"high","selected":true},{"path":"part-2.bin","priority":"normal","selected":true}]
 SCREENSHOT 16-restart-details-files.png
 PASS settings: proxy socks5h://127.0.0.1 configured for next launch :: "socks5h://127.0.0.1:18080"
 SCREENSHOT 17-settings-proxy-saved.png
-CLOSE CloseMainWindow pid=40624
+CLOSE CloseMainWindow pid=29184
 CLOSE app exited gracefully
 EVIDENCE C:\Users\sivap\AppData\Local\Temp\opencode\phase3-gap-verify\run\logs\evidence-launch2.json checks=16 failures=0
 SUMMARY 16/16 passed, failures=0

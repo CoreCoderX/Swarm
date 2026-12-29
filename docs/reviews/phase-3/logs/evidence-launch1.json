@@ -1,6 +1,6 @@
 {
   "mode": "launch1",
-  "date": "2026-12-29T09:07:56.739Z",
+  "date": "2026-12-29T09:44:15.794Z",
   "platform": "win32",
   "checks": [
     {
@@ -130,7 +130,7 @@
     {
       "name": "details general: downloaded starts low",
       "ok": true,
-      "detail": "352 KiB"
+      "detail": "288 KiB"
     },
     {
       "name": "details files: initial tiers persisted high/low/skip",
@@ -149,15 +149,15 @@
       "name": "details peers: local seeder row shown with flags",
       "ok": true,
       "detail": [
-        "127.0.0.1:50598",
+        "127.0.0.1:59431",
         "rqbit 9.1.0",
         "tcp",
         "live",
         "Outbound, Seeder, We do not choke, We are interested, Peer does not choke us, Peer is not interested",
         "97 / 97 (100%)",
-        "250.7 KiB/s",
+        "245.8 KiB/s",
         "0 B/s",
-        "736 KiB",
+        "672 KiB",
         "0 B",
         "0"
       ]
@@ -167,7 +167,7 @@
       "ok": true,
       "detail": {
         "pieces": "97 / 97 (100%)",
-        "downRate": "250.7 KiB/s",
+        "downRate": "245.8 KiB/s",
         "upRate": "0 B/s"
       }
     },
@@ -194,7 +194,7 @@
       "name": "app: listener active on ephemeral port before saved port applies",
       "ok": true,
       "detail": {
-        "actualListenPort": 58667
+        "actualListenPort": 53918
       }
     },
     {
@@ -239,8 +239,8 @@
   "extra": {
     "helper": {
       "INFO_HASH": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
-      "TRACKER_URL": "http://127.0.0.1:50597/announce/verify",
-      "SEEDER_ADDR": "127.0.0.1:50598"
+      "TRACKER_URL": "http://127.0.0.1:59430/announce/verify",
+      "SEEDER_ADDR": "127.0.0.1:59431"
     },
     "boot": {
       "url": "http://tauri.localhost/",
@@ -264,27 +264,27 @@
       "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
       "State": "Downloading",
       "Size": "3 MiB",
-      "Progress": "11.2%",
+      "Progress": "9.1%",
       "Ratio": "0.00",
-      "Downloaded": "352 KiB",
+      "Downloaded": "288 KiB",
       "Uploaded": "0 B",
       "Queue position": "1",
-      "Speed": "825.6 KiB/s / 0 B/s",
-      "Added": "Dec 29, 2026, 2:37 PM",
+      "Speed": "1.4 MiB/s / 0 B/s",
+      "Added": "Dec 29, 2026, 3:13 PM",
       "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer",
-      "ETA": "4 s"
+      "ETA": "2 s"
     },
     "trackerStatus": ["Status: Working"],
     "peerCells": [
-      "127.0.0.1:50598",
+      "127.0.0.1:59431",
       "rqbit 9.1.0",
       "tcp",
       "live",
       "Outbound, Seeder, We do not choke, We are interested, Peer does not choke us, Peer is not interested",
       "97 / 97 (100%)",
-      "250.7 KiB/s",
+      "245.8 KiB/s",
       "0 B/s",
-      "736 KiB",
+      "672 KiB",
       "0 B",
       "0"
     ],
@@ -302,7 +302,7 @@
       "Uploaded": "0 B",
       "Queue position": "1",
       "Speed": "0 B/s / 0 B/s",
-      "Added": "Dec 29, 2026, 2:37 PM",
+      "Added": "Dec 29, 2026, 3:13 PM",
       "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
     },
     "rawBeforeUpload": {
@@ -329,10 +329,10 @@
       },
       "seedGoalReached": false,
       "labels": [],
-      "addedAtMs": 1798535255156,
+      "addedAtMs": 1798537434870,
       "rateLimits": null
     },
-    "actualListenPort": 58667,
+    "actualListenPort": 53918,
     "afterUpload": {
       "Info hash": "c9c61b34800b149d35463435bfb975ca38a7bcf6",
       "State": "Seeding",
@@ -343,7 +343,7 @@
       "Uploaded": "3 MiB",
       "Queue position": "1",
       "Speed": "0 B/s / 0 B/s",
-      "Added": "Dec 29, 2026, 2:37 PM",
+      "Added": "Dec 29, 2026, 3:13 PM",
       "Save path": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase3-gap-verify\\run\\downloads\\verify-peer"
     },
     "rawAfterUpload": {
@@ -370,7 +370,7 @@
       },
       "seedGoalReached": false,
       "labels": [],
-      "addedAtMs": 1798535255156,
+      "addedAtMs": 1798537434870,
       "rateLimits": null
     }
   }

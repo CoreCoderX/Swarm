@@ -10,9 +10,11 @@ Verified by the engineering agent in the real Tauri desktop build
 (`target/debug/swarm-app.exe`, WebView2 on Windows 11) through WebView2 CDP
 with Playwright, plus the browser Playwright suite and Rust/UI gates. The
 debug binary was rebuilt with `pnpm --dir apps/app exec tauri build --debug
---no-bundle` from the final tree (rustfmt/clippy/workspace tests were rerun
-afterward; they do not change application source). This is the agent's own
-verification evidence, not human sign-off. Manual screen-reader testing,
+--no-bundle` from the final tree (rustfmt/clippy/workspace tests/MSRV were
+rerun afterward; they do not change application source). All four launches
+were repeated on that rebuilt binary at commit `283c81a`, passed 75/75 again,
+and the screenshots and logs in this folder are from that final-tree run. This
+is the agent's own verification evidence, not human sign-off. Manual screen-reader testing,
 human visual approval, macOS/Linux real-desktop smoke, and the earlier Phase
 0/1 carryovers remain **Needs human verification**.
 
@@ -183,6 +185,8 @@ as SOCKS/tracker logs, UDP datagram count, and raw IPC rows) and
   forwarding, `phase3_e2e` real Core lifecycle, `management`, store V3
   migration, IPC/Tauri roundtrips, xtask hygiene (9) and secrets (7).
 - `export_bindings --check`: exit 0.
+- `cargo +1.95.0 check --workspace --all-targets --all-features --locked -j 2`:
+  exit 0 (declared MSRV).
 - `xtask hygiene` / `xtask secrets`: clean on the repository tree.
 - `cargo deny check bans licenses sources`: exit 0. `cargo deny check
 advisories` could not fetch the RustSec database in this sandbox (GitHub
@@ -199,8 +203,17 @@ apps/app/ui test` 17 files / 117 tests passed; root `pnpm typecheck` and
   tests (gallery + shell + `phase3.spec.ts`, including axe checks and the
   kill-switch-requires-interface validation replacing the old
   platform-unsupported case) and 2 performance tests (2,000 synthetic
-  torrents, virtualized scroll budget) passed.
-- Remote CI: recorded in the Phase 3 gate report in `PROGRESS.md` / `TASK.md`.
+  torrents: 143 samples, 18 rows in DOM, average scroll frame 13.9979 ms under
+  the 17.5 ms cap, p95 20.9 ms under the 21 ms cap) passed.
+- Remote CI (final code head `ebe2bf0`): PR run
+  `https://github.com/CoreCoderX/Swarm/actions/runs/52496841471` is green on
+  all six jobs: gallery (axe + visual), android (x86_64 debug APK), msrv
+  (1.95.0), check (windows-latest), check (ubuntu-latest), and check
+  (macos-latest). Push run
+  `https://github.com/CoreCoderX/Swarm/actions/runs/52496834465` covers the
+  same head; recorded in the Phase 3 gate report in `PROGRESS.md` / `TASK.md`.
+  Earlier run `52494821137` (PR, head `1a45e90`) had the old boundary-piece
+  ordering failure on Ubuntu/macOS, fixed in `ebe2bf0`.
 
 ## Defects found and fixed during gap closure and verification
 
