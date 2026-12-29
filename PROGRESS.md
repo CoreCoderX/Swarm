@@ -1857,3 +1857,12 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this housekeeping commit.
 - Next: push the separate housekeeping PR, merge only after all checks and CI
   are green, then start the revised Phase 4.
+
+## 2026-12-29 18:10 - Post-merge push CI on 36fe0f5 - Done
+- Last job done: GitHub Actions push run 52508304740 on 36fe0f579dc635bff6f6cf1cfbc704dc6389bdee completed with all six jobs success (check (windows-latest), check (macos-latest), check (ubuntu-latest), msrv (1.95.0), android (x86_64 debug APK), gallery (axe + visual)).
+- Files: PROGRESS.md.
+- Verified: Actions API run 52508304740 status=completed conclusion=success, every job success; watcher log confirms all six jobs completed/success.
+- Not verified: nothing outstanding for PR #4.
+- Sources: GitHub Actions run 52508304740.
+- Commit: documentation entry appended after 36fe0f5.
+- Next: Phase 4 revised search plan ADR-0014/ADR-0015 and TASK.md/AGENTS.md updates.
