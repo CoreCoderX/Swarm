@@ -473,7 +473,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 0 | Approved |
 | Phase 1 | Approved (2026-12-28; Android CI run 52310499423 green) |
 | Phase 2 | Approved (2026-12-29; owner's conditional approval satisfied — real-desktop review defects fixed and verified, CI run 52397634313 green; ADR-0012 flagged for explicit human sign-off) |
-| Phase 3 | Pending |
+| Phase 3 | Pending human approval (CI run 52451394628 green on all six jobs; real-desktop Windows evidence in docs/reviews/phase-3; ADR-0013 and ADR-0012 sign-off requested) |
 | Phase 4 | Pending |
 | Phase 5 | Pending |
 | Phase 6 | Pending |

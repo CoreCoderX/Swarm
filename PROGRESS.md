@@ -1500,3 +1500,119 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this entry is committed with the Phase 3 implementation.
 - Next: push `phase/3-torrent-management`, open PR, wait for green CI on all
   jobs, then append the Phase 3 gate report and stop for human approval.
+
+## 2026-12-29 10:27 - Phase 3 gate report: real-desktop verified, CI green on all six jobs - Needs human verification
+
+- Last job done: completed Phase 3 (T3.1–T3.6) on
+  `phase/3-torrent-management` (PR #3, https://github.com/CoreCoderX/Swarm/pull/3,
+  head `822c46f`, mergeable clean) and drove CI to green on every job. Pushed
+  `822c46f` and opened PR #3; the push run and the pull-request run both
+  passed. Stopped at the Phase 3 gate for human approval; no Phase 4 work
+  started.
+- Files: `crates/swarm-engine/{src/{engine.rs,config.rs,tracker_edit.rs,
+  error.rs,types.rs,lib.rs},tests/management.rs}`,
+  `crates/swarm-core/{src/{core.rs,settings.rs,events.rs,lib.rs},
+  tests/phase3_e2e.rs}`, `crates/swarm-ipc/{src/{torrent.rs,lib.rs},
+  Cargo.toml}`, `crates/swarm-ipc/src/lib.rs`,
+  `apps/app/src-tauri/{src/{state.rs,ipc.rs,lib.rs},Cargo.toml,
+  tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/{e2e/{phase3.spec.ts,performance.spec.ts,shell.spec.ts},
+  playwright.config.ts,package.json}`,
+  `apps/app/ui/src/{lib/features/{torrents,settings}/*,lib/state/{torrents,
+  settings,uiAppearance,appearance}*,lib/ipc/{torrentProjection,errors,index,
+  mock,bindings}*,lib/format.ts,lib/i18n/messages.ts,routes/(app)/+layout.svelte,
+  routes/(app)/+page.svelte,routes/(app)/settings/+page.svelte}`,
+  `packages/ui/src/lib/components/{DataTable.svelte,TextField.svelte,
+  datatable.test.ts}`, `docs/adr/{0002-engine-evaluation.md,
+  0013-phase3-engine-gap-closures.md}`, `docs/architecture.md`,
+  `CHANGELOG.md`, `docs/reviews/phase-3/**` (README, 26 screenshots, launch
+  evidence/settings JSON and raw logs), `TASK.md`, `PROGRESS.md`.
+- Verified:
+  - **Real desktop (Windows 11, real Tauri debug `swarm-app.exe`, WebView2
+    CDP + Playwright, isolated `SWARM_DATA_DIR`/WebView2 profile, viewport
+    1440x1000 DPR 1, graceful close):** `docs/reviews/phase-3/`. Launch 1
+    fresh profile + settings validation/persistence: **34/34**, 0 console
+    entries. Launch 2 full real-engine torrent flows (create torrent, file/
+    URL/magnet/drag-drop/clipboard add with preview, real Sintel magnet
+    download under 256 KiB/s limit with real peers, pause/resume/force-start,
+    details General/Files/Peers/Trackers/Pieces/Speed, tracker edit via real
+    readd/bencode rewrite, per-torrent limits and seed goal, labels and
+    deletion propagation, queue reorder, force recheck, watch-folder add):
+    **74/74**, 0 errors or CSP violations (84 `[TAURI] Couldn't find callback
+    id` warnings caused only by the verification reload). Launch 3 restart and
+    removal flows (5 torrents/config/proxy/partial progress restored, remove
+    cancel/keep/delete with data, Sintel's 11 partial files deleted, only
+    Sample Album left seeding): **31/31**, 0 errors or CSP violations (4 reload
+    warnings). Total 139/139 real-desktop checks.
+  - **Playwright (local Windows, Chrome, final tree):**
+    `PLAYWRIGHT_CHANNEL=chrome pnpm --dir apps/app/ui test:e2e` → 37 passed in
+    the functional `chromium` project (gallery + shell + `phase3.spec.ts` 8
+    incl. 2 axe checks) and 2 passed in the `performance` project (2,000
+    synthetic torrents: virtualized rows in DOM < 40, scroll frame average
+    ~12.4 ms under the 17.5 ms cap and p95 ~20.9 ms under the 21 ms cap;
+    search/filter/selection accuracy and timing).
+  - **UI unit/type/lint/build (local, final tree):** `pnpm --dir apps/app/ui
+    typecheck` exit 0; `pnpm --dir apps/app/ui test` 17 files / 115 tests
+    passed; root `pnpm typecheck` exit 0; root `pnpm test` `@swarm/ui` 13
+    files / 169 tests and `@swarm/app` 17 files / 115 tests passed;
+    `pnpm exec eslint . --max-warnings=0` exit 0; `pnpm --dir apps/app/ui
+    build` exit 0 with no mock IPC markers; Prettier check clean.
+  - **Rust (local, final tree/pre-commit):** `cargo fmt --all -- --check`
+    clean; pre-commit Clippy `-D warnings` passed for `swarm-app`,
+    `swarm-core`, `swarm-engine`, `swarm-ipc`; `xtask hygiene` OK (315 files);
+    `xtask secrets` OK (417 files); bindings check exit 0; targeted final-tree
+    reruns `cargo test -p swarm-core --all-features --test phase3_e2e -j 2`
+    (1/1, real `Core` add→download→pause→resume→seed-to-goal ratio→restart
+    with fresh store/engine/core→remove with data) and `cargo test -p
+    swarm-engine --all-features --test management -j 2` (2/2, create/preview/
+    piece map/tracker rewrite/limits round-trip, validation before network)
+    passed.
+  - **Remote CI (head `822c46f`):** run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52451394628`
+    (pull_request, PR #3) and push run
+    `https://github.com/CoreCoderX/Swarm/actions/runs/52451371824` are both
+    **green on all six jobs**: `gallery (axe + visual)` (Linux Playwright
+    `test:e2e` incl. Phase 3 functional/axe and the 2,000-row performance
+    project), `check (windows-latest)`, `check (ubuntu-latest)`,
+    `check (macos-latest)` (fmt, Clippy, full workspace tests incl.
+    `phase3_e2e` and `management`, bindings, hygiene, secrets, cargo-deny,
+    cargo-audit, Prettier, tokens, ESLint, typecheck, UI tests, SPA build),
+    `android (x86_64 debug APK)`, and `msrv (1.95.0)`. This establishes the
+    cross-OS core end-to-end acceptance test (add/download/pause/resume/
+    restart/seed-to-ratio/remove-with-data) on all three desktop OSes and the
+    2,000-torrent 60 fps budget on Linux CI plus Windows local.
+- Not verified / Needs human verification:
+  - **Manual screen-reader pass** (NVDA/VoiceOver/Orca) on Torrents, Add/
+    Create/Label dialogs, the details sheet, and Settings; programmatic axe
+    checks and keyboard behavior pass, but only a human can verify speech
+    output.
+  - **Human visual approval** of the Phase 3 screens (the agent's 26
+    screenshots under `docs/reviews/phase-3/` are verification evidence, not
+    user approval).
+  - **Real-desktop smoke on macOS and Linux** (the real WebView2 CDP run was
+    Windows-only locally; CI covers workspace tests, loopback core e2e, and
+    Linux Chromium Playwright incl. the 2,000-row performance project).
+  - **Explicit human approval of ADR-0013** (Phase 3 engine-gap workarounds and
+    remaining limitations in librqbit 9.1.0) per `AGENT.md` §0.4, and
+    **explicit sign-off on ADR-0012** (librqbit resume-during-initialization
+    workaround, flagged at the Phase 2 gate and still awaiting explicit
+    sign-off).
+  - Deferred engine gaps documented in ADR-0013 (not implemented, not claimed):
+    per-file priority tiers, tracker announce status/errors, per-peer flags/
+    progress/rates, per-peer piece availability, create-torrent private flag,
+    interface-drop kill switch, UDP-tracker proxying (DHT forced off when
+    proxied), Windows interface binding, session-scoped upload counter.
+  - Earlier Phase 0/1/2 carryovers unchanged (T0.1 bad-PR/branch protection,
+    T0.6 physical low-end 60 fps, T1.2 manual recheck/no-full-rehash/second
+    download, live Linux Secret Service, interactive public-swarm CLI, T7.3
+    Android device, T7.4 signing).
+- Sources: `docs/reviews/phase-3/README.md` and `logs/` (retained as required
+  review evidence; transient helper workspace removed); GitHub Actions runs
+  `52451394628` and `52451371824` (jobs API); PR #3; ADR-0002, ADR-0012,
+  ADR-0013; `TASK.md` §6 Phase 3/§9; `AGENT.md` §0.2–0.5, §12; librqbit 9.1.0
+  vendored sources and upstream PRs #750/#744/#762/#643/#574/#633/#748/#739.
+- Commit: `822c46f` (implementation, docs, and review evidence; this gate
+  entry is committed separately as docs-only).
+- Next: await explicit human approval of the Phase 3 gate (including ADR-0013
+  and ADR-0012 sign-off); after approval merge PR #3 to `main`, then start
+  Phase 4 (T4.1).
