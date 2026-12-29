@@ -446,6 +446,7 @@ async fn skipped_file_sharing_a_boundary_piece_keeps_progress_consistent()
             match file.path.as_str() {
                 "high.bin" => FilePriority::High,
                 "low.bin" => FilePriority::Low,
+                "skip.bin" => FilePriority::Normal,
                 other => {
                     return Err(TestingError::UnexpectedState {
                         label: "boundary preview file",
@@ -492,23 +493,20 @@ async fn skipped_file_sharing_a_boundary_piece_keeps_progress_consistent()
         "the selected boundary piece transfers skipped tail bytes too"
     );
     let output = completed.output_folder.clone();
-    wait_for_pattern_file(&output.join("high.bin"), 70 * KIB, 21, WAIT, "high file").await?;
-    wait_for_pattern_file(&output.join("low.bin"), 52 * KIB, 23, WAIT, "low file").await?;
-    let (skipped_len, skipped_seed) = match skipped_name.as_str() {
-        "high.bin" => (70 * KIB, 21),
-        "skip.bin" => (10 * KIB, 22),
-        "low.bin" => (52 * KIB, 23),
-        other => {
-            return Err(TestingError::UnexpectedState {
-                label: "boundary skipped file",
-                detail: format!("unexpected skipped file {other}"),
-            });
+    for (name, len, seed) in [
+        ("high.bin", 70 * KIB, 21_u64),
+        ("skip.bin", 10 * KIB, 22_u64),
+        ("low.bin", 52 * KIB, 23_u64),
+    ] {
+        if name == skipped_name.as_str() {
+            assert!(
+                !file_matches_pattern(&output.join(name), len, seed)?,
+                "skipped file sharing a boundary piece must not contain the whole downloaded file"
+            );
+        } else {
+            wait_for_pattern_file(&output.join(name), len, seed, WAIT, name).await?;
         }
-    };
-    assert!(
-        !file_matches_pattern(&output.join(&skipped_name), skipped_len, skipped_seed)?,
-        "skipped file sharing a boundary piece must not contain the whole downloaded file"
-    );
+    }
     engine.shutdown().await.expect("shutdown");
     Ok(())
 }
