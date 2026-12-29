@@ -1866,3 +1866,12 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Sources: GitHub Actions run 52508304740.
 - Commit: documentation entry appended after 36fe0f5.
 - Next: Phase 4 revised search plan ADR-0014/ADR-0015 and TASK.md/AGENTS.md updates.
+
+## 2026-12-29 18:30 - Phase 4 revised search plan recorded - Done
+- Last job done: wrote ADR-0014 (built-in keyless Torrents-CSV and Internet Archive providers plus optional Prowlarr/Torznab, provider terms/limit findings, fail-closed HTTP/SSRF policy, SecretStore keys, IPC/UI scope) and ADR-0015 (minimal BEP 19 web-seed port from unmerged rqbit PR #739 into vendored librqbit/librqbit-core with strict proxy/interface and SSRF policy). Updated TASK.md (D5, non-goals, section 5.2/5.4, Phase 4 T4.1-T4.6, cross-cutting privacy/untrusted input, MVP) and AGENTS.md section 5.2/5.3/5.4/6 before coding.
+- Files: docs/adr/0014-phase4-search-providers.md, docs/adr/0015-web-seed-downloads.md, TASK.md, AGENTS.md, PROGRESS.md.
+- Verified: Prettier check on both ADRs; pre-commit fmt/hygiene/secrets/prettier pass.
+- Not verified: no Phase 4 code yet; live Prowlarr and manual screen-reader testing remain Needs human verification.
+- Sources: ADR-0014/ADR-0015 research probes and findings recorded in the ADRs; AGENTS.md, TASK.md.
+- Commit: this docs commit.
+- Next: T4.1 provider trait/network policy/Prowlarr client, then T4.2 built-in providers; T4.3 web seeds.
