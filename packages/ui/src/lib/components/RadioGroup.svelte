@@ -72,6 +72,7 @@
   .radio-group {
     display: grid;
     gap: var(--md-sys-space-2);
+    min-width: 0;
   }
 
   .radio-group__label {
@@ -79,9 +80,11 @@
   }
 
   .radio-group[data-direction="horizontal"] {
-    grid-auto-flow: column;
-    justify-content: start;
-    gap: var(--md-sys-space-5);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    column-gap: var(--md-sys-space-5);
+    row-gap: var(--md-sys-space-2);
   }
 
   .radio {

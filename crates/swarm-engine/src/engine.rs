@@ -20,7 +20,7 @@ use librqbit::{
     ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
     SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState,
     TrackerAnnounceState as BackendTrackerAnnounceState, ValidatedTorrentMetaV1Info,
-    create_torrent, torrent_from_bytes,
+    WebSeedState as BackendWebSeedState, create_torrent, torrent_from_bytes,
 };
 use swarm_domain::{
     Bytes as DomainBytes, FileIndex, InfoHash, MagnetLink, Rate, TorrentState,
@@ -40,7 +40,7 @@ use crate::stream::TorrentStream;
 use crate::types::{
     CreateTorrentRequest, CreatedTorrent, EngineEvent, FilePriority, PeerConnectionKind,
     PeerSnapshot, PeerState, PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
-    TrackerAnnounceState, TrackerStatusSnapshot,
+    TrackerAnnounceState, TrackerStatusSnapshot, WebSeedSnapshot, WebSeedState,
 };
 
 /// Capacity of the bounded engine event broadcast channel.
@@ -159,6 +159,10 @@ pub trait TorrentEngine: Send + Sync {
     ///
     /// Torrents that are not live return an empty list.
     fn peers(&self, info_hash: InfoHash) -> Result<Vec<PeerSnapshot>, EngineError>;
+
+    /// Returns the torrent's BEP 19 web seeds with their current state and
+    /// delivered bytes, in metadata order.
+    fn web_seeds(&self, info_hash: InfoHash) -> Result<Vec<WebSeedSnapshot>, EngineError>;
 
     /// Returns the torrent's tracker URLs, sorted and deduplicated.
     fn trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, EngineError>;
@@ -1495,6 +1499,26 @@ impl TorrentEngine for LibrqbitEngine {
             pieces,
             availability,
         })
+    }
+
+    fn web_seeds(&self, info_hash: InfoHash) -> Result<Vec<WebSeedSnapshot>, EngineError> {
+        let operation = EngineOperation::WebSeeds;
+        let record = self.record(info_hash, operation)?;
+        Ok(record
+            .handle
+            .web_seeds()
+            .into_iter()
+            .map(|seed| WebSeedSnapshot {
+                url: seed.url,
+                state: match seed.state {
+                    BackendWebSeedState::Idle => WebSeedState::Idle,
+                    BackendWebSeedState::Downloading => WebSeedState::Downloading,
+                    BackendWebSeedState::BackingOff => WebSeedState::BackingOff,
+                    BackendWebSeedState::Disabled => WebSeedState::Disabled,
+                },
+                downloaded_bytes: DomainBytes::new(seed.downloaded_bytes),
+            })
+            .collect())
     }
 
     async fn set_torrent_rate_limits(

@@ -24,13 +24,14 @@ use swarm_ipc::torrent::{
     CoreStreamEvent, CreateTorrentRequestDto, CreatedTorrentDto, GlobalStatsDto, LabelDto,
     NetworkSettingsDto, PathsSettingsDto, PeerDto, PieceMapDto, PreviewRequest, QueueLimitsDto,
     SeedGoalDto, SettingsDto, SpeedLimitsDto, SpeedPointDto, SpeedSettingsDto, TorrentDetailsDto,
-    TorrentDto, TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto,
+    TorrentDto, TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto, WebSeedDto,
     add_request_from_dto, advanced_from_dto, completion_from_dto, core_error,
     create_request_from_dto, created_to_dto, file_priorities_from_tokens, file_to_dto,
     global_stats_to_dto, label_to_dto, network_from_dto, parse_info_hash, parse_optional_path,
     parse_source, paths_from_dto, peer_to_dto, piece_map_to_dto, preview_to_dto,
     queue_limits_from_dto, seed_goal_from_dto, settings_to_dto, speed_point_to_dto,
     speed_settings_from_dto, torrent_dto, tracker_status_to_dto, ui_from_dto, watch_from_dto,
+    web_seed_to_dto,
 };
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, SampleRequest, SampleResponse, SampleStreamEvent,
@@ -559,6 +560,13 @@ pub async fn torrent_details(
         .iter()
         .map(peer_to_dto)
         .collect();
+    let web_seeds: Vec<WebSeedDto> = core
+        .web_seeds(hash)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(web_seed_to_dto)
+        .collect();
     let piece_map = core.piece_map(hash).await.map_or_else(
         |_| PieceMapDto {
             piece_length: 0,
@@ -582,6 +590,7 @@ pub async fn torrent_details(
         trackers,
         tracker_statuses,
         peers,
+        web_seeds,
         piece_map,
         speed_history,
     })

@@ -335,6 +335,8 @@ describe("search provider state helpers", () => {
     expect(stateLabel("partial")).toBe("Partial");
     expect(reasonLabel("url_missing")).toBe("URL not configured.");
     expect(reasonLabel("api_key_missing")).toBe("API key not configured.");
+    expect(reasonLabel("rate_limited")).toBeNull();
+    expect(reasonLabel("future_reason")).toBeNull();
     expect(reasonLabel(null)).toBeNull();
   });
 });

@@ -36,7 +36,7 @@ pub use stream::TorrentStream;
 pub use types::{
     CreateTorrentRequest, CreatedTorrent, EngineEvent, FilePriority, PeerConnectionKind,
     PeerSnapshot, PeerState, PieceMap, TorrentFile, TorrentPreview, TorrentStats, TorrentSummary,
-    TrackerAnnounceState, TrackerStatusSnapshot,
+    TrackerAnnounceState, TrackerStatusSnapshot, WebSeedSnapshot, WebSeedState,
 };
 
 /// Returns whether the named network interface is operationally up.

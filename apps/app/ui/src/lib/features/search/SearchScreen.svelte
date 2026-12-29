@@ -321,14 +321,19 @@
 
         {#if store.visibleResults.length > 0}
           <p class="search__summary md-typescale-body-medium" data-testid="search-summary">
-            {t("search.resultsSummary", {
-              count: store.visibleResults.length,
-              query: store.response.query,
-            })}{#if hiddenResultCount > 0}
-              ({t("search.filteredCount", {
+            {#if hiddenResultCount > 0}
+              {t("search.resultsSummaryFiltered", {
+                count: store.visibleResults.length,
+                query: store.response.query,
                 shown: store.visibleResults.length,
                 total: store.deduped.length,
-              })}){/if}
+              })}
+            {:else}
+              {t("search.resultsSummary", {
+                count: store.visibleResults.length,
+                query: store.response.query,
+              })}
+            {/if}
           </p>
           <ol
             class="search__results"
@@ -490,8 +495,10 @@
 <style>
   .search {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-4);
     max-width: 72rem;
+    min-width: 0;
   }
 
   .search__lede,
@@ -503,6 +510,7 @@
   .search__download-ok,
   .search__download-error {
     margin: 0;
+    overflow-wrap: anywhere;
   }
 
   .search__lede,
@@ -516,6 +524,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--md-sys-space-3);
+    min-width: 0;
   }
 
   .search__controls > :global(.search-bar) {
@@ -532,8 +541,10 @@
   .search__state,
   .search__loading {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-3);
     justify-items: start;
+    min-width: 0;
   }
 
   .search__loading {
@@ -566,6 +577,11 @@
     border-radius: var(--md-sys-shape-corner-medium);
     background: var(--md-sys-color-error-container);
     color: var(--md-sys-color-on-error-container);
+    overflow-wrap: anywhere;
+  }
+
+  .search__banner-body {
+    min-width: 0;
   }
 
   .search__banner-icon {
@@ -597,13 +613,16 @@
 
   .search__health-item {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--md-sys-space-2);
+    max-width: 100%;
     padding: var(--md-sys-space-1) var(--md-sys-space-3);
     border: var(--md-comp-outline-width) solid var(--md-sys-color-outline-variant);
     border-radius: var(--md-sys-shape-corner-full);
     background: var(--md-sys-color-surface-container-low);
     font-size: var(--md-sys-typescale-label-medium-size);
+    overflow-wrap: anywhere;
   }
 
   .search__health-item[data-state="ok"] {
@@ -643,7 +662,9 @@
 
   .search__filters {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-3);
+    min-width: 0;
   }
 
   .search__filter-group {
@@ -658,10 +679,12 @@
 
   .search__results {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
+    min-width: 0;
   }
 
   .search__result {
@@ -670,6 +693,7 @@
 
   .search__result-content {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-2);
     min-width: 0;
   }

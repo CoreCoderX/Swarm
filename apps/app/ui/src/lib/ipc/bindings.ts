@@ -1398,6 +1398,8 @@ export type TorrentDetailsDto_Deserialize = {
 	trackerStatuses: TrackerStatusDto_Deserialize[],
 	/**  Live peers at the time of the request. */
 	peers: PeerDto_Deserialize[],
+	/**  BEP 19 web seeds with their current state and delivered bytes. */
+	webSeeds: WebSeedDto[],
 	/**  Piece have-map. */
 	pieceMap: PieceMapDto,
 	/**  Recent speed samples for this torrent. */
@@ -1416,6 +1418,8 @@ export type TorrentDetailsDto_Serialize = {
 	trackerStatuses: TrackerStatusDto_Serialize[],
 	/**  Live peers at the time of the request. */
 	peers: PeerDto_Serialize[],
+	/**  BEP 19 web seeds with their current state and delivered bytes. */
+	webSeeds: WebSeedDto[],
 	/**  Piece have-map. */
 	pieceMap: PieceMapDto,
 	/**  Recent speed samples for this torrent. */
@@ -1605,6 +1609,19 @@ export type WatchSettingsDto_Serialize = {
 	folder: string | null,
 	/**  Output folder for added torrents, or `null` for the default. */
 	outputFolder: string | null,
+};
+
+/**  One BEP 19 web seed of a torrent. */
+export type WebSeedDto = {
+	/**  Validated web seed base URL. */
+	url: string,
+	/**  State token: `idle`, `downloading`, `backing_off`, or `disabled`. */
+	state: string,
+	/**
+	 *  Bytes received from this web seed and written to the torrent's files
+	 *  since the torrent was added in this process.
+	 */
+	downloadedBytes: number,
 };
 
 /* Tauri Specta runtime */

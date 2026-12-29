@@ -17,6 +17,7 @@ import {
   stateLabelKey,
   trackerStateLabelKey,
   trackerStatusDetail,
+  webSeedStateLabelKey,
 } from "./torrentView";
 
 function row(overrides: Partial<TorrentDto_Serialize>): TorrentDto_Serialize {
@@ -142,6 +143,11 @@ describe("torrent view helpers", () => {
       key: "details.trackers.detail.failed",
     });
     expect(trackerStatusDetail(null)).toBeNull();
+    expect(webSeedStateLabelKey("idle")).toBe("details.webSeed.state.idle");
+    expect(webSeedStateLabelKey("downloading")).toBe("details.webSeed.state.downloading");
+    expect(webSeedStateLabelKey("backing_off")).toBe("details.webSeed.state.backingOff");
+    expect(webSeedStateLabelKey("disabled")).toBe("details.webSeed.state.disabled");
+    expect(webSeedStateLabelKey("paused")).toBe("details.webSeed.state.unknown");
   });
 
   test("summarizes piece availability from peer counts", () => {

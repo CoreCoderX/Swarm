@@ -135,6 +135,7 @@ interface MockTorrentRecord {
   readonly pieceLength: number;
   readonly synthetic: boolean;
   readonly speedBase: number;
+  webSeedUrls: string[];
 }
 
 interface Subscriber {
@@ -1272,6 +1273,7 @@ class MockBackend {
       pieceLength: 256 * KIB,
       synthetic: false,
       speedBase,
+      webSeedUrls: [],
     };
     void synthetic;
     this.torrents.set(seed.infoHash, record);
@@ -1644,6 +1646,20 @@ class MockBackend {
     return points;
   }
 
+  private webSeeds(record: MockTorrentRecord): TorrentDetailsDto_Serialize["webSeeds"] {
+    const dto = record.dto;
+    return record.webSeedUrls.map((url, index) => {
+      if (index === 0) {
+        return {
+          url,
+          state: dto.state === "downloading" ? "downloading" : "idle",
+          downloadedBytes: dto.progressBytes,
+        };
+      }
+      return { url, state: "idle", downloadedBytes: 0 };
+    });
+  }
+
   private details(rawHash: string): TorrentDetailsDto_Serialize {
     const record = this.record(rawHash);
     return {
@@ -1652,6 +1668,7 @@ class MockBackend {
       trackers: [...record.trackers],
       trackerStatuses: this.trackerStatuses(record),
       peers: this.peers(record),
+      webSeeds: this.webSeeds(record),
       pieceMap: this.pieceMap(record),
       speedHistory: this.speedHistory(record),
     };
@@ -2228,7 +2245,7 @@ class MockBackend {
     }
     const infoHash = release.infoHash ?? hashFromText(`search:${providerRaw}:${resultId}`);
     const magnet = `magnet:?xt=urn:btih:${infoHash}&dn=${encodeURIComponent(release.title)}`;
-    return this.addTorrent({
+    const dto = this.addTorrent({
       sourceKind: "magnet",
       source: magnet,
       fileBytes: null,
@@ -2238,6 +2255,13 @@ class MockBackend {
       trackers: [],
       forceStart: false,
     });
+    if (providerRaw === "internet_archive") {
+      this.record(dto.infoHash).webSeedUrls = [
+        "https://archive.org/download/",
+        "http://ia600203.us.archive.org/27/items/",
+      ];
+    }
+    return dto;
   }
 
   // --- Stats and simulation ----------------------------------------------
@@ -2376,6 +2400,7 @@ class MockBackend {
         pieceLength: MIB,
         synthetic: true,
         speedBase,
+        webSeedUrls: [],
       };
       this.torrents.set(infoHash, record);
       this.order.push(infoHash);

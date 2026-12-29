@@ -86,8 +86,10 @@
 <style>
   .settings {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-4);
     max-width: 72rem;
+    min-width: 0;
   }
 
   .settings__lede,
@@ -106,6 +108,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
     gap: var(--md-sys-space-4);
     align-items: start;
+    min-width: 0;
   }
 
   .settings__loading {

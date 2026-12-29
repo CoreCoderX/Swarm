@@ -484,11 +484,14 @@
 <style>
   .search-settings__fields {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-5);
+    min-width: 0;
   }
 
   .search-settings__group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-3);
     min-width: 0;
   }
@@ -525,7 +528,9 @@
 
   .search-settings__key-row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-2);
+    min-width: 0;
   }
 
   .search-settings__key-actions,

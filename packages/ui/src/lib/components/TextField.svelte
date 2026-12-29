@@ -120,6 +120,7 @@
        surfaces override this token so the notch blends with the panel. */
     --field-label-bg: var(--md-sys-color-surface);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--md-sys-space-1);
     min-width: 0;
   }

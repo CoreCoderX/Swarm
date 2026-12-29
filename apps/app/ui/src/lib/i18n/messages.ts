@@ -800,6 +800,15 @@ export const enMessages = {
   "details.general.seedGoalCustom": "Custom seeding goal",
   "details.general.seedGoalHint": "Overrides the default seeding goal for this torrent only.",
   "details.general.loadError": "Torrent details could not be loaded.",
+  "details.general.webSeeds": "Web seeds",
+  "details.general.webSeedsHint":
+    "HTTP sources that serve this torrent's files directly. The byte count includes only data verified and written to disk.",
+  "details.webSeed.state.idle": "Idle",
+  "details.webSeed.state.downloading": "Downloading",
+  "details.webSeed.state.backingOff": "Retrying",
+  "details.webSeed.state.disabled": "Disabled",
+  "details.webSeed.state.unknown": "Unknown",
+  "details.webSeed.downloaded": "{bytes} downloaded",
   "details.files.empty": "This torrent has no file list.",
   "details.files.column.name": "File",
   "details.files.column.size": "Size",
@@ -1067,6 +1076,8 @@ export const enMessages = {
   "search.clearFilters": "Reset filters",
   "search.resultsLabel": "Search results",
   "search.resultsSummary": '{count, plural, one {# result} other {# results}} for "{query}"',
+  "search.resultsSummaryFiltered":
+    '{count, plural, one {# result} other {# results}} for "{query}" ({shown} of {total})',
   "search.filter.providerAll": "All providers",
   "search.filter.categoryAll": "All categories",
   "search.filter.providers": "Filter by provider",
@@ -1121,7 +1132,6 @@ export const enMessages = {
   "search.age.unknown": "Date unknown",
   "search.torrentsCsvNotice":
     "Torrents-CSV results come from a third-party community service. Swarm does not control its availability, content, or privacy practices.",
-  "search.filteredCount": "{shown} of {total}",
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

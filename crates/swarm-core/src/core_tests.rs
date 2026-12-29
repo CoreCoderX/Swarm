@@ -139,6 +139,7 @@ struct FakeEngineInner {
     selections: BTreeMap<InfoHash, FileSelection>,
     priorities: BTreeMap<InfoHash, Vec<FilePriority>>,
     tracker_statuses: BTreeMap<InfoHash, Vec<TrackerStatusSnapshot>>,
+    web_seeds: BTreeMap<InfoHash, Vec<swarm_engine::WebSeedSnapshot>>,
     interfaces: BTreeMap<String, bool>,
     failures: Vec<(&'static str, EngineError)>,
     events: broadcast::Sender<EngineEvent>,
@@ -165,6 +166,7 @@ impl FakeEngine {
                 selections: BTreeMap::new(),
                 priorities: BTreeMap::new(),
                 tracker_statuses: BTreeMap::new(),
+                web_seeds: BTreeMap::new(),
                 interfaces: BTreeMap::new(),
                 failures: Vec::new(),
                 events,
@@ -486,6 +488,17 @@ impl TorrentEngine for FakeEngine {
 
     fn peers(&self, _info_hash: InfoHash) -> Result<Vec<swarm_engine::PeerSnapshot>, EngineError> {
         Ok(Vec::new())
+    }
+
+    fn web_seeds(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<swarm_engine::WebSeedSnapshot>, EngineError> {
+        let inner = self.lock();
+        if !inner.torrents.contains_key(&info_hash) {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        }
+        Ok(inner.web_seeds.get(&info_hash).cloned().unwrap_or_default())
     }
 
     fn trackers(&self, info_hash: InfoHash) -> Result<Vec<String>, EngineError> {
@@ -2271,6 +2284,14 @@ async fn trackers_pieces_files_speed_history_and_global_stats() {
     assert_eq!(map.pieces, vec![1, 0]);
     assert_eq!(map.have_count(), 1);
     assert_eq!(core.peers(h0).await.expect("peers"), Vec::new());
+    assert_eq!(core.web_seeds(h0).await.expect("web seeds"), Vec::new());
+    let seed = swarm_engine::WebSeedSnapshot {
+        url: "https://archive.org/download/".to_owned(),
+        state: swarm_engine::WebSeedState::Downloading,
+        downloaded_bytes: Bytes::new(512),
+    };
+    engine.lock().web_seeds.insert(h0, vec![seed.clone()]);
+    assert_eq!(core.web_seeds(h0).await.expect("web seeds"), vec![seed]);
 
     let missing = hash(99);
     assert_eq!(
@@ -2283,6 +2304,10 @@ async fn trackers_pieces_files_speed_history_and_global_stats() {
     );
     assert_eq!(
         core.peers(missing).await,
+        Err(CoreError::TorrentNotFound { info_hash: missing })
+    );
+    assert_eq!(
+        core.web_seeds(missing).await,
         Err(CoreError::TorrentNotFound { info_hash: missing })
     );
     assert_eq!(

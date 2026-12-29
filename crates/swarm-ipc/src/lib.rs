@@ -54,7 +54,7 @@ pub use torrent::{
     MAX_TORRENT_FILE_DTO_BYTES, NetworkSettingsDto, PathsSettingsDto, PeerDto, PieceMapDto,
     PreviewRequest, ProgramActionDto, QueueLimitsDto, SeedGoalDto, SettingsDto, SpeedLimitsDto,
     SpeedPointDto, SpeedScheduleDto, SpeedSettingsDto, TorrentDetailsDto, TorrentDto,
-    TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto,
+    TorrentFileDto, TorrentPreviewDto, UiSettingsDto, WatchSettingsDto, WebSeedDto,
 };
 
 /// Wire protocol version carried by every [`EventEnvelope`].

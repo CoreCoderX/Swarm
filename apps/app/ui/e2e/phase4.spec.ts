@@ -51,6 +51,85 @@ async function enableTorrentsCsv(page: Page, section: Locator): Promise<void> {
   await saveSearchSettings(page, section);
 }
 
+interface OverflowReport {
+  mainClientWidth: number;
+  mainScrollWidth: number;
+  documentClientWidth: number;
+  documentScrollWidth: number;
+  beyond: Array<{ tag: string; className: string; left: number; right: number }>;
+}
+
+async function measureOverflow(page: Page, rootSelector: string): Promise<OverflowReport> {
+  return page.evaluate((selector) => {
+    const main = document.querySelector(".shell__main");
+    const root = document.querySelector(selector);
+    if (!(main instanceof HTMLElement) || !(root instanceof HTMLElement)) {
+      return {
+        mainClientWidth: 0,
+        mainScrollWidth: 1,
+        documentClientWidth: 0,
+        documentScrollWidth: 0,
+        beyond: [{ tag: "missing", className: selector, left: 0, right: window.innerWidth + 1 }],
+      };
+    }
+    const beyond = Array.from(root.querySelectorAll("*"))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          tag: element.tagName.toLowerCase(),
+          className: element.getAttribute("class") ?? "",
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+        };
+      })
+      .filter(
+        ({ left, right, width }) => width > 0 && (left < -0.5 || right > window.innerWidth + 0.5),
+      )
+      .map(({ tag, className, left, right }) => ({ tag, className, left, right }))
+      .slice(0, 10);
+    return {
+      mainClientWidth: main.clientWidth,
+      mainScrollWidth: main.scrollWidth,
+      documentClientWidth: document.documentElement.clientWidth,
+      documentScrollWidth: document.documentElement.scrollWidth,
+      beyond,
+    };
+  }, rootSelector);
+}
+
+async function doubleTypescaleTokens(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const scaled = new Map<string, number>();
+    for (const sheet of Array.from(document.styleSheets)) {
+      let rules: CSSRuleList;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      for (const rule of Array.from(rules)) {
+        if (!(rule instanceof CSSStyleRule)) {
+          continue;
+        }
+        for (let index = 0; index < rule.style.length; index += 1) {
+          const name = rule.style[index];
+          if (name === undefined || !/^--md-sys-typescale-.*-(size|line-height)$/.test(name)) {
+            continue;
+          }
+          const value = rule.style.getPropertyValue(name).trim();
+          if (value.endsWith("px")) {
+            scaled.set(name, Number.parseFloat(value) * 2);
+          }
+        }
+      }
+    }
+    for (const [name, value] of scaled) {
+      document.documentElement.style.setProperty(name, `${String(value)}px`);
+    }
+  });
+}
+
 test.describe("Phase 4 search screen", () => {
   test("searches Internet Archive by default and downloads a result into Torrents", async ({
     page,
@@ -102,11 +181,28 @@ test.describe("Phase 4 search screen", () => {
 
     await navigateTo(page, "Torrents");
     await expect(page).toHaveURL(/\/$/);
-    await expect(
-      page
-        .getByRole("grid", { name: "Torrent queue" })
-        .getByRole("gridcell", { name: "ubuntu - Public domain collection", exact: true }),
-    ).toBeVisible();
+    const queueRow = page
+      .getByRole("grid", { name: "Torrent queue" })
+      .getByRole("gridcell", { name: "ubuntu - Public domain collection", exact: true });
+    await expect(queueRow).toBeVisible();
+
+    await queueRow.click();
+    await page
+      .getByRole("toolbar", { name: "Torrent actions" })
+      .getByRole("button", { name: "Details", exact: true })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "Torrent details" });
+    await expect(sheet.locator("[data-details-sheet]")).toBeVisible();
+    await expect(sheet.locator("[data-details-loading]")).toHaveCount(0);
+    const webSeeds = sheet.locator("[data-web-seeds] [data-web-seed]");
+    await expect(webSeeds).toHaveCount(2);
+    await expect(webSeeds.nth(0)).toContainText("https://archive.org/download/");
+    await expect(webSeeds.nth(0).locator("[data-web-seed-state]")).toHaveText("Downloading");
+    await expect(webSeeds.nth(0).locator("[data-web-seed-bytes]")).toContainText("downloaded");
+    await expect(webSeeds.nth(1)).toContainText("http://ia600203.us.archive.org/27/items/");
+    await expect(webSeeds.nth(1).locator("[data-web-seed-state]")).toHaveText("Idle");
+    await expect(webSeeds.nth(1).locator("[data-web-seed-bytes]")).toHaveText("0 B downloaded");
+    await sheet.getByRole("button", { name: "Close torrent details" }).click();
   });
 
   test("enables Torrents-CSV with its notice and shows partial provider failures", async ({
@@ -139,6 +235,7 @@ test.describe("Phase 4 search screen", () => {
       "data-state",
       "failed",
     );
+    await expect(page.getByTestId("search-health-torrents_csv")).not.toContainText("rate_limited");
     await expect(results(page)).toHaveCount(3);
     await expect(page.getByTestId("search-torrents-csv-notice")).toBeVisible();
     await expect(page.getByTestId("search-torrents-csv-notice")).toContainText(
@@ -333,8 +430,7 @@ test.describe("Phase 4 search screen", () => {
     await providerFilters.getByRole("button", { name: "Torrents-CSV" }).click();
     await expect(results(page)).toHaveCount(3);
     await expect(merged).toHaveCount(1);
-    await expect(page.getByTestId("search-summary")).toContainText('3 results for "ubuntu"');
-    await expect(page.getByTestId("search-summary")).toContainText("3 of 8");
+    await expect(page.getByTestId("search-summary")).toHaveText('3 results for "ubuntu" (3 of 8)');
 
     await providerFilters.getByRole("button", { name: "Torznab" }).click();
     await expect(results(page)).toHaveCount(3);
@@ -371,5 +467,132 @@ test.describe("Phase 4 search screen", () => {
     await expect(page.getByTestId("search-cancelled")).toHaveText("Search cancelled.");
     await expect(page.getByTestId("search-loading")).toHaveCount(0);
     await expect(results(page)).toHaveCount(0);
+  });
+
+  test("keeps compact search content within the viewport", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/search");
+    await page.locator("[data-shell]").waitFor();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    await searchInput(page).fill("ubuntu");
+    await expect(results(page)).toHaveCount(3, { timeout: 5_000 });
+
+    const layout = await page.evaluate(() => {
+      const main = document.querySelector(".shell__main");
+      const search = document.querySelector("[data-search]");
+      if (!(main instanceof HTMLElement) || !(search instanceof HTMLElement)) {
+        return {
+          error: "search layout not found",
+          mainClientWidth: 0,
+          mainScrollWidth: 0,
+          documentClientWidth: 0,
+          documentScrollWidth: 0,
+          viewportWidth: 0,
+          resultsWidth: 0,
+          searchWidth: 0,
+          overflow: [],
+        };
+      }
+      const overflow = Array.from(search.querySelectorAll("*"))
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            tag: element.tagName.toLowerCase(),
+            className: element.getAttribute("class") ?? "",
+            left: rect.left,
+            right: rect.right,
+          };
+        })
+        .filter(({ left, right }) => left < -0.5 || right > window.innerWidth + 0.5)
+        .slice(0, 10);
+      const rect = (selector: string): { width: number; left: number; right: number } | null => {
+        const element = search.querySelector(selector);
+        if (element === null) {
+          return null;
+        }
+        const box = element.getBoundingClientRect();
+        return { width: box.width, left: box.left, right: box.right };
+      };
+      return {
+        error: null,
+        mainClientWidth: main.clientWidth,
+        mainScrollWidth: main.scrollWidth,
+        documentClientWidth: document.documentElement.clientWidth,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+        resultsWidth: rect('[data-testid="search-results"]')?.width ?? 0,
+        searchWidth: search.getBoundingClientRect().width,
+        overflow,
+      };
+    });
+
+    expect(layout.error).toBeNull();
+    expect(layout.mainScrollWidth).toBeLessThanOrEqual(layout.mainClientWidth);
+    expect(layout.documentScrollWidth).toBeLessThanOrEqual(layout.documentClientWidth);
+    expect(layout.overflow).toEqual([]);
+    expect(layout.resultsWidth).toBeGreaterThan(0);
+    expect(layout.resultsWidth).toBeLessThanOrEqual(layout.searchWidth);
+    expect(layout.searchWidth).toBeLessThanOrEqual(layout.viewportWidth);
+
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test("keeps compact settings content within the viewport", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/settings");
+    await page.locator("[data-shell]").waitFor();
+    await expect(page.getByTestId("settings-loading")).toHaveCount(0);
+    await expect(searchSection(page)).toBeVisible();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    const report = await measureOverflow(page, ".shell__main");
+    expect(report.mainScrollWidth).toBeLessThanOrEqual(report.mainClientWidth);
+    expect(report.documentScrollWidth).toBeLessThanOrEqual(report.documentClientWidth);
+    expect(report.beyond).toEqual([]);
+
+    const inputs = page.locator(".shell__main input");
+    const inputCount = await inputs.count();
+    expect(inputCount).toBeGreaterThan(0);
+    for (const input of await inputs.all()) {
+      const box = await input.boundingBox();
+      if (box !== null) {
+        expect(box.x).toBeGreaterThanOrEqual(-0.5);
+        expect(box.x + box.width).toBeLessThanOrEqual(390.5);
+      }
+    }
+
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test("keeps search and settings within the viewport at 200% text scale", async ({ page }) => {
+    await openApp(page);
+    await doubleTypescaleTokens(page);
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe("32px");
+
+    await searchInput(page).fill("ubuntu");
+    await expect(results(page)).toHaveCount(3, { timeout: 5_000 });
+    const searchReport = await measureOverflow(page, "[data-search]");
+    expect(searchReport.mainScrollWidth).toBeLessThanOrEqual(searchReport.mainClientWidth);
+    expect(searchReport.documentScrollWidth).toBeLessThanOrEqual(searchReport.documentClientWidth);
+    expect(searchReport.beyond).toEqual([]);
+
+    await navigateTo(page, "Settings");
+    await expect(page.getByTestId("settings-loading")).toHaveCount(0);
+    await expect(searchSection(page)).toBeVisible();
+    const settingsReport = await measureOverflow(page, ".shell__main");
+    expect(settingsReport.mainScrollWidth).toBeLessThanOrEqual(settingsReport.mainClientWidth);
+    expect(settingsReport.documentScrollWidth).toBeLessThanOrEqual(
+      settingsReport.documentClientWidth,
+    );
+    expect(settingsReport.beyond).toEqual([]);
   });
 });

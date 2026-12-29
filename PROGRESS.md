@@ -1964,3 +1964,79 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: 5c1d668 (fix); this PROGRESS update in the following docs commit.
 - Next: clean temporary files and `target/` build caches, report reclaimed
   space, then stop at the Phase 4 gate awaiting human approval.
+
+## 2026-12-30 00:05 — Phase 4 real-desktop verification, web-seed telemetry and design review — Done (agent verification)
+
+- Last job done: completed the Phase 4 gate evidence on top of `d61e4b7`.
+  - Web-seed telemetry end to end: engine snapshot (states + verified bytes),
+    core forwarding, `TorrentDetailsDto.webSeeds` / `WebSeedDto`, generated
+    bindings, mock IPC, and Torrent details General tab rendering with i18n
+    state labels and byte counts; unit/integration/IPC/UI tests added.
+  - Real Tauri Windows 11 desktop (WebView2 via CDP, isolated `SWARM_DATA_DIR`
+    and `WEBVIEW2_USER_DATA_FOLDER`, rebuilt debug binary on the final tree):
+    two stateful launches; search `nasa_techdoc_19930072988` on Internet
+    Archive, add via one-tap Download, peerless web-seed download to
+    Seeding/100%. All three `url-list` seeds reported in the DOM; the HTTPS
+    seed delivered all 2,760,700 bytes; 6/6 SHA-1 piece hashes recomputed from
+    disk matched; all 17 files exact sizes; Peers empty. `run-final2` passed
+    31/31 checks with no page/console errors and graceful exit code 0.
+    Evidence committed under `docs/reviews/phase-4/real-desktop/`. An earlier
+    run (`run-final`) failed once at add with localized
+    `search_download_failed`; the error was surfaced cleanly, a direct probe
+    returned 302/200, and an immediate fresh rerun passed with no code change.
+    Recorded honestly in the review README as a transient Archive.org fetch
+    failure.
+  - Design review of Search and Settings → Search: 30 inspected screenshots
+    committed under `docs/reviews/phase-4/design-review/` (light/dark/AMOLED,
+    compact/expanded, RTL, hostile long titles, empty/loading/cancelled/error/
+    validation/partial-failure/needs-setup, 200% text). Fixed compact grid and
+    `RadioGroup` overflow, `TextField` long-value widening, filtered-results
+    ICU summary spacing, and raw unknown failure tokens at shared/root
+    components. Added compact Search/Settings and 200% text-scale Playwright
+    regression tests.
+  - Updated `docs/reviews/phase-4/README.md`, `docs/architecture.md`, and
+    `CHANGELOG.md` with the final evidence, screenshots, fixes, and counts.
+- Files: `crates/swarm-engine/src/{engine,error,lib,types}.rs`,
+  `crates/swarm-engine/tests/web_seeds.rs`, `crates/swarm-core/src/{core,core_tests}.rs`,
+  `crates/swarm-ipc/src/{lib,torrent}.rs`, `apps/app/src-tauri/src/ipc.rs`,
+  `apps/app/ui/src/lib/{ipc,features/search,features/settings,features/torrents,i18n}`,
+  `packages/ui/src/lib/components/{RadioGroup,TextField}.svelte`,
+  `apps/app/ui/e2e/phase4.spec.ts`, `docs/reviews/phase-4/`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified:
+  - `cargo fmt --all -- --check` -> exit 0.
+  - `cargo clippy --workspace --all-targets --all-features -j 2 -- -D warnings`
+    -> exit 0.
+  - `cargo test --workspace --all-features -j 2` -> exit 0, 0 failed/ignored;
+    `swarm-core` 70 + `phase3_e2e` 1, `swarm-domain` 40, `swarm-engine` 33 +
+    download 6 + lifecycle 5 + management 2 + persistence 3 + phase3_gaps 5 +
+    proxy 3 + safety 3 + web_seeds 4, `swarm-ipc` 19, `swarm-search` 35,
+    `swarm-store` 18 + secrets 1 + store 12, `swarm-app` ipc_roundtrip 5,
+    `swarm-cli` 5 + scenario 3, platform-android 6, xtask hygiene 9 + secrets 7.
+  - `cargo run -j 2 -p swarm-app --bin export_bindings -- --check` -> exit 0.
+  - `cargo run -j 2 -p xtask -- hygiene` -> OK (342 files); `... -- secrets` ->
+    OK (453 files).
+  - `cargo deny check` -> advisories/bans/licenses/sources ok, exit 0.
+  - `cargo audit` -> exit 0, 2 configured allowed warnings (chrono
+    unmaintained, field-offset yanked).
+  - `cargo +1.95.0 check --workspace --all-targets --all-features --locked -j 2`
+    -> exit 0 (MSRV).
+  - UI: `pnpm format:check` exit 0, `pnpm lint` 0 warnings, `pnpm typecheck`
+    0 errors/0 warnings, `pnpm test` `@swarm/ui` 13 files/169 tests and
+    `@swarm/app` 19 files/150 tests passed, production bundle check OK
+    (29 files, no mock IPC markers).
+  - Playwright: `e2e/phase4.spec.ts` 10 passed; full chromium 48 passed;
+    performance project 2 passed (scroll avg 14.2 ms, p95 21 ms).
+  - Real desktop: rebuilt debug binary; `run-final2` 31/31 passed, 0 failures.
+- Not verified: live Prowlarr and live generic Torznab servers; manual
+  screen-reader/keyboard pass on real desktop; human visual sign-off; macOS/
+  Linux real-desktop smoke. All recorded as Needs human verification in
+  `docs/reviews/phase-4/README.md` with steps.
+- Sources: `TASK.md` Phase 4/T4.x, `AGENTS.md` §10.3/§12, `docs/adr/0014-*`,
+  `docs/adr/0015-*`, `docs/reviews/phase-4/real-desktop/logs/evidence-phase4.json`,
+  `docs/reviews/phase-4/README.md`, cargo/xtask/deny/audit/MSRV/pnpm/Playwright
+  logs from this session.
+- Commit: this commit; next docs commit records CI run IDs and Phase 4 gate.
+- Next: push `phase/4-search`, wait for all six CI jobs green, update
+  `TASK.md` gate/status and PROGRESS with CI results, merge PR #5, then start
+  Phase 5 on `phase/5-streaming`.

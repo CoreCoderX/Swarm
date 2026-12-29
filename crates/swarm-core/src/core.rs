@@ -21,7 +21,7 @@ use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
 use swarm_engine::{
     AddOptions, CreateTorrentRequest, CreatedTorrent, EngineError, FilePriority, FileSelection,
     PeerSnapshot, PieceMap, PreviewOptions, RateLimits as EngineRateLimits, TorrentEngine,
-    TorrentPreview, TorrentSource, TorrentStats, TrackerStatusSnapshot,
+    TorrentPreview, TorrentSource, TorrentStats, TrackerStatusSnapshot, WebSeedSnapshot,
 };
 use swarm_store::{LabelSummary, NewTorrent, SecretStore, Store, TorrentMeta};
 
@@ -552,6 +552,12 @@ impl Core {
             .await
     }
 
+    /// Returns the BEP 19 web seeds of a managed torrent.
+    pub async fn web_seeds(&self, info_hash: InfoHash) -> Result<Vec<WebSeedSnapshot>, CoreError> {
+        self.request(|reply| Command::WebSeeds { info_hash, reply })
+            .await
+    }
+
     /// Returns the piece have-map for a managed torrent.
     pub async fn piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, CoreError> {
         self.request(|reply| Command::PieceMap { info_hash, reply })
@@ -904,6 +910,10 @@ enum Command {
         info_hash: InfoHash,
         reply: Reply<Vec<PeerSnapshot>>,
     },
+    WebSeeds {
+        info_hash: InfoHash,
+        reply: Reply<Vec<WebSeedSnapshot>>,
+    },
     PieceMap {
         info_hash: InfoHash,
         reply: Reply<PieceMap>,
@@ -1227,6 +1237,9 @@ impl ActorState {
             }
             Command::Peers { info_hash, reply } => {
                 send_reply(reply, self.handle_peers(info_hash));
+            }
+            Command::WebSeeds { info_hash, reply } => {
+                send_reply(reply, self.handle_web_seeds(info_hash));
             }
             Command::PieceMap { info_hash, reply } => {
                 send_reply(reply, self.handle_piece_map(info_hash));
@@ -2313,6 +2326,11 @@ impl ActorState {
     fn handle_peers(&self, info_hash: InfoHash) -> Result<Vec<PeerSnapshot>, CoreError> {
         self.require_managed(info_hash)?;
         self.engine.peers(info_hash).map_err(CoreError::Engine)
+    }
+
+    fn handle_web_seeds(&self, info_hash: InfoHash) -> Result<Vec<WebSeedSnapshot>, CoreError> {
+        self.require_managed(info_hash)?;
+        self.engine.web_seeds(info_hash).map_err(CoreError::Engine)
     }
 
     fn handle_piece_map(&self, info_hash: InfoHash) -> Result<PieceMap, CoreError> {

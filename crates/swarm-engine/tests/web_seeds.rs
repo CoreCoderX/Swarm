@@ -17,7 +17,9 @@ use swarm_engine::testing::{
     KIB, TestingError, create_torrent_bytes, wait_for_completion, wait_for_pattern_file,
     wait_for_state, write_pattern_file,
 };
-use swarm_engine::{AddOptions, PreviewOptions, TorrentEngine, TorrentSource};
+use swarm_engine::{
+    AddOptions, PreviewOptions, TorrentEngine, TorrentSource, WebSeedSnapshot, WebSeedState,
+};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -181,6 +183,40 @@ fn parse_range(value: &str, total: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
+/// Waits until the single web seed reports the expected delivered bytes and
+/// has gone idle after the torrent finished.
+async fn wait_for_web_seed_idle(
+    engine: &dyn TorrentEngine,
+    info_hash: swarm_domain::InfoHash,
+    expected_bytes: u64,
+    label: &'static str,
+) -> Result<WebSeedSnapshot, TestingError> {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let seeds = engine
+            .web_seeds(info_hash)
+            .map_err(|_| TestingError::UnexpectedState {
+                label,
+                detail: "web seed snapshot unavailable".to_owned(),
+            })?;
+        if seeds.len() == 1
+            && let Some(seed) = seeds.into_iter().next()
+            && seed.downloaded_bytes.get() == expected_bytes
+            && seed.state == WebSeedState::Idle
+        {
+            return Ok(seed);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(TestingError::UnexpectedState {
+                label,
+                detail: "web seed did not report the delivered byte count and idle state"
+                    .to_owned(),
+            });
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Inserts a BEP 19 `url-list` value into serialized `.torrent` bytes.
 fn torrent_with_url_list(mut torrent: Vec<u8>, raw_value: &[u8]) -> Vec<u8> {
     assert_eq!(torrent.pop(), Some(b'e'), "top-level dict terminator");
@@ -230,6 +266,9 @@ async fn single_file_downloads_from_a_web_seed_without_peers() -> Result<(), Tes
     wait_for_completion(&engine, torrent.info_hash, WAIT, "single web seed").await?;
     let output = download_root.join("single-demo");
     wait_for_pattern_file(&output, len, 71, WAIT, "downloaded single file").await?;
+    let seed =
+        wait_for_web_seed_idle(&engine, torrent.info_hash, len, "single web seed stats").await?;
+    assert_eq!(seed.url, url);
     let requests = server.requests();
     assert!(!requests.is_empty(), "the web seed must be contacted");
     assert!(
@@ -291,6 +330,15 @@ async fn multi_file_downloads_from_a_web_seed_without_peers() -> Result<(), Test
         let output = download_root.join("web-demo").join(relative);
         wait_for_pattern_file(&output, len, seed, WAIT, "downloaded multi file").await?;
     }
+    let total_bytes = 296 * KIB;
+    let seed = wait_for_web_seed_idle(
+        &engine,
+        torrent.info_hash,
+        total_bytes,
+        "multi web seed stats",
+    )
+    .await?;
+    assert_eq!(seed.url, url);
     let paths: Vec<String> = server
         .requests()
         .into_iter()

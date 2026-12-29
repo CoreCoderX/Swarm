@@ -302,7 +302,7 @@ export function reasonLabel(reason: string | null): string | null {
     return null;
   }
   const key = REASON_LABEL_KEYS[reason];
-  return key === undefined ? reason : t(key);
+  return key === undefined ? null : t(key);
 }
 
 /** Localized category bucket label. */

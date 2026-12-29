@@ -1,14 +1,16 @@
 # Swarm architecture
 
-> Status: Phase 4 (search, T4.1–T4.5) is implemented and awaiting the Phase 4
-> gate. Phase 1 (headless core: T1.1–T1.5), Phase 2 (UI shell and design
-> system: T2.1–T2.3), and Phase 3 (torrent management: T3.1–T3.6) are complete.
-> T4.6 (managed Prowlarr sidecar) is not approved and not started; Phase 5
-> (streaming and playback) has not started. Live Prowlarr/Torznab checks, a
-> full live Archive.org web-seed content download, and manual screen-reader
-> testing remain **Needs human verification**. Sections marked _(planned)_
-> describe the target agreed in `TASK.md` §3 and are implemented in later
-> phases. Anything not marked planned exists in the repository today.
+> Status: Phase 4 (search, T4.1–T4.5) is implemented and agent-verified,
+> including a real-desktop Windows Internet Archive search and web-seed
+> download (31/31 checks) and the Search/Settings design review recorded under
+> `docs/reviews/phase-4/`. Phase 1 (headless core: T1.1–T1.5), Phase 2 (UI
+> shell and design system: T2.1–T2.3), and Phase 3 (torrent management:
+> T3.1–T3.6) are complete. T4.6 (managed Prowlarr sidecar) is not approved
+> and not started; Phase 5 (streaming and playback) has not started. Live
+> Prowlarr/Torznab checks and manual screen-reader testing remain **Needs
+> human verification**. Sections marked _(planned)_ describe the target agreed
+> in `TASK.md` §3 and are implemented in later phases. Anything not marked
+> planned exists in the repository today.
 
 ## 1. Principles
 
@@ -26,22 +28,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                                                                                      | Phase 0 state                                                                                                                 |
-| --------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                | present: T1.1                                                                                                                 |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker/limit re-add, proxy/bind config, BEP 19 web-seed downloads); `testing` feature harness | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015)                                                       |
-| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                | present: T4.1, T4.2, T4.5                                                                                                     |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                                                                                           | evaluated in ADR-0004                                                                                                         |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                   | present: T1.3                                                                                                                 |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, startup/shutdown orchestration        | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014)                                       |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                              | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs                     |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                         | present: T1.5                                                                                                                 |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store), command forwarding, binding export                                                    | present: Phase 4 commands incl. search/key/connection commands, `core_subscribe`, graceful shutdown, `export_bindings`        |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                               | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search and Settings screens, shell, gallery, Vitest/Playwright |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                            | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection)               |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                             | present                                                                                                                       |
-| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENTS.md` §5.3) _(planned)_                                                                                                                                 | absent                                                                                                                        |
-| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                                                                          | present: `platform-android` (T0.3); player plugins later                                                                      |
+| Path                  | Kind | Responsibility                                                                                                                                                                                    | Phase 0 state                                                                                                                 |
+| --------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                              | present: T1.1                                                                                                                 |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker/limit re-add, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015)                                                       |
+| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                              | present: T4.1, T4.2, T4.5                                                                                                     |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server, subtitle conversion, playback sessions _(planned, T5.1/T5.2)_                                                                                                         | evaluated in ADR-0004                                                                                                         |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                 | present: T1.3                                                                                                                 |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, startup/shutdown orchestration                      | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014)                                       |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs                     |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                       | present: T1.5                                                                                                                 |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store), command forwarding, binding export                                                                  | present: Phase 4 commands incl. search/key/connection commands, `core_subscribe`, graceful shutdown, `export_bindings`        |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search and Settings screens, shell, gallery, Vitest/Playwright |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection)               |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                           | present                                                                                                                       |
+| `fuzz/`               | dev  | `cargo-fuzz` targets (`AGENTS.md` §5.3) _(planned)_                                                                                                                                               | absent                                                                                                                        |
+| `plugins/`            | dev  | Android platform and player plugins _(planned, T7.1/T5.4)_                                                                                                                                        | present: `platform-android` (T0.3); player plugins later                                                                      |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -287,7 +289,8 @@ ADR-0004, ADR-0012, and ADR-0013.
   per-torrent seed-goal and rate-limit override maps; `Core` also serves
   metadata/URL preview, torrent creation, per-torrent labels (case-insensitive
   canonical set stored through the existing label tables), tracker edits, file
-  selection, queue reordering, and detail queries. The 250 ms sample loop records
+  selection, queue reordering, and detail queries (including BEP 19 web-seed
+  state and verified byte telemetry). The 250 ms sample loop records
   per-torrent and global speed history (one sample per second, capacity 120),
   scans the configured watch folder at most once every 2,000 ms (at most 16
   top-level `.torrent` files of 1 byte to 16 MiB per scan, added once per
@@ -488,7 +491,10 @@ ADR-0004, ADR-0012, and ADR-0013.
   announce state/error), Pieces (have-bitfield grid with peer-availability
   shading, summary and legend), and Speed (SVG speed graphs backed by the
   core's 1 s history samples with textual summaries). Per-torrent limits and
-  seed goal editors validate through the core. Speeds and progress use
+  seed goal editors validate through the core. The General tab lists BEP 19 web
+  seeds when present (validated URL, localized state token
+  `idle`/`downloading`/`backing_off`/`disabled`, and verified bytes written to
+  disk) from `TorrentDetailsDto.webSeeds`. Speeds and progress use
   `lib/format.ts`; projections live in `lib/state/torrents.svelte.ts`,
   `lib/ipc/torrentProjection.ts`, and `lib/state/settings.svelte.ts`.
 - **Settings screen** (`lib/features/settings/`): Connection (listen port/mode,
@@ -555,7 +561,12 @@ ADR-0004, ADR-0012, and ADR-0013.
   `swarm-engine` web-seed HTTP client applies the same fail-closed
   proxy/interface/DNS/redirect/timeout policy, allows plain `http://` seeds with
   hash integrity and no credential headers, and never contacts seeds for
-  private torrents or private targets.
+  private torrents or private targets. Web-seed telemetry exposes each seed's
+  validated URL, worker state (`idle`/`downloading`/`backing_off`/`disabled`),
+  and verified bytes through `TorrentEngine::web_seeds` → `Core::web_seeds` →
+  `TorrentDetailsDto.webSeeds`; the details General tab renders the list with
+  localized states and byte counts. The real-desktop run confirmed all three
+  `url-list` entries and 2,760,700 bytes delivered by the HTTPS seed.
 - **Settings and secrets:** `settings.search.v1` (`SearchSettings`) persists
   provider toggles and optional URLs. Keys live only in `SecretStore` under
   `prowlarr.api_key` and `torznab.api_key`; IPC key commands are write-only
@@ -564,7 +575,9 @@ ADR-0004, ADR-0012, and ADR-0013.
 - **IPC:** `crates/swarm-ipc/src/search.rs` defines and tests the DTOs and
   conversions (`SearchRequestDto`, `SearchResponseDto`, `SearchSettingsDto`,
   `SearchProviderInfoDto`, `ConnectionInfoDto`, `DegradedIndexerDto`), exported
-  to TypeScript by `just bindings`. `apps/app/src-tauri` forwards the 11 search
+  to TypeScript by `just bindings`. `TorrentDetailsDto` also carries
+  `webSeeds` (`WebSeedDto { url, state, downloadedBytes }`) from the
+  `torrent_details` command. `apps/app/src-tauri` forwards the 11 search
   commands and `AppState` starts the core with the desktop `SecretStore`.
 - **UI:** the `/search` route (`lib/features/search/`) provides a debounced
   (300 ms) search field, in-flight cancel, provider and category filters, sort
@@ -579,17 +592,23 @@ ADR-0004, ADR-0012, and ADR-0013.
   indicators and Save/Clear actions, and **Test connection**. The mock IPC
   (`lib/ipc/mock.ts`, excluded from production builds) mirrors the search
   contract with deterministic query triggers (`empty`, `partial`, `unavailable`,
-  `hostile`/`malicious`, `slow`) and boolean-only key status.
+  `hostile`/`malicious`, `slow`) and boolean-only key status. The Phase 4
+  design review (30 screenshots in `docs/reviews/phase-4/design-review/`) fixed
+  compact Search overflow, wrapping horizontal `RadioGroup` options,
+  constrained `TextField` fields, a single-message filtered-results summary,
+  and raw unknown provider-error tokens; compact Search/Settings and 200%
+  text-scale overflow checks are Playwright regressions.
 - **Tests and evidence:** `swarm-search` has 35 unit/loopback-stub/fixture tests;
   `swarm-core` has 70 unit tests (including search orchestration, settings
-  validation, key errors, dedupe, cancellation, and download resolution) plus
-  `phase3_e2e`; `swarm-ipc` has 18 unit tests; `swarm-app` has 5
-  `ipc_roundtrip` tests; `swarm-engine` has four synthetic web-seed integration
-  tests; the UI has Vitest coverage for search view/store, settings, errors,
-  and mock IPC (150 app tests / 19 files, plus 169 `@swarm/ui` tests);
-  Playwright `e2e/phase4.spec.ts` covers seven search/Settings scenarios
-  including axe checks, and the full Chromium suite (45 tests) plus the
-  two-test `performance` project pass. Manual live checks are recorded in
-  `docs/reviews/phase-4/README.md`; live Prowlarr/Torznab, a full live
-  Archive.org web-seed content download, and manual screen-reader testing
-  remain **Needs human verification**.
+  validation, key errors, dedupe, cancellation, download resolution, and
+  web-seed forwarding) plus `phase3_e2e`; `swarm-ipc` has 19 unit tests;
+  `swarm-app` has 5 `ipc_roundtrip` tests; `swarm-engine` has four synthetic
+  web-seed integration tests including telemetry state/byte accounting; the UI
+  has Vitest coverage for search view/store, settings, errors, web-seed state
+  labels, and mock IPC (150 app tests / 19 files, plus 169 `@swarm/ui` tests);
+  Playwright `e2e/phase4.spec.ts` covers ten search/Settings scenarios including
+  axe checks, compact viewport overflow, and 200% text scale; the full Chromium
+  suite (48 tests) plus the two-test `performance` project pass. Manual live
+  checks and the real-desktop Windows Internet Archive download (31/31 checks)
+  are recorded in `docs/reviews/phase-4/README.md`; live Prowlarr/Torznab and
+  manual screen-reader testing remain **Needs human verification**.

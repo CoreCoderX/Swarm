@@ -112,6 +112,7 @@ export type {
   UiSettingsDto,
   WatchSettingsDto,
   WatchSettingsDto_Deserialize,
+  WebSeedDto,
 } from "./bindings";
 export {
   IPC_UNAVAILABLE_CODE,

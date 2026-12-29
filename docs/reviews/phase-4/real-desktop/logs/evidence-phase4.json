@@ -1,0 +1,2378 @@
+{
+  "task": "Phase 4 real desktop Internet Archive search + web-seed download",
+  "date": "2026-12-29T18:04:53.455Z",
+  "platform": "win32",
+  "query": "nasa_techdoc_19930072988",
+  "expectedTitle": "A study of interior landscape plants for indoor air pollution abatement",
+  "checks": [
+    {
+      "name": "boot (launch 1): real Tauri WebView2 runtime",
+      "ok": true,
+      "detail": {
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Search", "Settings", "Gallery", "Diagnostics"]
+      }
+    },
+    {
+      "name": "boot (launch 1): global nav labels include Search",
+      "ok": true,
+      "detail": ["Torrents", "Search", "Settings", "Gallery", "Diagnostics"]
+    },
+    {
+      "name": "settings (launch 1): download root set to isolated run directory",
+      "ok": true,
+      "detail": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads"
+    },
+    {
+      "name": "settings (launch 1): persisted paths.downloadRoot matches",
+      "ok": true,
+      "detail": {
+        "downloadRoot": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads"
+      }
+    },
+    {
+      "name": "boot (launch 2): real Tauri WebView2 runtime after restart",
+      "ok": true,
+      "detail": {
+        "url": "http://tauri.localhost/",
+        "title": "Torrents - Swarm",
+        "isTauri": true,
+        "internalsKeys": ["plugins"],
+        "theme": "light",
+        "density": "comfortable",
+        "viewport": "1440x1000",
+        "dpr": 1.0000000149011612,
+        "nav": ["Torrents", "Search", "Settings", "Gallery", "Diagnostics"]
+      }
+    },
+    {
+      "name": "settings (launch 2): download root persisted across restart",
+      "ok": true,
+      "detail": {
+        "downloadRoot": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads"
+      }
+    },
+    {
+      "name": "search: Internet Archive enabled by default and ready",
+      "ok": true,
+      "detail": {
+        "provider": "internet_archive",
+        "enabled": true,
+        "ready": true,
+        "reason": null,
+        "keyConfigured": false,
+        "capabilities": {
+          "defaultEnabled": true,
+          "configurableUrl": false,
+          "supportsConnectionTest": false,
+          "apiKey": "none",
+          "fetchesTorrentBytes": true
+        }
+      }
+    },
+    {
+      "name": "search: idle state shown (not needs-setup)",
+      "ok": true,
+      "detail": {
+        "idle": 1,
+        "setup": 0
+      }
+    },
+    {
+      "name": "search: no error state",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "search: Internet Archive returned at least one result",
+      "ok": true,
+      "detail": {
+        "resultCount": 1
+      }
+    },
+    {
+      "name": "search: Internet Archive health reports ok",
+      "ok": true,
+      "detail": {
+        "state": "ok",
+        "text": "Internet Archive OK  1"
+      }
+    },
+    {
+      "name": "search: expected NASA item returned",
+      "ok": true,
+      "detail": [
+        {
+          "text": "A study of interior landscape plants for indoor air pollution abatement Download Internet Archive Torrent file download 2.6 MiB Seeders unknown Date unknown Sources: texts",
+          "title": "A study of interior landscape plants for indoor air pollution abatement",
+          "provider": "internet_archive",
+          "infoHash": null
+        }
+      ]
+    },
+    {
+      "name": "search: one-tap download added to Torrents without error",
+      "ok": true,
+      "detail": {
+        "addedStatus": "Added \"A study of interior landscape plants for indoor air pollution abatement\" to Torrents.",
+        "downloadErrors": []
+      }
+    },
+    {
+      "name": "add: queue contains exactly one torrent",
+      "ok": true,
+      "detail": [
+        {
+          "infoHash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+          "name": "nasa_techdoc_19930072988",
+          "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads\\nasa_techdoc_19930072988",
+          "queuePosition": 0,
+          "state": "downloading",
+          "forceStart": false,
+          "totalBytes": 2760700,
+          "progressBytes": 0,
+          "downloadedBytes": 0,
+          "uploadedBytes": 0,
+          "downloadSpeedBps": 0,
+          "uploadSpeedBps": 0,
+          "finished": false,
+          "progress": 0,
+          "ratio": 0,
+          "etaSeconds": null,
+          "seedGoal": {
+            "ratio": null,
+            "timeMinutes": null,
+            "action": "pause"
+          },
+          "seedGoalReached": false,
+          "labels": [],
+          "addedAtMs": 1798567504756,
+          "rateLimits": null
+        }
+      ]
+    },
+    {
+      "name": "add: torrent output folder uses persisted isolated download root",
+      "ok": true,
+      "detail": {
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads\\nasa_techdoc_19930072988",
+        "expectedRoot": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads"
+      }
+    },
+    {
+      "name": "download: reached Seeding with finished=true and 100%",
+      "ok": true,
+      "detail": {
+        "samples": 40,
+        "last": {
+          "atMs": 1798567561299,
+          "state": "seeding",
+          "finished": true,
+          "progress": 100,
+          "progressBytes": 2760700,
+          "downloadedBytes": 2760700,
+          "webSeeds": [
+            {
+              "url": "https://archive.org/download/",
+              "state": "idle",
+              "downloadedBytes": 2760700
+            },
+            {
+              "url": "http://ia600203.us.archive.org/27/items/",
+              "state": "idle",
+              "downloadedBytes": 0
+            },
+            {
+              "url": "http://ia800203.us.archive.org/27/items/",
+              "state": "idle",
+              "downloadedBytes": 0
+            }
+          ],
+          "haveCount": 6,
+          "totalPieces": 6
+        }
+      }
+    },
+    {
+      "name": "details general: hash matches computed torrent info hash",
+      "ok": true,
+      "detail": {
+        "dom": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+        "computed": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4"
+      }
+    },
+    {
+      "name": "details general: state shows Seeding",
+      "ok": true,
+      "detail": "Seeding"
+    },
+    {
+      "name": "files: all torrent files exist in isolated download root with exact sizes",
+      "ok": true,
+      "detail": {
+        "root": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads\\nasa_techdoc_19930072988",
+        "fileCount": 17,
+        "totalBytes": 2760700,
+        "mismatches": []
+      }
+    },
+    {
+      "name": "pieces: every SHA-1 piece hash matches the torrent file list",
+      "ok": true,
+      "detail": {
+        "matched": 6,
+        "totalPieces": 6,
+        "pieceHashes": [
+          {
+            "piece": 0,
+            "bytes": 524288,
+            "expected": "6bc0777f223f0babfc6694d2c1deb1c4ec2920d1",
+            "actual": "6bc0777f223f0babfc6694d2c1deb1c4ec2920d1",
+            "match": true
+          },
+          {
+            "piece": 1,
+            "bytes": 524288,
+            "expected": "50d29b1bb135cf4f3ff2ab5960767743d7828874",
+            "actual": "50d29b1bb135cf4f3ff2ab5960767743d7828874",
+            "match": true
+          },
+          {
+            "piece": 2,
+            "bytes": 524288,
+            "expected": "6b5a29f39b87bc32ca04f97b0fe6c42fa432f23e",
+            "actual": "6b5a29f39b87bc32ca04f97b0fe6c42fa432f23e",
+            "match": true
+          },
+          {
+            "piece": 3,
+            "bytes": 524288,
+            "expected": "e3c8fce78c46a7aabea08aa8b505fb152b75654f",
+            "actual": "e3c8fce78c46a7aabea08aa8b505fb152b75654f",
+            "match": true
+          },
+          {
+            "piece": 4,
+            "bytes": 524288,
+            "expected": "334634f68dd79468a263fb3ccdb8b87a719c16bc",
+            "actual": "334634f68dd79468a263fb3ccdb8b87a719c16bc",
+            "match": true
+          },
+          {
+            "piece": 5,
+            "bytes": 139260,
+            "expected": "6399698ab661f32553ac1683e29a6bf5fe587d1b",
+            "actual": "6399698ab661f32553ac1683e29a6bf5fe587d1b",
+            "match": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "torrent: app info hash equals fetched torrent info hash",
+      "ok": true,
+      "detail": {
+        "fetched": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+        "app": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4"
+      }
+    },
+    {
+      "name": "web seeds: all torrent url-list entries reported",
+      "ok": true,
+      "detail": {
+        "reported": [
+          {
+            "url": "https://archive.org/download/",
+            "state": "idle",
+            "downloadedBytes": 2760700
+          },
+          {
+            "url": "http://ia600203.us.archive.org/27/items/",
+            "state": "idle",
+            "downloadedBytes": 0
+          },
+          {
+            "url": "http://ia800203.us.archive.org/27/items/",
+            "state": "idle",
+            "downloadedBytes": 0
+          }
+        ],
+        "urlList": [
+          "https://archive.org/download/",
+          "http://ia600203.us.archive.org/27/items/",
+          "http://ia800203.us.archive.org/27/items/"
+        ]
+      }
+    },
+    {
+      "name": "web seeds: HTTPS archive.org base URL supplied verified bytes",
+      "ok": true,
+      "detail": {
+        "url": "https://archive.org/download/",
+        "state": "idle",
+        "downloadedBytes": 2760700
+      }
+    },
+    {
+      "name": "web seeds: total delivered bytes equal torrent content bytes",
+      "ok": true,
+      "detail": {
+        "seedBytesTotal": 2760700,
+        "expectedTotal": 2760700,
+        "reportTotal": 2760700
+      }
+    },
+    {
+      "name": "web seeds: details DOM lists each seed with localized state and bytes",
+      "ok": true,
+      "detail": [
+        {
+          "url": "https://archive.org/download/",
+          "stateToken": "idle",
+          "stateText": "Idle",
+          "bytesText": "2.6 MiB downloaded"
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "stateToken": "idle",
+          "stateText": "Idle",
+          "bytesText": "0 B downloaded"
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "stateToken": "idle",
+          "stateText": "Idle",
+          "bytesText": "0 B downloaded"
+        }
+      ]
+    },
+    {
+      "name": "download: piece map reports every piece present",
+      "ok": true,
+      "detail": {
+        "haveCount": 6,
+        "totalPieces": 6
+      }
+    },
+    {
+      "name": "download: torrent progress and delivered bytes complete",
+      "ok": true,
+      "detail": {
+        "finished": true,
+        "progress": 100,
+        "downloadedBytes": 2760700,
+        "progressBytes": 2760700
+      }
+    },
+    {
+      "name": "details pieces: 6 of 6 pieces present (100%)",
+      "ok": true,
+      "detail": {
+        "piecesSummary": "6 of 6 pieces present (100%)",
+        "piecesAvailability": "0 of 6 pieces are available from connected peers (up to 0 peers per piece)."
+      }
+    },
+    {
+      "name": "details peers: no peers connected (data came from web seed)",
+      "ok": true,
+      "detail": "Address Client Connection State Flags Pieces Down rate Up rate Downloaded Uploaded Errors No peers connected right now."
+    },
+    {
+      "name": "runtime: no page errors",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "runtime: no console errors or warnings",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "screenshots": [
+    "01-desktop-search-results.png",
+    "02-desktop-search-added.png",
+    "03-desktop-details-general-downloading.png",
+    "04-desktop-details-general-completed.png",
+    "05-desktop-details-pieces-verified.png",
+    "06-desktop-details-peers-empty.png",
+    "07-desktop-torrents-completed.png"
+  ],
+  "console": [
+    {
+      "launch": "launch1",
+      "type": "verbose",
+      "text": "[DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o"
+    },
+    {
+      "launch": "launch1",
+      "type": "verbose",
+      "text": "[DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o"
+    }
+  ],
+  "pageErrors": [],
+  "samples": [
+    {
+      "atMs": 1798567508923,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567510266,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567511969,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567512393,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 65536
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567512817,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 180224
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567515786,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 229376
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567517076,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 229376
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567518802,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 262144
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567519232,
+      "state": "downloading",
+      "finished": false,
+      "progress": 0,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 409600
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 0,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567519665,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 524288
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567520926,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 524288
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567525603,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 589824
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567526047,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 622592
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567526898,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 655360
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567527319,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 802816
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567527738,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 835584
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567532829,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 917504
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567533271,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1015808
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567534116,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1015808
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567539189,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1015808
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 1,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567542174,
+      "state": "downloading",
+      "finished": false,
+      "progress": 18.9911254392002,
+      "progressBytes": 524288,
+      "downloadedBytes": 524288,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1048576
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567542602,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1048576
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567543018,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1064960
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567543871,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1081344
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567544714,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1097728
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567545142,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1196032
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567545562,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1310720
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567547247,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1458176
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 2,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567547680,
+      "state": "downloading",
+      "finished": false,
+      "progress": 37.9822508784004,
+      "progressBytes": 1048576,
+      "downloadedBytes": 1048576,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1572864
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 3,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567548113,
+      "state": "downloading",
+      "finished": false,
+      "progress": 56.97337631760061,
+      "progressBytes": 1572864,
+      "downloadedBytes": 1572864,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1572864
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 3,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567548529,
+      "state": "downloading",
+      "finished": false,
+      "progress": 56.97337631760061,
+      "progressBytes": 1572864,
+      "downloadedBytes": 1572864,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1654784
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 3,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567548962,
+      "state": "downloading",
+      "finished": false,
+      "progress": 56.97337631760061,
+      "progressBytes": 1572864,
+      "downloadedBytes": 1572864,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1802240
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 3,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567553207,
+      "state": "downloading",
+      "finished": false,
+      "progress": 56.97337631760061,
+      "progressBytes": 1572864,
+      "downloadedBytes": 1572864,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 1982464
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 3,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567553635,
+      "state": "downloading",
+      "finished": false,
+      "progress": 75.9645017568008,
+      "progressBytes": 2097152,
+      "downloadedBytes": 2097152,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 2539520
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 4,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567554067,
+      "state": "downloading",
+      "finished": false,
+      "progress": 94.95562719600102,
+      "progressBytes": 2621440,
+      "downloadedBytes": 2621440,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 2621440
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "backing_off",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 5,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567554916,
+      "state": "downloading",
+      "finished": false,
+      "progress": 94.95562719600102,
+      "progressBytes": 2621440,
+      "downloadedBytes": 2621440,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 2621440
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 5,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567555349,
+      "state": "downloading",
+      "finished": false,
+      "progress": 94.95562719600102,
+      "progressBytes": 2621440,
+      "downloadedBytes": 2621440,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 2703360
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 5,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567555769,
+      "state": "downloading",
+      "finished": false,
+      "progress": 94.95562719600102,
+      "progressBytes": 2621440,
+      "downloadedBytes": 2621440,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 2736128
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 5,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567560459,
+      "state": "downloading",
+      "finished": false,
+      "progress": 94.95562719600102,
+      "progressBytes": 2621440,
+      "downloadedBytes": 2621440,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 2752512
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 5,
+      "totalPieces": 6
+    },
+    {
+      "atMs": 1798567561299,
+      "state": "seeding",
+      "finished": true,
+      "progress": 100,
+      "progressBytes": 2760700,
+      "downloadedBytes": 2760700,
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "idle",
+          "downloadedBytes": 2760700
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        }
+      ],
+      "haveCount": 6,
+      "totalPieces": 6
+    }
+  ],
+  "torrent": {
+    "url": "https://archive.org/download/nasa_techdoc_19930072988/nasa_techdoc_19930072988_archive.torrent",
+    "bytes": 4320,
+    "infoHash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+    "name": "nasa_techdoc_19930072988",
+    "pieceLength": 524288,
+    "totalPieces": 6,
+    "totalBytes": 2760700,
+    "urlList": [
+      "https://archive.org/download/",
+      "http://ia600203.us.archive.org/27/items/",
+      "http://ia800203.us.archive.org/27/items/"
+    ]
+  },
+  "files": [
+    {
+      "path": "19930072988.epub",
+      "expectedBytes": 187196,
+      "exists": true,
+      "size": 187196
+    },
+    {
+      "path": "19930072988.gif",
+      "expectedBytes": 54469,
+      "exists": true,
+      "size": 54469
+    },
+    {
+      "path": "19930072988.pdf",
+      "expectedBytes": 384680,
+      "exists": true,
+      "size": 384680
+    },
+    {
+      "path": "19930072988_abbyy.gz",
+      "expectedBytes": 213892,
+      "exists": true,
+      "size": 213892
+    },
+    {
+      "path": "19930072988_chocr.html.gz",
+      "expectedBytes": 180666,
+      "exists": true,
+      "size": 180666
+    },
+    {
+      "path": "19930072988_cloth_detection.log",
+      "expectedBytes": 509,
+      "exists": true,
+      "size": 509
+    },
+    {
+      "path": "19930072988_daisy.zip",
+      "expectedBytes": 54080,
+      "exists": true,
+      "size": 54080
+    },
+    {
+      "path": "19930072988_djvu.txt",
+      "expectedBytes": 16298,
+      "exists": true,
+      "size": 16298
+    },
+    {
+      "path": "19930072988_djvu.xml",
+      "expectedBytes": 222397,
+      "exists": true,
+      "size": 222397
+    },
+    {
+      "path": "19930072988_hocr.html",
+      "expectedBytes": 491223,
+      "exists": true,
+      "size": 491223
+    },
+    {
+      "path": "19930072988_hocr_pageindex.json.gz",
+      "expectedBytes": 183,
+      "exists": true,
+      "size": 183
+    },
+    {
+      "path": "19930072988_hocr_searchtext.txt.gz",
+      "expectedBytes": 6158,
+      "exists": true,
+      "size": 6158
+    },
+    {
+      "path": "19930072988_jp2.zip",
+      "expectedBytes": 933163,
+      "exists": true,
+      "size": 933163
+    },
+    {
+      "path": "19930072988_page_numbers.json",
+      "expectedBytes": 2517,
+      "exists": true,
+      "size": 2517
+    },
+    {
+      "path": "19930072988_scandata.xml",
+      "expectedBytes": 4452,
+      "exists": true,
+      "size": 4452
+    },
+    {
+      "path": "__ia_thumb.jpg",
+      "expectedBytes": 6780,
+      "exists": true,
+      "size": 6780
+    },
+    {
+      "path": "nasa_techdoc_19930072988_meta.xml",
+      "expectedBytes": 2037,
+      "exists": true,
+      "size": 2037
+    }
+  ],
+  "pieces": {
+    "matched": 6,
+    "totalPieces": 6,
+    "pieceHashes": [
+      {
+        "piece": 0,
+        "bytes": 524288,
+        "expected": "6bc0777f223f0babfc6694d2c1deb1c4ec2920d1",
+        "actual": "6bc0777f223f0babfc6694d2c1deb1c4ec2920d1",
+        "match": true
+      },
+      {
+        "piece": 1,
+        "bytes": 524288,
+        "expected": "50d29b1bb135cf4f3ff2ab5960767743d7828874",
+        "actual": "50d29b1bb135cf4f3ff2ab5960767743d7828874",
+        "match": true
+      },
+      {
+        "piece": 2,
+        "bytes": 524288,
+        "expected": "6b5a29f39b87bc32ca04f97b0fe6c42fa432f23e",
+        "actual": "6b5a29f39b87bc32ca04f97b0fe6c42fa432f23e",
+        "match": true
+      },
+      {
+        "piece": 3,
+        "bytes": 524288,
+        "expected": "e3c8fce78c46a7aabea08aa8b505fb152b75654f",
+        "actual": "e3c8fce78c46a7aabea08aa8b505fb152b75654f",
+        "match": true
+      },
+      {
+        "piece": 4,
+        "bytes": 524288,
+        "expected": "334634f68dd79468a263fb3ccdb8b87a719c16bc",
+        "actual": "334634f68dd79468a263fb3ccdb8b87a719c16bc",
+        "match": true
+      },
+      {
+        "piece": 5,
+        "bytes": 139260,
+        "expected": "6399698ab661f32553ac1683e29a6bf5fe587d1b",
+        "actual": "6399698ab661f32553ac1683e29a6bf5fe587d1b",
+        "match": true
+      }
+    ]
+  },
+  "raw": {
+    "boot1": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Search", "Settings", "Gallery", "Diagnostics"]
+    },
+    "settingsPaths": {
+      "downloadRoot": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads"
+    },
+    "boot2": {
+      "url": "http://tauri.localhost/",
+      "title": "Torrents - Swarm",
+      "isTauri": true,
+      "internalsKeys": ["plugins"],
+      "theme": "light",
+      "density": "comfortable",
+      "viewport": "1440x1000",
+      "dpr": 1.0000000149011612,
+      "nav": ["Torrents", "Search", "Settings", "Gallery", "Diagnostics"]
+    },
+    "providers": [
+      {
+        "provider": "internet_archive",
+        "enabled": true,
+        "ready": true,
+        "reason": null,
+        "keyConfigured": false,
+        "capabilities": {
+          "defaultEnabled": true,
+          "configurableUrl": false,
+          "supportsConnectionTest": false,
+          "apiKey": "none",
+          "fetchesTorrentBytes": true
+        }
+      },
+      {
+        "provider": "torrents_csv",
+        "enabled": false,
+        "ready": false,
+        "reason": null,
+        "keyConfigured": false,
+        "capabilities": {
+          "defaultEnabled": false,
+          "configurableUrl": false,
+          "supportsConnectionTest": false,
+          "apiKey": "none",
+          "fetchesTorrentBytes": false
+        }
+      },
+      {
+        "provider": "prowlarr",
+        "enabled": false,
+        "ready": false,
+        "reason": null,
+        "keyConfigured": false,
+        "capabilities": {
+          "defaultEnabled": false,
+          "configurableUrl": true,
+          "supportsConnectionTest": true,
+          "apiKey": "required",
+          "fetchesTorrentBytes": true
+        }
+      },
+      {
+        "provider": "torznab",
+        "enabled": false,
+        "ready": false,
+        "reason": null,
+        "keyConfigured": false,
+        "capabilities": {
+          "defaultEnabled": false,
+          "configurableUrl": true,
+          "supportsConnectionTest": true,
+          "apiKey": "optional",
+          "fetchesTorrentBytes": true
+        }
+      }
+    ],
+    "search": {
+      "summary": "1 result for \"nasa_techdoc_19930072988\"",
+      "healthText": "Internet Archive OK  1",
+      "healthState": "ok",
+      "resultsInfo": [
+        {
+          "text": "A study of interior landscape plants for indoor air pollution abatement Download Internet Archive Torrent file download 2.6 MiB Seeders unknown Date unknown Sources: texts",
+          "title": "A study of interior landscape plants for indoor air pollution abatement",
+          "provider": "internet_archive",
+          "infoHash": null
+        }
+      ]
+    },
+    "addedRow": {
+      "infoHash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+      "name": "nasa_techdoc_19930072988",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads\\nasa_techdoc_19930072988",
+      "queuePosition": 0,
+      "state": "downloading",
+      "forceStart": false,
+      "totalBytes": 2760700,
+      "progressBytes": 0,
+      "downloadedBytes": 0,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 0,
+      "uploadSpeedBps": 0,
+      "finished": false,
+      "progress": 0,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798567504756,
+      "rateLimits": null
+    },
+    "initialDetailsDom": {
+      "hash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+      "state": "Downloading",
+      "downloaded": "0 B",
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "stateToken": "downloading",
+          "stateText": "Downloading",
+          "bytesText": "0 B downloaded"
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "stateToken": "downloading",
+          "stateText": "Downloading",
+          "bytesText": "0 B downloaded"
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "stateToken": "downloading",
+          "stateText": "Downloading",
+          "bytesText": "0 B downloaded"
+        }
+      ]
+    },
+    "preRefreshDetailsDom": {
+      "hash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+      "state": "Downloading",
+      "downloaded": "0 B",
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "stateToken": "downloading",
+          "stateText": "Downloading",
+          "bytesText": "0 B downloaded"
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "stateToken": "downloading",
+          "stateText": "Downloading",
+          "bytesText": "0 B downloaded"
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "stateToken": "downloading",
+          "stateText": "Downloading",
+          "bytesText": "0 B downloaded"
+        }
+      ]
+    },
+    "completedDetailsDom": {
+      "hash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+      "state": "Seeding",
+      "downloaded": "2.6 MiB",
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "stateToken": "idle",
+          "stateText": "Idle",
+          "bytesText": "2.6 MiB downloaded"
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "stateToken": "idle",
+          "stateText": "Idle",
+          "bytesText": "0 B downloaded"
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "stateToken": "idle",
+          "stateText": "Idle",
+          "bytesText": "0 B downloaded"
+        }
+      ]
+    },
+    "completedDetails": {
+      "torrent": {
+        "infoHash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+        "name": "nasa_techdoc_19930072988",
+        "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads\\nasa_techdoc_19930072988",
+        "queuePosition": 0,
+        "state": "seeding",
+        "forceStart": false,
+        "totalBytes": 2760700,
+        "progressBytes": 2760700,
+        "downloadedBytes": 2760700,
+        "uploadedBytes": 0,
+        "downloadSpeedBps": 15225,
+        "uploadSpeedBps": 0,
+        "finished": true,
+        "progress": 100,
+        "ratio": 0,
+        "etaSeconds": null,
+        "seedGoal": {
+          "ratio": null,
+          "timeMinutes": null,
+          "action": "pause"
+        },
+        "seedGoalReached": false,
+        "labels": [],
+        "addedAtMs": 1798567504756,
+        "rateLimits": null
+      },
+      "files": [
+        {
+          "index": 0,
+          "path": "19930072988.epub",
+          "length": 187196,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 1,
+          "path": "19930072988.gif",
+          "length": 54469,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 2,
+          "path": "19930072988.pdf",
+          "length": 384680,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 3,
+          "path": "19930072988_abbyy.gz",
+          "length": 213892,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 4,
+          "path": "19930072988_chocr.html.gz",
+          "length": 180666,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 5,
+          "path": "19930072988_cloth_detection.log",
+          "length": 509,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 6,
+          "path": "19930072988_daisy.zip",
+          "length": 54080,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 7,
+          "path": "19930072988_djvu.txt",
+          "length": 16298,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 8,
+          "path": "19930072988_djvu.xml",
+          "length": 222397,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 9,
+          "path": "19930072988_hocr.html",
+          "length": 491223,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 10,
+          "path": "19930072988_hocr_pageindex.json.gz",
+          "length": 183,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 11,
+          "path": "19930072988_hocr_searchtext.txt.gz",
+          "length": 6158,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 12,
+          "path": "19930072988_jp2.zip",
+          "length": 933163,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 13,
+          "path": "19930072988_page_numbers.json",
+          "length": 2517,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 14,
+          "path": "19930072988_scandata.xml",
+          "length": 4452,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 15,
+          "path": "__ia_thumb.jpg",
+          "length": 6780,
+          "selected": true,
+          "priority": "normal"
+        },
+        {
+          "index": 16,
+          "path": "nasa_techdoc_19930072988_meta.xml",
+          "length": 2037,
+          "selected": true,
+          "priority": "normal"
+        }
+      ],
+      "trackers": ["http://bt1.archive.org:6969/announce", "http://bt2.archive.org:6969/announce"],
+      "trackerStatuses": [
+        {
+          "url": "http://bt1.archive.org:6969/announce",
+          "state": "working",
+          "message": null,
+          "updatedAtMs": 1798567505360
+        },
+        {
+          "url": "http://bt2.archive.org:6969/announce",
+          "state": "working",
+          "message": null,
+          "updatedAtMs": 1798567505360
+        }
+      ],
+      "peers": [],
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "idle",
+          "downloadedBytes": 2760700
+        },
+        {
+          "url": "http://ia600203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia800203.us.archive.org/27/items/",
+          "state": "idle",
+          "downloadedBytes": 0
+        }
+      ],
+      "pieceMap": {
+        "pieceLength": 524288,
+        "totalPieces": 6,
+        "haveCount": 6,
+        "pieces": [1, 1, 1, 1, 1, 1],
+        "availability": [0, 0, 0, 0, 0, 0]
+      },
+      "speedHistory": [
+        {
+          "atMs": 1798567504988,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567506000,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567507003,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567508021,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567509022,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567510040,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567511045,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567512049,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567513064,
+          "downloadBps": 209675,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567514107,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567515125,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567516131,
+          "downloadBps": 29769,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567517131,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567518149,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567519181,
+          "downloadBps": 149422,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567520209,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567521243,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567522265,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567523281,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567524287,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567525317,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567526336,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567527395,
+          "downloadBps": 269628,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567528442,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567529501,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567530534,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567531539,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567532546,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567533548,
+          "downloadBps": 179518,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567534569,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567535577,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567536581,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567537597,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567538645,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567539703,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567540721,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567541732,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567542755,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567543774,
+          "downloadBps": 29819,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567544835,
+          "downloadBps": 31366,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567545893,
+          "downloadBps": 216585,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567546926,
+          "downloadBps": 60540,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567547971,
+          "downloadBps": 209988,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567549002,
+          "downloadBps": 276597,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567550017,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567551023,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567552054,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567553055,
+          "downloadBps": 149923,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567554082,
+          "downloadBps": 783348,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567555130,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567556178,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567557179,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567558182,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567559189,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567560226,
+          "downloadBps": 0,
+          "uploadBps": 0
+        },
+        {
+          "atMs": 1798567561254,
+          "downloadBps": 15225,
+          "uploadBps": 0
+        }
+      ]
+    },
+    "completedRow": {
+      "infoHash": "1c0dbfedb81122f032ee3ed356fcc58eae9752b4",
+      "name": "nasa_techdoc_19930072988",
+      "outputFolder": "C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase4-verify\\run-final2\\downloads\\nasa_techdoc_19930072988",
+      "queuePosition": 0,
+      "state": "seeding",
+      "forceStart": false,
+      "totalBytes": 2760700,
+      "progressBytes": 2760700,
+      "downloadedBytes": 2760700,
+      "uploadedBytes": 0,
+      "downloadSpeedBps": 15225,
+      "uploadSpeedBps": 0,
+      "finished": true,
+      "progress": 100,
+      "ratio": 0,
+      "etaSeconds": null,
+      "seedGoal": {
+        "ratio": null,
+        "timeMinutes": null,
+        "action": "pause"
+      },
+      "seedGoalReached": false,
+      "labels": [],
+      "addedAtMs": 1798567504756,
+      "rateLimits": null
+    }
+  },
+  "failures": [],
+  "appExit": {
+    "code": 0,
+    "signal": null
+  },
+  "summary": {
+    "passed": 31,
+    "total": 31,
+    "failed": 0,
+    "error": null
+  }
+}
