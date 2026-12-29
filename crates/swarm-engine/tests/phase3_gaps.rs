@@ -390,6 +390,7 @@ async fn file_priority_tiers_select_order_update_and_persist() -> Result<(), Tes
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn skipped_file_sharing_a_boundary_piece_keeps_progress_consistent()
 -> Result<(), TestingError> {
@@ -419,23 +420,48 @@ async fn skipped_file_sharing_a_boundary_piece_keeps_progress_consistent()
         )
         .await
         .expect("preview");
+    // `walkdir` order depends on the host filesystem (directory index order
+    // differs across NTFS, ext4 and APFS), so skip the last file in metadata
+    // order. That guarantees the skipped file's bytes are covered only partly
+    // by the selected pieces, while the last selected piece still includes a
+    // non-empty skipped tail.
+    let last_index = preview
+        .files
+        .iter()
+        .map(|file| file.index.as_usize())
+        .max()
+        .ok_or(TestingError::UnexpectedState {
+            label: "boundary preview files",
+            detail: String::from("preview has no files"),
+        })?;
     let mut priorities = vec![FilePriority::Normal; preview.files.len()];
+    let mut skipped_path = None;
+    let mut selected_bytes = 0_u64;
     for file in &preview.files {
-        let priority = match file.path.as_str() {
-            "high.bin" => FilePriority::High,
-            "skip.bin" => FilePriority::Skip,
-            "low.bin" => FilePriority::Low,
-            other => {
-                return Err(TestingError::UnexpectedState {
-                    label: "boundary preview file",
-                    detail: format!("unexpected file {other}"),
-                });
+        let priority = if file.index.as_usize() == last_index {
+            skipped_path = Some(file.path.as_str().to_owned());
+            FilePriority::Skip
+        } else {
+            selected_bytes += file.length.get();
+            match file.path.as_str() {
+                "high.bin" => FilePriority::High,
+                "low.bin" => FilePriority::Low,
+                other => {
+                    return Err(TestingError::UnexpectedState {
+                        label: "boundary preview file",
+                        detail: format!("unexpected selected file {other}"),
+                    });
+                }
             }
         };
         if let Some(slot) = priorities.get_mut(file.index.as_usize()) {
             *slot = priority;
         }
     }
+    let skipped_name = skipped_path.ok_or(TestingError::UnexpectedState {
+        label: "boundary skipped file",
+        detail: String::from("preview has no skipped file"),
+    })?;
     let added = engine
         .add(
             TorrentSource::TorrentFile(seeded.torrent.bytes.to_vec()),
@@ -446,28 +472,42 @@ async fn skipped_file_sharing_a_boundary_piece_keeps_progress_consistent()
         )
         .await
         .expect("add with shared boundary piece");
-    assert_eq!(added.stats.total_bytes, DomainBytes::new(122 * KIB));
+    assert_eq!(added.stats.total_bytes, DomainBytes::new(selected_bytes));
     let info_hash = seeded.torrent.info_hash;
     let completed =
         wait_for_completion(&engine, info_hash, WAIT, "shared boundary download").await?;
     assert!(completed.stats.finished);
-    assert_eq!(completed.stats.total_bytes, DomainBytes::new(122 * KIB));
+    assert_eq!(
+        completed.stats.total_bytes,
+        DomainBytes::new(selected_bytes)
+    );
     assert_eq!(
         completed.stats.progress_bytes,
-        DomainBytes::new(122 * KIB),
+        DomainBytes::new(selected_bytes),
         "progress counts only bytes of selected files, not the skipped tail of a shared piece"
     );
     assert_eq!(completed.stats.progress().basis_points(), 10_000);
     assert!(
-        completed.stats.downloaded_bytes.get() >= 122 * KIB,
-        "cumulative downloaded bytes cover the selected files"
+        completed.stats.downloaded_bytes.get() > selected_bytes,
+        "the selected boundary piece transfers skipped tail bytes too"
     );
     let output = completed.output_folder.clone();
     wait_for_pattern_file(&output.join("high.bin"), 70 * KIB, 21, WAIT, "high file").await?;
     wait_for_pattern_file(&output.join("low.bin"), 52 * KIB, 23, WAIT, "low file").await?;
+    let (skipped_len, skipped_seed) = match skipped_name.as_str() {
+        "high.bin" => (70 * KIB, 21),
+        "skip.bin" => (10 * KIB, 22),
+        "low.bin" => (52 * KIB, 23),
+        other => {
+            return Err(TestingError::UnexpectedState {
+                label: "boundary skipped file",
+                detail: format!("unexpected skipped file {other}"),
+            });
+        }
+    };
     assert!(
-        !file_matches_pattern(&output.join("skip.bin"), 10 * KIB, 22)?,
-        "skipped file sharing a piece must not contain downloaded content"
+        !file_matches_pattern(&output.join(&skipped_name), skipped_len, skipped_seed)?,
+        "skipped file sharing a boundary piece must not contain the whole downloaded file"
     );
     engine.shutdown().await.expect("shutdown");
     Ok(())
