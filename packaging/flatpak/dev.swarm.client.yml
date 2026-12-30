@@ -1,0 +1,45 @@
+# Local Flatpak manifest for Swarm (Linux). Builds from the .deb produced by
+# `just build` at the workspace bundle directory; update the version in the
+# source path when the package version changes (see
+# docs/runbooks/release.md). Start-on-login is not available inside the
+# Flatpak sandbox and external-player paths are confined to the sandbox.
+id: dev.swarm.client
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: swarm-app
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --share=ipc
+  - --share=network
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-run/tray-icon:create
+
+modules:
+  - name: swarm
+    buildsystem: simple
+    sources:
+      - type: file
+        path: ../../target/release/bundle/deb/Swarm_0.1.0_amd64.deb
+    build-commands:
+      - set -e
+      - mkdir deb-extract
+      - ar -x *.deb --output deb-extract
+      - tar -C deb-extract -xf deb-extract/data.tar.gz
+      - install -Dm755 deb-extract/usr/bin/swarm-app /app/bin/swarm-app
+      - mkdir -p /app/lib/Swarm
+      - cp -r deb-extract/usr/lib/Swarm/. /app/lib/Swarm/
+      - find /app/lib/Swarm -type f -exec chmod 644 {} \;
+      - sed -i 's/^Icon=.*/Icon=dev.swarm.client/' deb-extract/usr/share/applications/Swarm.desktop
+      - install -Dm644 deb-extract/usr/share/applications/Swarm.desktop /app/share/applications/dev.swarm.client.desktop
+      - install -Dm644 deb-extract/usr/share/icons/hicolor/32x32/apps/swarm-app.png /app/share/icons/hicolor/32x32/apps/dev.swarm.client.png
+      - install -Dm644 deb-extract/usr/share/icons/hicolor/128x128/apps/swarm-app.png /app/share/icons/hicolor/128x128/apps/dev.swarm.client.png
+      - install -Dm644 deb-extract/usr/share/icons/hicolor/128x128@2x/apps/swarm-app.png /app/share/icons/hicolor/128x128@2x/apps/dev.swarm.client.png
+      - install -Dm644 deb-extract/usr/share/metainfo/dev.swarm.client.metainfo.xml /app/share/metainfo/dev.swarm.client.metainfo.xml

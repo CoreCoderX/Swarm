@@ -55,6 +55,8 @@
   function changeHideToTrayOnClose(checked: boolean): void {
     void persist({ ...desired, hideToTrayOnClose: checked });
   }
+
+  const isFlatpak = $derived(platform === "flatpak");
 </script>
 
 <section
@@ -68,7 +70,7 @@
     <h2 id={headingId} class="desktop__title md-typescale-title-large">
       {t("settings.section.desktop")}
     </h2>
-    {#if platform === "desktop"}
+    {#if platform === "desktop" || isFlatpak}
       <p class="desktop__hint md-typescale-body-medium">
         {t("settings.section.desktopHint")}
       </p>
@@ -77,12 +79,21 @@
           <Switch
             checked={desired.startOnLogin}
             label={t("settings.desktop.startOnLogin")}
-            disabled={saving}
+            disabled={saving || isFlatpak}
             onchange={changeStartOnLogin}
           />
-          <p class="desktop__supporting md-typescale-body-small">
-            {t("settings.desktop.startOnLoginSupporting")}
-          </p>
+          {#if isFlatpak}
+            <p
+              class="desktop__supporting md-typescale-body-small"
+              data-testid="settings-desktop-flatpak-note"
+            >
+              {t("settings.desktop.startOnLoginFlatpak")}
+            </p>
+          {:else}
+            <p class="desktop__supporting md-typescale-body-small">
+              {t("settings.desktop.startOnLoginSupporting")}
+            </p>
+          {/if}
         </div>
         <div class="desktop__toggle">
           <Switch

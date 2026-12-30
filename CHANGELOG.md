@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Packaging, licensing, and release metadata (Phase 6, T6.2; ADR-0022):
+  platform installer configuration for Windows MSI/NSIS (`allowDowngrades =
+false`, fixed WiX upgrade code, per-user NSIS), macOS app + DMG (minimum
+  10.13, hardened runtime), Linux deb/rpm/AppImage with AppStream metainfo, and
+  a local Flatpak manifest; every official installer maps `licenses/LICENSE`
+  and `licenses/THIRD-PARTY-NOTICES.txt` as bundle resources and excludes
+  `libmpv-2.dll` (Windows falls back to Tier 1 until the GPLv3
+  corresponding-source offer is approved). Generated
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` from the committed Cargo/pnpm
+  lockfiles via `cargo-about` and `pnpm licenses list`, with `just
+licenses-check` in `just check`/CI; added the in-app Settings -> About
+  license notices dialog (`third_party_notices` IPC, 62 commands total). Added
+  a deterministic CycloneDX 1.6 SBOM generator (Rust + production JavaScript,
+  normalized paths, content-derived serial, `swarm:libmpv:bundled=false`,
+  `just sbom-check`), `scripts/tauri-build.mjs` (`just build`,
+  `just release-dry-run`) with artifact/resource verification, and a manual/
+  scheduled CI packaging dry-run job. Flatpak is detected through `FLATPAK_ID`
+  (`app_platform` returns `flatpak`): start-on-login is disabled with a
+  dedicated Settings note and the autostart seam rejects it with rule
+  `flatpak`; external-player sandbox limits are documented. Release runbook,
+  reproducible-build notes, and CI installation of `cargo-about` 0.9.3 and
+  `cargo-cyclonedx` 0.5.10 added. Windows installers were built and verified
+  on this host; macOS/Linux/Flatpak packaging and installer signing remain
+  **Needs human verification** (and unsigned installers are expected until
+  H6).
 - Desktop integration (Phase 6, T6.1; ADR-0021): a tray/menu-bar icon with
   localized Show/Quit entries and hide-to-tray-on-close behavior, start-on-login
   reconciliation with rollback, single-instance forwarding, `magnet:` and

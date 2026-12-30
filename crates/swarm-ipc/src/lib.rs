@@ -21,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod about;
 pub mod desktop;
 mod event;
 pub mod playback;
@@ -28,6 +29,7 @@ pub mod sample;
 pub mod search;
 pub mod torrent;
 
+pub use about::ThirdPartyNoticesDto;
 pub use desktop::{
     AppPlatformDto, CODE_DESKTOP_AUTOSTART_FAILED, DesktopSettingsDto, ExternalSourceDto,
     ExternalSourceEvent, MAX_EXTERNAL_FILE_NAME_CHARS, MAX_NOTIFICATION_RENDERED_CHARS,

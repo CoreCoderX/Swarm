@@ -59,6 +59,7 @@ const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   extension: "error.rule.extension",
   unexpected: "error.rule.unexpected",
   os_error: "error.rule.os_error",
+  flatpak: "error.rule.flatpak",
   relative: "error.rule.relative",
   encoding: "error.rule.encoding",
   nul: "error.rule.nul",

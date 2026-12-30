@@ -40,6 +40,7 @@
   const size = $derived(windowSizeClass(width));
   let appearanceOpen = $state(false);
   let platform = $state<AppPlatformDto | null>(null);
+  const desktopShell = $derived(platform === "desktop" || platform === "flatpak");
 
   $effect(() => {
     applyDesignAttributes(document.documentElement, appearance.current);
@@ -60,7 +61,7 @@
     // `desktopLabels()` reads the catalog without reactive arguments, so read
     // the locale here to resend labels whenever the active locale changes.
     const locale = i18n.locale;
-    if (platform !== "desktop") {
+    if (!desktopShell) {
       return;
     }
     void setDesktopLabels(desktopLabels()).catch((error: unknown) => {
@@ -84,7 +85,7 @@
           return;
         }
         platform = value;
-        if (value === "desktop") {
+        if (value === "desktop" || value === "flatpak") {
           externalSources.start();
         }
       })

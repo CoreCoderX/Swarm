@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use specta_typescript::Typescript;
 use swarm_core::{Core, CoreEvent, ExternalHandoff, FileSelection, SpeedLimits};
 use swarm_domain::{AppError, FileIndex, InfoHash, Rate, Secret};
+use swarm_ipc::ThirdPartyNoticesDto;
 use swarm_ipc::desktop::{
     AppPlatformDto, DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto, current_platform,
     desktop_from_dto,
@@ -110,6 +111,7 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             settings_set_search,
             settings_set_desktop,
             app_platform,
+            third_party_notices,
             desktop_set_labels,
             external_sources_subscribe,
             search,
@@ -1099,10 +1101,24 @@ pub async fn settings_set_desktop(
 /// Returns the platform family the UI is running on.
 ///
 /// The UI uses this to show the desktop-only integration settings on desktop
-/// and an explicit platform note on Android instead of dead controls.
+/// and an explicit platform note on Android instead of dead controls. Linux
+/// Flatpak sandboxes report `flatpak` so start-on-login is disabled with an
+/// explanatory note.
 #[tauri::command]
 pub fn app_platform() -> AppPlatformDto {
     current_platform()
+}
+
+/// Returns the application version and bundled third-party license notices.
+///
+/// The notices are compiled from the generated report so an installed build
+/// always ships the notices matching its dependencies.
+#[tauri::command]
+pub fn third_party_notices() -> ThirdPartyNoticesDto {
+    ThirdPartyNoticesDto {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        text: include_str!("../../../../docs/licenses/THIRD-PARTY-NOTICES.txt").to_string(),
+    }
 }
 
 /// Applies localized tray and notification labels supplied by the UI catalog.

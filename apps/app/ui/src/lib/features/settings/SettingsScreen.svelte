@@ -3,6 +3,7 @@
 
   import { Button, Card, LinearProgress } from "@swarm/ui";
 
+  import AboutSection from "#lib/features/settings/AboutSection.svelte";
   import AdvancedSection from "#lib/features/settings/AdvancedSection.svelte";
   import AppearanceSection from "#lib/features/settings/AppearanceSection.svelte";
   import BitTorrentSection from "#lib/features/settings/BitTorrentSection.svelte";
@@ -101,6 +102,7 @@
       <SearchSection {store} search={store.settings.search} />
       <AdvancedSection {store} advanced={store.settings.advanced} />
       <LabelsSection {store} />
+      <AboutSection />
     </div>
   {/if}
 </div>

@@ -36,6 +36,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Swarm contributors",
+    "copyright": "Copyright (c) 2026 Swarm contributors",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../../../LICENSE",
+    "resources": {
+      "../../../LICENSE": "licenses/LICENSE",
+      "../../../docs/licenses/THIRD-PARTY-NOTICES.txt": "licenses/THIRD-PARTY-NOTICES.txt"
+    },
     "category": "Utility",
     "shortDescription": "Ad-free BitTorrent client with optional search and streaming.",
     "longDescription": "Swarm is an open-source, ad-free BitTorrent client. Search and streaming connect only to services you configure; the app ships with no indexers, trackers, or content links.",

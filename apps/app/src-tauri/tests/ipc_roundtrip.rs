@@ -21,7 +21,7 @@ use swarm_ipc::torrent::{
 };
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, PlaybackStreamEvent, SampleDelta, SampleResponse,
-    SampleSnapshot, SampleStreamEvent,
+    SampleSnapshot, SampleStreamEvent, ThirdPartyNoticesDto,
 };
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
@@ -431,6 +431,20 @@ fn desktop_labels_validate_apply_to_tray_and_gate_hide_on_close() {
     state.desktop().mark_quitting();
     assert!(!state.desktop().should_hide_on_close());
 
+    shutdown(&app);
+}
+
+#[test]
+fn third_party_notices_include_version_and_generated_report() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let value = invoke(&window, "third_party_notices", json!({})).expect("notices returned");
+    let notices: ThirdPartyNoticesDto = serde_json::from_value(value).expect("typed notices");
+    assert_eq!(notices.version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        notices.text,
+        include_str!("../../../../docs/licenses/THIRD-PARTY-NOTICES.txt")
+    );
+    assert!(notices.text.contains("GNU GENERAL PUBLIC LICENSE"));
     shutdown(&app);
 }
 

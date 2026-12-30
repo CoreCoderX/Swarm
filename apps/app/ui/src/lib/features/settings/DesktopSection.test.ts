@@ -164,6 +164,42 @@ describe("DesktopSection", () => {
     expect(store.settings?.desktop).toEqual({ startOnLogin: false, hideToTrayOnClose: false });
   });
 
+  test("treats Flatpak as desktop but disables start-on-login with a dedicated note", async () => {
+    const setDesktopSettings = vi.fn<(desktop: DesktopSettingsDto) => Promise<SettingsDto>>(
+      (desktop) => Promise.resolve(settingsFixture(desktop)),
+    );
+    const store = makeStore(desktopSettings(), setDesktopSettings);
+    render(DesktopSection, { props: { store, platform: "flatpak" } });
+
+    expect(screen.getByTestId("settings-section-desktop")).toHaveAttribute(
+      "data-platform",
+      "flatpak",
+    );
+    const startOnLogin = screen.getByRole("switch", {
+      name: t("settings.desktop.startOnLogin"),
+    });
+    const hideToTray = screen.getByRole("switch", {
+      name: t("settings.desktop.hideToTrayOnClose"),
+    });
+    expect(startOnLogin).toBeDisabled();
+    expect(startOnLogin).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("settings-desktop-flatpak-note")).toHaveTextContent(
+      t("settings.desktop.startOnLoginFlatpak"),
+    );
+    expect(hideToTray).not.toBeDisabled();
+
+    await fireEvent.click(hideToTray);
+    await waitFor(() => {
+      expect(setDesktopSettings).toHaveBeenCalledWith({
+        startOnLogin: false,
+        hideToTrayOnClose: true,
+      });
+    });
+    await waitFor(() => {
+      expect(hideToTray).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
   test("shows an explicit platform note instead of dead controls on Android", () => {
     const store = makeStore(desktopSettings(), vi.fn());
     render(DesktopSection, { props: { store, platform: "android" } });

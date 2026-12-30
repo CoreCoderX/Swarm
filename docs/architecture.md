@@ -169,11 +169,13 @@ is the only crate that imports `librqbit`; its public API is expressed in
   never return to the WebView. Phase 6 T6.1 adds 4 desktop/integration commands
   (61 registered commands in total): `settings_set_desktop` (reconciles the OS
   login item before persisting, rolls back on persistence failure),
-  `app_platform` (`desktop` or `android`), `desktop_set_labels` (validated
-  localized tray/notification labels) and `external_sources_subscribe`
-  (snapshot + live `ExternalSourceEvent` stream of validated `magnet:` links
-  and `.torrent` files opened through the OS; pending queue capacity 32,
-  snapshot `seq = 1`, live sources `seq = 2+`).
+  `app_platform` (`desktop`, `android`, or `flatpak`), `desktop_set_labels`
+  (validated localized tray/notification labels) and
+  `external_sources_subscribe` (snapshot + live `ExternalSourceEvent` stream
+  of validated `magnet:` links and `.torrent` files opened through the OS;
+  pending queue capacity 32, snapshot `seq = 1`, live sources `seq = 2+`).
+  T6.2 adds `third_party_notices` (62 registered commands in total), returning
+  the shell version and compiled-in third-party notices text.
 - **Events** (Rust → UI): streaming commands take a per-call
   `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
   domain streams. The envelope is
@@ -845,3 +847,60 @@ WS_EX_NOACTIVATE`, hit-test transparent, no activate) placed from the
   section suites and extended mock/error/wrapper tests (27 files, 252 tests),
   plus `pnpm --filter @swarm/app typecheck`, root ESLint, and production build.
   Real OS integration checks remain **Needs human verification**.
+
+## 16. Phase 6 packaging, licensing, and SBOM (T6.2, ADR-0022)
+
+- **Installer metadata and resources:** `apps/app/src-tauri/tauri.conf.json`
+  declares GPL-3.0-or-later, `licenseFile`, and explicit bundle resources
+  `licenses/LICENSE` and `licenses/THIRD-PARTY-NOTICES.txt`; explicit resource
+  files prevent the local `resources/libmpv-2.dll` from being packaged.
+  Platform overlays `tauri.windows.conf.json` (MSI + NSIS, fixed WiX upgrade
+  code, no downgrades, per-user NSIS), `tauri.macos.conf.json` (app + DMG,
+  minimum macOS 10.13, hardened runtime), and `tauri.linux.conf.json` (deb,
+  rpm, AppImage with media framework and AppStream metainfo) are merged by
+  Tauri. The development-only `export_bindings` binary requires the opt-in
+  `bindings` feature, so the default `cargo build --bins` used by
+  `tauri build` and the Tauri bundler leave it out of installers (only
+  `swarm-app` is shipped). `packaging/flatpak/dev.swarm.client.yml` builds a
+  local Flatpak from the Linux `.deb`;
+  `packaging/linux/dev.swarm.client.metainfo.xml` is the AppStream metadata.
+- **License pipeline:** `about.toml`/`about.hbs` drive `cargo-about` 0.9.3 for
+  Rust crates; `scripts/generate-licenses.mjs` combines that with
+  `pnpm licenses list --json --prod` license files and writes the committed
+  `docs/licenses/THIRD-PARTY-NOTICES.txt`. `just licenses-check` (part of
+  `just check`/CI) fails when the report is stale. The About Settings section
+  calls `third_party_notices`, which returns the compiled-in notices text and
+  version; the dialog renders it as read-only plain text.
+- **SBOM:** `scripts/generate-sbom.mjs` merges the normalized all-targets Rust
+  `cargo-cyclonedx` 0.5.10 SBOM with production JavaScript components,
+  rebuilding the JS dependency graph from `pnpm list --prod --depth Infinity
+--json` so transitive edges are deterministic, sorts components and
+  dependencies, validates reachability, derives the serial from the normalized
+  content, and writes `dist/sbom/swarm-<version>.cdx.json` (gitignored).
+  `just sbom-check` regenerates twice with `SOURCE_DATE_EPOCH=0` and compares
+  bytes.
+- **Build wrapper and CI:** `scripts/tauri-build.mjs` runs `tauri build` with
+  `CARGO_BUILD_JOBS=2`, validates bundle sources (GPL metadata, license
+  resources, no libmpv resource), and verifies expected artifacts per host OS.
+  `just build` and `just release-dry-run` wrap it; CI installs `cargo-about`
+  and `cargo-cyclonedx` for `just check` and has a manual/scheduled `package`
+  matrix dry-run.
+- **Flatpak platform:** `app_platform` reports `flatpak` on non-Android Linux
+  when `FLATPAK_ID` is non-empty. The UI treats it as desktop for tray labels
+  and external-source events, disables the start-on-login switch with a
+  dedicated localized note, and `TauriAutostart` rejects enable/disable with
+  `desktop_autostart_failed` rule `flatpak` while reporting `is_enabled=false`
+  so startup reconciliation stays quiet.
+- **Verification:** on the Windows host, `just licenses-check` (6 JS
+  production packages, 519,329-byte report), `just sbom-check` (735,622 bytes,
+  deterministic), and `just build` produced
+  `Swarm_0.1.0_x64_en-US.msi` (10,817,536 bytes) and
+  `Swarm_0.1.0_x64-setup.exe` (7,775,374 bytes); MSI extraction and the NSIS
+  script include only `swarm-app.exe`, `licenses/LICENSE`, and
+  `licenses/THIRD-PARTY-NOTICES.txt` (no `export_bindings.exe`, no
+  `libmpv-2.dll`). `swarm-ipc` has 40 lib tests, `swarm-app` 14 lib tests and
+  14 `ipc_roundtrip` tests, and the UI suites have 13 files/170 tests in
+  `@swarm/ui` and 28 files/255 tests in `@swarm/app/ui`; bindings check,
+  hygiene, secrets, typecheck, ESLint, Prettier, and production UI build
+  passed. Details are in `PROGRESS.md`; macOS/Linux/Flatpak packaging, Flatpak
+  linting, and signed installers remain **Needs human verification**.

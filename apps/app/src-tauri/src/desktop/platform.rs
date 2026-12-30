@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use swarm_core::ProgramAction;
-use swarm_ipc::desktop::ShellLabelsDto;
+use swarm_ipc::desktop::{AppPlatformDto, ShellLabelsDto, current_platform};
 use tauri::menu::{IsMenuItem, Menu, MenuEvent, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
@@ -56,18 +56,30 @@ impl TauriAutostart {
 
 impl AutostartController for TauriAutostart {
     fn enable(&self) -> Result<(), DesktopError> {
+        if current_platform() == AppPlatformDto::Flatpak {
+            return Err(DesktopError::new("flatpak"));
+        }
         self.manager()?
             .enable()
             .map_err(|_| DesktopError::new("os_error"))
     }
 
     fn disable(&self) -> Result<(), DesktopError> {
+        if current_platform() == AppPlatformDto::Flatpak {
+            return Err(DesktopError::new("flatpak"));
+        }
         self.manager()?
             .disable()
             .map_err(|_| DesktopError::new("os_error"))
     }
 
     fn is_enabled(&self) -> Result<bool, DesktopError> {
+        // Flatpak's sandbox cannot register a host login item, so report the
+        // registration as absent without touching the plugin and let callers
+        // treat the feature as unavailable.
+        if current_platform() == AppPlatformDto::Flatpak {
+            return Ok(false);
+        }
         self.manager()?
             .is_enabled()
             .map_err(|_| DesktopError::new("os_error"))

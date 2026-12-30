@@ -61,6 +61,7 @@ import {
   type SpeedLimitsDto,
   type SpeedPointDto,
   type SpeedSettingsDto,
+  type ThirdPartyNoticesDto,
   type TorrentDetailsDto_Serialize,
   type TorrentDto_Serialize,
   type TorrentFileDto,
@@ -1422,6 +1423,14 @@ class MockBackend {
         return this.setDesktop(body["desktop"]);
       case "app_platform":
         return "desktop" satisfies AppPlatformDto;
+      case "third_party_notices":
+        return {
+          version: "0.1.0",
+          text:
+            "SWARM THIRD-PARTY NOTICES (mock build)\n\n" +
+            "This fixture stands in for docs/licenses/THIRD-PARTY-NOTICES.txt in " +
+            "development and visual tests. Production builds return the generated report.",
+        } satisfies ThirdPartyNoticesDto;
       case "desktop_set_labels":
         validateShellLabels(body["labels"]);
         return null;

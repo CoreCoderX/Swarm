@@ -38,11 +38,11 @@ secrets:
 
 # Regenerate the TypeScript IPC bindings from the Rust command/type contract.
 bindings:
-    cargo run -p swarm-app --bin export_bindings -j 2 -- --write
+    cargo run -p swarm-app --features bindings --bin export_bindings -j 2 -- --write
 
 # Fail when the committed TypeScript IPC bindings are stale.
 bindings-check:
-    cargo run -p swarm-app --bin export_bindings -j 2 -- --check
+    cargo run -p swarm-app --features bindings --bin export_bindings -j 2 -- --check
 
 # Check dependency licenses, bans, advisories, and sources.
 deny:
@@ -88,9 +88,28 @@ ui-build:
 dev:
     pnpm --dir apps/app exec tauri dev
 
-# Build the desktop app and its installers (Tauri build).
+# Generate the third-party license report (docs/licenses/THIRD-PARTY-NOTICES.txt).
+licenses:
+    node scripts/generate-licenses.mjs
+
+# Fail when the committed third-party license report is stale.
+licenses-check:
+    node scripts/generate-licenses.mjs --check
+
+# Generate the release CycloneDX SBOM (dist/sbom/swarm-<version>.cdx.json).
+sbom:
+    node scripts/generate-sbom.mjs
+
+# Fail when SBOM generation is not byte-for-byte deterministic.
+sbom-check:
+    node scripts/generate-sbom.mjs --check
+
+# Build the desktop app and its installers (capped at two Cargo jobs).
 build:
-    pnpm --dir apps/app exec tauri build
+    node scripts/tauri-build.mjs
+
+# Dry-run the release pipeline: license freshness, SBOM, and installers.
+release-dry-run: licenses-check sbom build
 
 # Fetch and verify the pinned libmpv-2.dll into apps/app/src-tauri/resources (Windows).
 libmpv:
@@ -112,4 +131,4 @@ test pkg="": (test-rust pkg) ui-test
 # Run every quality gate. Pass a package name locally (`just check xtask`) to
 # keep Cargo builds narrow; with no argument the whole workspace is checked, as
 # CI does on each OS.
-check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets deny audit ui-format-check ui-tokens-check ui-lint ui-typecheck ui-test ui-build
+check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets licenses-check sbom-check deny audit ui-format-check ui-tokens-check ui-lint ui-typecheck ui-test ui-build

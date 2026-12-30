@@ -46,17 +46,41 @@ pub enum AppPlatformDto {
     Desktop,
     /// Android mobile shell.
     Android,
+    /// Linux desktop shell running inside a Flatpak sandbox.
+    Flatpak,
 }
 
-/// Returns the platform family this process was compiled for.
+/// Returns the platform family this process is compiled for.
 #[cfg(target_os = "android")]
 #[must_use]
 pub const fn current_platform() -> AppPlatformDto {
     AppPlatformDto::Android
 }
 
+/// Returns the platform family this process is running on.
+///
+/// On Linux, a non-empty `FLATPAK_ID` environment variable (set by Flatpak for
+/// every sandboxed process) selects [`AppPlatformDto::Flatpak`].
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+#[must_use]
+pub fn current_platform() -> AppPlatformDto {
+    platform_from_flatpak_env(std::env::var_os("FLATPAK_ID").as_deref())
+}
+
+/// Maps the `FLATPAK_ID` environment value to a platform family.
+///
+/// Split from [`current_platform`] so the sandbox rule is testable on every
+/// host.
+#[cfg(any(test, all(target_os = "linux", not(target_os = "android"))))]
+fn platform_from_flatpak_env(flatpak_id: Option<&std::ffi::OsStr>) -> AppPlatformDto {
+    match flatpak_id {
+        Some(value) if !value.is_empty() => AppPlatformDto::Flatpak,
+        _ => AppPlatformDto::Desktop,
+    }
+}
+
 /// Returns the platform family this process was compiled for.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 #[must_use]
 pub const fn current_platform() -> AppPlatformDto {
     AppPlatformDto::Desktop
@@ -388,10 +412,29 @@ mod tests {
             serde_json::to_string(&AppPlatformDto::Android).expect("serialize android"),
             "\"android\""
         );
+        assert_eq!(
+            serde_json::to_string(&AppPlatformDto::Flatpak).expect("serialize flatpak"),
+            "\"flatpak\""
+        );
         #[cfg(target_os = "android")]
         assert_eq!(current_platform(), AppPlatformDto::Android);
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "linux")))]
         assert_eq!(current_platform(), AppPlatformDto::Desktop);
+    }
+
+    #[test]
+    fn flatpak_environment_selects_flatpak_platform() {
+        use std::ffi::OsStr;
+
+        assert_eq!(platform_from_flatpak_env(None), AppPlatformDto::Desktop);
+        assert_eq!(
+            platform_from_flatpak_env(Some(OsStr::new(""))),
+            AppPlatformDto::Desktop
+        );
+        assert_eq!(
+            platform_from_flatpak_env(Some(OsStr::new("dev.swarm.client"))),
+            AppPlatformDto::Flatpak
+        );
     }
 
     #[test]

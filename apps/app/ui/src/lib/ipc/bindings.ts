@@ -331,9 +331,18 @@ export const commands = {
 	 * Returns the platform family the UI is running on.
 	 * 
 	 * The UI uses this to show the desktop-only integration settings on desktop
-	 * and an explicit platform note on Android instead of dead controls.
+	 * and an explicit platform note on Android instead of dead controls. Linux
+	 * Flatpak sandboxes report `flatpak` so start-on-login is disabled with an
+	 * explanatory note.
 	 */
 	appPlatform: (options?: InvokeOptions) => __TAURI_INVOKE<AppPlatformDto>("app_platform", undefined, options),
+	/**
+	 * Returns the application version and bundled third-party license notices.
+	 * 
+	 * The notices are compiled from the generated report so an installed build
+	 * always ships the notices matching its dependencies.
+	 */
+	thirdPartyNotices: (options?: InvokeOptions) => __TAURI_INVOKE<ThirdPartyNoticesDto>("third_party_notices", undefined, options),
 	/**
 	 * Applies localized tray and notification labels supplied by the UI catalog.
 	 * 
@@ -662,7 +671,9 @@ export type AppPlatformDto =
 /**  Desktop shell on Windows, macOS, or Linux. */
 "desktop" | 
 /**  Android mobile shell. */
-"android";
+"android" | 
+/**  Linux desktop shell running inside a Flatpak sandbox. */
+"flatpak";
 
 /**  Completion actions DTO. */
 export type CompletionActionsDto = CompletionActionsDto_Serialize | CompletionActionsDto_Deserialize;
@@ -1995,6 +2006,20 @@ export type SpeedSettingsDto = {
 	alternate: SpeedLimitsDto,
 	/**  Weekly schedule. */
 	schedule: SpeedScheduleDto,
+};
+
+/**
+ *  Application version and bundled third-party notices for the running build.
+ * 
+ *  The text is the generated report committed at
+ *  `docs/licenses/THIRD-PARTY-NOTICES.txt`; it is plain text and the UI must
+ *  render it as text, never as markup.
+ */
+export type ThirdPartyNoticesDto = {
+	/**  Application version compiled into the shell. */
+	version: string,
+	/**  Complete third-party license and attribution report, verbatim. */
+	text: string,
 };
 
 /**  Combined details for the torrent details sheet. */

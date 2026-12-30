@@ -172,6 +172,7 @@ describe("typed error presentation", () => {
       "The background task could not be scheduled. Try again.",
     );
     expect(describeError(ruleError("os_error"))).toBe(t("error.rule.os_error"));
+    expect(describeError(ruleError("flatpak"))).toBe(t("error.rule.flatpak"));
 
     const invalid = (field: string, rule: string) => ({
       code: "invalid_request",

@@ -2429,3 +2429,60 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: T6.2 installers, reproducible-build notes, SBOM and third-party
   license report including libmpv GPLv3 source-offer verification.
+
+## 2026-12-31 05:20 — T6.2 packaging, license report, and SBOM — Needs human verification
+- Last job done: added platform installer configs (Windows MSI/NSIS with fixed
+  WiX upgrade code, macOS app+DMG hardened runtime, Linux deb/rpm/AppImage
+  with AppStream metainfo), local Flatpak manifest, GPL license file and
+  generated third-party notices mapped as explicit bundle resources with
+  `libmpv-2.dll` excluded; added `third_party_notices` IPC and Settings About
+  dialog; generated `docs/licenses/THIRD-PARTY-NOTICES.txt` via `cargo-about`
+  + `pnpm licenses list` with `just licenses-check` in `just check`/CI;
+  deterministic CycloneDX 1.6 SBOM generator (`just sbom-check`); Flatpak
+  platform detection via `FLATPAK_ID` (`app_platform` returns `flatpak`),
+  disabled start-on-login with localized note and `flatpak` autostart rule;
+  gated the dev-only `export_bindings` binary behind the opt-in `bindings`
+  feature so `tauri build` installers contain only `swarm-app`; added
+  `scripts/tauri-build.mjs`, `just build`/`just release-dry-run`, manual/
+  scheduled CI package matrix job, ADR-0022, release and reproducible-build
+  runbooks, and updated README/CHANGELOG/architecture/threat model.
+- Files: `crates/swarm-ipc/src/{about.rs,desktop.rs,lib.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri*.conf.json,src/ipc.rs,src/desktop/platform.rs,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/src/lib/features/settings/{AboutSection.svelte,AboutSection.test.ts,DesktopSection.svelte,DesktopSection.test.ts,SettingsScreen.svelte}`,
+  `apps/app/ui/src/lib/{i18n/messages.ts,ipc/{bindings.ts,errors.ts,errors.test.ts,index.ts,mock.ts}}`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `about.toml`, `about.hbs`, `scripts/{generate-licenses.mjs,generate-sbom.mjs,tauri-build.mjs}`,
+  `docs/licenses/THIRD-PARTY-NOTICES.txt`, `packaging/`, `justfile`,
+  `.github/workflows/ci.yml`, `.prettierignore`, `docs/adr/0022-packaging-licensing-and-sbom.md`,
+  `docs/runbooks/{release.md,reproducible-builds.md}`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `README.md`, `CHANGELOG.md`, `TASK.md`.
+- Verified: `just licenses-check` → OK (6 JavaScript production packages,
+  report 519329 bytes); `just sbom-check` → deterministic (735622 bytes);
+  `just build` → MSI 10,817,536 bytes and NSIS 7,775,374 bytes, MSI extraction
+  and NSIS script contain only `swarm-app.exe`, `licenses/LICENSE`,
+  `licenses/THIRD-PARTY-NOTICES.txt` (no `export_bindings.exe`, no
+  `libmpv-2.dll`); `cargo test -p swarm-ipc -j 2` → 40 passed; `cargo clippy -p
+  swarm-ipc --all-targets --all-features -j 2 -- -D warnings` passed; `cargo
+  test -p swarm-app --lib -j 2` → 14 passed; `cargo test -p swarm-app --test
+  ipc_roundtrip -j 2` → 14 passed; `cargo clippy -p swarm-app --all-targets
+  --all-features -j 2 -- -D warnings` passed; `cargo fmt --all -- --check`
+  passed; `just bindings-check` passed; `just hygiene` → OK (401 files);
+  `just secrets` → OK (534 files); `pnpm typecheck` → 0 errors/warnings; `pnpm
+  lint` passed; `pnpm test` → `@swarm/ui` 13 files/170 tests and
+  `@swarm/app/ui` 28 files/255 tests passed; `pnpm --dir apps/app/ui build` →
+  production-bundle OK (30 files); `pnpm format:check` all matched files use
+  Prettier style. Windows host only.
+- Not verified: macOS app/DMG, Linux deb/rpm/AppImage, Flatpak build,
+  `flatpak-builder-lint`/`appstreamcli` validation, and Flatpak runtime
+  behavior need macOS/Linux/CI/manual runs; installers and auto-update stay
+  unsigned until H6 signing credentials exist; byte-reproducibility of
+  installer binaries across builds/toolchains is not claimed; real
+  installation/launch and About dialog visual review remain manual.
+- Sources: TASK.md T6.2; AGENTS.md §5.2/§8/§9/§12/§16; `@tauri-apps/cli`
+  2.13.1 config schema (`node_modules/.pnpm/@tauri-apps+cli@2.13.1/.../config.schema.json`)
+  and CLI source (`%TEMP%\opencode\bundler-src`, `interface_rust.rs` `get_binaries`/
+  required-features); Flatpak docs (FLATPAK_ID, `flatpak-builder` options);
+  `cargo-about` 0.9.3 and `cargo-cyclonedx` 0.5.10; ADR-0022.
+- Commit: this commit.
+- Next: T6.3 signed, channel-aware, user-switchable updater and rollback
+  guidance; then T6.4 performance pass against AGENTS.md §9.

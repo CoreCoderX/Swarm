@@ -6,9 +6,19 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-# The package also ships the `export_bindings` helper binary; tell Cargo and
-# the Tauri CLI which binary is the desktop application.
+# Tell Cargo and the Tauri CLI which binary is the desktop application.
 default-run = "swarm-app"
+
+[features]
+# The bindings exporter is a development tool. Keeping it behind an opt-in
+# feature excludes it from `tauri build` (`cargo build --bins`), so installers
+# only contain the desktop application.
+bindings = []
+
+[[bin]]
+name = "export_bindings"
+path = "src/bin/export_bindings.rs"
+required-features = ["bindings"]
 
 [lib]
 name = "swarm_app_lib"

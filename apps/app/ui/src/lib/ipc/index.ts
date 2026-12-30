@@ -47,6 +47,7 @@ import {
   type ShellLabelsDto,
   type SpeedPointDto,
   type SpeedSettingsDto,
+  type ThirdPartyNoticesDto,
   type TorrentDetailsDto_Serialize,
   type TorrentDto_Serialize,
   type TorrentPreviewDto,
@@ -129,6 +130,7 @@ export type {
   SpeedPointDto,
   SpeedScheduleDto,
   SpeedSettingsDto,
+  ThirdPartyNoticesDto,
   TorrentDetailsDto,
   TorrentDetailsDto_Serialize,
   TorrentDto,
@@ -535,6 +537,11 @@ export function getAppPlatform(): Promise<AppPlatformDto> {
 /** Applies localized tray and notification labels to the desktop shell. */
 export function setDesktopLabels(labels: ShellLabelsDto): Promise<void> {
   return normalized(() => commands.desktopSetLabels(labels)).then(() => undefined);
+}
+
+/** Returns the application version and bundled third-party license notices. */
+export function getThirdPartyNotices(): Promise<ThirdPartyNoticesDto> {
+  return normalized(() => commands.thirdPartyNotices());
 }
 
 /** Subscription returned by {@link subscribeExternalSources}. */

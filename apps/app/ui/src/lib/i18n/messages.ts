@@ -593,6 +593,7 @@ export const enMessages = {
   "error.rule.extension": "The file must be a .torrent file.",
   "error.rule.unexpected": "This value is not expected for this type of item.",
   "error.rule.os_error": "The operating system reported an error. Try again.",
+  "error.rule.flatpak": "Start-on-login cannot be changed inside the Flatpak sandbox.",
   "error.rule.relative": "Enter an absolute path.",
   "error.rule.encoding": "Enter a valid UTF-8 path.",
   "error.rule.nul": "Remove the null character from this path.",
@@ -1047,6 +1048,8 @@ export const enMessages = {
   "settings.desktop.startOnLogin": "Start Swarm when you sign in",
   "settings.desktop.startOnLoginSupporting":
     "Launch Swarm automatically when you sign in to this computer.",
+  "settings.desktop.startOnLoginFlatpak":
+    "Start-on-login is not available in the Flatpak sandbox. Swarm cannot register itself to launch when you sign in.",
   "settings.desktop.hideToTrayOnClose": "Keep running in the tray when the window is closed",
   "settings.desktop.hideToTrayOnCloseSupporting":
     "Closing the main window hides it to the tray so active transfers continue. Quit from the tray menu to exit.",
@@ -1059,6 +1062,14 @@ export const enMessages = {
   "settings.labels.count": "{count, plural, one {# torrent} other {# torrents}}",
   "settings.labels.delete": "Delete label {name}",
   "settings.labels.deleted": "Deleted label {name}.",
+  "settings.section.about": "About",
+  "settings.section.aboutHint": "App version, license, and third-party notices for this build.",
+  "settings.about.open": "View license notices",
+  "settings.about.dialogTitle": "About Swarm",
+  "settings.about.version": "Swarm {version}",
+  "settings.about.loading": "Loading license notices...",
+  "settings.about.noticesLabel": "Third-party license notices",
+  "settings.about.close": "Close",
 
   "settings.section.search": "Search providers",
   "settings.section.searchHint":
