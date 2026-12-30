@@ -7,7 +7,7 @@
           passed in the ACTION_VIEW intent is granted read access.
         -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="dev.swarm.player.SwarmFileProvider"
             android:authorities="${applicationId}.swarmplayer.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">

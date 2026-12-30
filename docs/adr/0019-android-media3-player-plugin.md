@@ -101,8 +101,9 @@ below. The surface is removed on `stop`.
 `Intent(ACTION_VIEW).setDataAndType(uri, "*/*")`. `openExternalPath` requires an
 absolute existing file, obtains a content URI from
 `FileProvider.getUriForFile(activity, "${packageName}.swarmplayer.fileprovider", file)`
-(plugin-specific authority so the provider does not collide with the Tauri
-template's own `FILE_PROVIDER_PATHS` meta-data during manifest merging),
+(the plugin declares its own `dev.swarm.player.SwarmFileProvider` subclass and
+authority so the provider does not merge with the Tauri template's own
+`androidx.core.content.FileProvider` provider during manifest merging),
 derives MIME from the extension (`MimeTypeMap`, fallback `*/*`), adds
 `FLAG_GRANT_READ_URI_PERMISSION`, and launches `ACTION_VIEW`. Missing handlers
 reject with `no_handler`; security exceptions reject with `launch_failed`. The
