@@ -35,6 +35,11 @@ const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   "error.search.download_failed": "error.search.download_failed",
   "error.search.key_missing": "error.search.key_missing",
   "error.search.secret_unavailable": "error.search.secret_unavailable",
+  "error.playback.not_active": "error.playback.not_active",
+  "error.playback.stream_failed": "error.playback.stream_failed",
+  "error.playback.external_rejected": "error.playback.external_rejected",
+  "error.playback.player_failed": "error.playback.player_failed",
+  "error.playback.external_launch_failed": "error.playback.external_launch_failed",
 };
 
 /** Localized explanations keyed by the `details.rule` tokens Rust emits. */
@@ -69,6 +74,29 @@ const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   required: "error.rule.required",
   host: "error.rule.missing_host",
   query_or_fragment: "error.rule.query_or_fragment",
+  not_found: "error.rule.not_found",
+  not_playable: "error.rule.not_playable",
+  not_active_stream: "error.rule.not_active_stream",
+  invalid_url: "error.rule.invalid_url",
+  relative_path: "error.rule.relative_path",
+  leading_dash: "error.rule.leading_dash",
+  outside_root: "error.rule.outside_root",
+  missing_file: "error.rule.missing_file",
+  symlink_escape: "error.rule.symlink_escape",
+  incomplete_file: "error.rule.incomplete_file",
+  resolve_failed: "error.rule.resolve_failed",
+  unsupported_platform: "error.rule.unsupported_platform",
+  spawn_failed: "error.rule.spawn_failed",
+  wait_failed: "error.rule.wait_failed",
+  blocking_failed: "error.rule.blocking_failed",
+  unknown: "error.rule.unknown",
+  stream: "error.rule.stream",
+  io: "error.rule.io",
+  session_limit: "error.rule.session_limit",
+  source: "error.rule.source",
+  unavailable: "error.rule.unavailable",
+  invalid_content_type: "error.rule.invalid_content_type",
+  random: "error.rule.random",
 };
 
 /**

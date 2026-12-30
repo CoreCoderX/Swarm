@@ -7,6 +7,7 @@ import {
   formatEta,
   formatMinutesOfDay,
   formatPercent,
+  formatPlaybackTime,
   formatRatio,
   formatSpeed,
   formatTimestamp,
@@ -85,5 +86,18 @@ describe("display formatting", () => {
     expect(parseMinutesOfDay("24:00")).toBeNull();
     expect(parseMinutesOfDay("12:60")).toBeNull();
     expect(parseMinutesOfDay("noon")).toBeNull();
+  });
+
+  test("formats playback positions and durations", () => {
+    expect(formatPlaybackTime(0)).toBe("0:00");
+    expect(formatPlaybackTime(59_999)).toBe("0:59");
+    expect(formatPlaybackTime(60_000)).toBe("1:00");
+    expect(formatPlaybackTime(3_599_000)).toBe("59:59");
+    expect(formatPlaybackTime(3_600_000)).toBe("1:00:00");
+    expect(formatPlaybackTime(3_661_000)).toBe("1:01:01");
+    expect(formatPlaybackTime(36_000_000)).toBe("10:00:00");
+    expect(formatPlaybackTime(-1)).toBe("0:00");
+    expect(formatPlaybackTime(Number.NaN)).toBe("0:00");
+    expect(formatPlaybackTime(Number.POSITIVE_INFINITY)).toBe("0:00");
   });
 });

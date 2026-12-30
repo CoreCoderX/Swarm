@@ -109,6 +109,51 @@ describe("typed error presentation", () => {
     ).toBe(t("error.rule.too_long"));
   });
 
+  test("maps playback error keys and validation rules added for Phase 5", () => {
+    const keys = [
+      "error.playback.not_active",
+      "error.playback.stream_failed",
+      "error.playback.external_rejected",
+      "error.playback.player_failed",
+      "error.playback.external_launch_failed",
+    ] as const;
+    for (const key of keys) {
+      expect(errorMessageKey({ code: "playback_code", message_key: key, details: {} })).toBe(key);
+    }
+    const invalid = (field: string, rule: string) => ({
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field, rule },
+    });
+    expect(describeError(invalid("file_index", "out_of_range"))).toBe(t("error.rule.out_of_range"));
+    expect(describeError(invalid("file_index", "not_found"))).toBe(t("error.rule.not_found"));
+    expect(describeError(invalid("file_index", "not_playable"))).toBe(t("error.rule.not_playable"));
+    expect(describeError(invalid("track_id", "empty"))).toBe(t("error.rule.empty"));
+    expect(describeError(invalid("track_id", "too_long"))).toBe(t("error.rule.too_long"));
+    expect(describeError(invalid("track_id", "invalid_character"))).toBe(
+      t("error.rule.invalid_character"),
+    );
+    expect(describeError(invalid("track_id", "unknown"))).toBe(t("error.rule.unknown"));
+    expect(describeError(invalid("source", "invalid"))).toBe(t("error.rule.invalid"));
+    expect(describeError(invalid("position_ms", "out_of_range"))).toBe(
+      t("error.rule.out_of_range"),
+    );
+    expect(
+      describeError({
+        code: "playback_external_rejected",
+        message_key: "error.playback.external_rejected",
+        details: { rule: "incomplete_file" },
+      }),
+    ).toBe(t("error.rule.incomplete_file"));
+    expect(
+      describeError({
+        code: "playback_external_rejected",
+        message_key: "error.playback.external_rejected",
+        details: { rule: "unsupported_platform" },
+      }),
+    ).toBe(t("error.rule.unsupported_platform"));
+  });
+
   test("normalizes unknown error shapes to the unavailable transport error", () => {
     expect(
       errorMessageKey({

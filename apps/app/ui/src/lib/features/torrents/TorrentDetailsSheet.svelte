@@ -44,6 +44,7 @@
     type TrackerStatusDto_Serialize,
   } from "#lib/ipc/index.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
+  import { playback } from "#lib/state/playback.svelte.ts";
   import { torrents } from "#lib/state/torrents.svelte.ts";
 
   import SpeedGraph from "./SpeedGraph.svelte";
@@ -92,6 +93,7 @@
   let savingSeed = $state(false);
 
   const selectedFiles = new SvelteSet<number>();
+  const playableFiles = new SvelteSet<number>();
   let filePriorities = $state<Record<number, FilePriority>>({});
   let filesError = $state("");
   let filesMessage = $state("");
@@ -383,6 +385,13 @@
       details = result;
       clearFeedback();
       syncEditors(result);
+      const playlist = await playback.playlist(infoHash);
+      playableFiles.clear();
+      if (playlist !== null) {
+        for (const entry of playlist) {
+          playableFiles.add(entry.fileIndex);
+        }
+      }
     } catch (caught) {
       loadError = describeError(caught);
     } finally {
@@ -1024,6 +1033,16 @@
                     supportingText={formatBytes(file.length)}
                     onchange={(checked) => toggleFile(file.index, checked)}
                   />
+                  <span class="details__file-action">
+                    {#if playableFiles.has(file.index)}
+                      <IconButton
+                        icon="play_arrow"
+                        label={t("details.files.play", { path: file.path })}
+                        variant="standard"
+                        onclick={() => void playback.open(infoHash, file.index, true)}
+                      />
+                    {/if}
+                  </span>
                   <label class="details__priority">
                     <span class="details__priority-label md-typescale-body-small">
                       {t("details.files.priority")}
@@ -1386,9 +1405,15 @@
 
   .details__file-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: var(--md-sys-space-2);
+  }
+
+  .details__file-action {
+    display: inline-flex;
+    justify-content: center;
+    width: var(--md-comp-icon-button-size);
   }
 
   .details__priority {
