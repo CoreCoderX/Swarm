@@ -17,13 +17,14 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
+use swarm_domain::{Bytes, FileIndex, InfoHash, Rate, TorrentState};
 use swarm_engine::{
     AddOptions, CreateTorrentRequest, CreatedTorrent, EngineError, FilePriority, FileSelection,
     PeerSnapshot, PieceMap, PreviewOptions, RateLimits as EngineRateLimits, TorrentEngine,
     TorrentPreview, TorrentSource, TorrentStats, TrackerStatusSnapshot, WebSeedSnapshot,
 };
 use swarm_store::{LabelSummary, NewTorrent, SecretStore, Store, TorrentMeta};
+use swarm_stream::PlayerBackend;
 
 use crate::actions::CompletionActions;
 use crate::clock::Clock;
@@ -32,6 +33,10 @@ use crate::events::{
     CoreEvent, GlobalStats, RemovalReason, SpeedSample, TorrentSnapshot, TorrentStatsSnapshot,
 };
 use crate::goals::{SeedGoal, SeedGoalAction, SeedTimer};
+use crate::playback::{
+    ExternalHandoff, ExternalPlaybackSource, PlaybackControl, PlaybackManager,
+    PlaybackPlaylistEntry, PlaybackReport, PlaybackSnapshot,
+};
 use crate::queue::{QueueFacts, QueueIntent, QueueLimits, QueueManager, SlotClass};
 use crate::settings::{
     AdvancedSettings, AppSettings, NetworkSettings, PathsSettings, SearchSettings, SettingsService,
@@ -191,8 +196,26 @@ impl Core {
         options: CoreOptions,
         secrets: Option<Arc<dyn SecretStore>>,
     ) -> Result<(Self, StartupReport), CoreError> {
+        Self::start_with_services(engine, store, clock, options, secrets, None).await
+    }
+
+    /// Like [`Core::start_with_secrets`] but also injects the platform's
+    /// native [`PlayerBackend`], if any.
+    ///
+    /// When `player` is `None`, playback uses the Tier 1 UI player over the
+    /// loopback stream server. When it is `Some(backend)`, the backend owns
+    /// media loading, track selection, and position reporting for the active
+    /// session (for example Android Media3).
+    pub async fn start_with_services(
+        engine: Arc<dyn TorrentEngine>,
+        store: Arc<dyn Store>,
+        clock: Arc<dyn Clock>,
+        options: CoreOptions,
+        secrets: Option<Arc<dyn SecretStore>>,
+        player: Option<Arc<dyn PlayerBackend>>,
+    ) -> Result<(Self, StartupReport), CoreError> {
         let factory: Arc<dyn ProviderFactory> = Arc::new(search::ProductionProviderFactory);
-        Self::start_with_parts(engine, store, clock, options, secrets, factory).await
+        Self::start_with_parts(engine, store, clock, options, secrets, factory, player).await
     }
 
     #[cfg(test)]
@@ -204,9 +227,10 @@ impl Core {
         secrets: Option<Arc<dyn SecretStore>>,
         factory: Arc<dyn ProviderFactory>,
     ) -> Result<(Self, StartupReport), CoreError> {
-        Self::start_with_parts(engine, store, clock, options, secrets, factory).await
+        Self::start_with_parts(engine, store, clock, options, secrets, factory, None).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn start_with_parts(
         engine: Arc<dyn TorrentEngine>,
         store: Arc<dyn Store>,
@@ -214,6 +238,7 @@ impl Core {
         options: CoreOptions,
         secrets: Option<Arc<dyn SecretStore>>,
         factory: Arc<dyn ProviderFactory>,
+        player: Option<Arc<dyn PlayerBackend>>,
     ) -> Result<(Self, StartupReport), CoreError> {
         if options.sample_interval == Some(Duration::ZERO) {
             return Err(CoreError::InvalidInput {
@@ -250,11 +275,18 @@ impl Core {
         }
 
         let (events, _initial_receiver) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
+        let playback = PlaybackManager::new(
+            Arc::clone(&engine),
+            Arc::clone(&store),
+            player,
+            events.clone(),
+        );
         let mut state = ActorState {
             engine,
             store,
             clock,
             events: events.clone(),
+            playback,
             settings_service,
             settings,
             queue,
@@ -653,6 +685,82 @@ impl Core {
             .await
     }
 
+    /// Returns the natural-sorted playable playlist for a managed torrent,
+    /// annotated with stored positions and watched flags.
+    pub async fn playback_playlist(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<PlaybackPlaylistEntry>, CoreError> {
+        self.request(|reply| Command::PlaybackPlaylist { info_hash, reply })
+            .await
+    }
+
+    /// Opens a playback session for one playable file of a managed torrent.
+    ///
+    /// Any previous session is closed and its position persisted first. A
+    /// backend load failure keeps the session active in the error state so the
+    /// UI can show details and offer external playback.
+    pub async fn playback_open(
+        &self,
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        autoplay: bool,
+    ) -> Result<PlaybackSnapshot, CoreError> {
+        self.request(|reply| Command::PlaybackOpen {
+            info_hash,
+            file_index,
+            autoplay,
+            reply,
+        })
+        .await
+    }
+
+    /// Closes the active playback session, persisting its position.
+    pub async fn playback_close(&self) -> Result<(), CoreError> {
+        self.request(|reply| Command::PlaybackClose { reply }).await
+    }
+
+    /// Dispatches a playback control intent to the active session/backend.
+    pub async fn playback_control(
+        &self,
+        control: PlaybackControl,
+    ) -> Result<PlaybackSnapshot, CoreError> {
+        self.request(|reply| Command::PlaybackControl { control, reply })
+            .await
+    }
+
+    /// Applies a Tier 1 UI telemetry report for the active playback session.
+    ///
+    /// Stale, inactive, or invalid reports are ignored and return `None`.
+    pub async fn playback_report(
+        &self,
+        report: PlaybackReport,
+    ) -> Result<Option<PlaybackSnapshot>, CoreError> {
+        self.request(|reply| Command::PlaybackReport { report, reply })
+            .await
+    }
+
+    /// Returns the active playback snapshot, if any.
+    pub async fn playback_state(&self) -> Result<Option<PlaybackSnapshot>, CoreError> {
+        self.request(|reply| Command::PlaybackState { reply }).await
+    }
+
+    /// Validates an external-player handoff target for a managed torrent file.
+    pub async fn playback_external(
+        &self,
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        source: ExternalPlaybackSource,
+    ) -> Result<ExternalHandoff, CoreError> {
+        self.request(|reply| Command::PlaybackExternal {
+            info_hash,
+            file_index,
+            source,
+            reply,
+        })
+        .await
+    }
+
     /// Stops background sampling, persists queue order, and shuts the engine
     /// down gracefully. Repeated calls succeed without repeating teardown.
     pub async fn shutdown(&self) -> Result<(), CoreError> {
@@ -966,6 +1074,36 @@ enum Command {
         search: SearchSettings,
         reply: Reply<AppSettings>,
     },
+    PlaybackPlaylist {
+        info_hash: InfoHash,
+        reply: Reply<Vec<PlaybackPlaylistEntry>>,
+    },
+    PlaybackOpen {
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        autoplay: bool,
+        reply: Reply<PlaybackSnapshot>,
+    },
+    PlaybackClose {
+        reply: Reply<()>,
+    },
+    PlaybackControl {
+        control: PlaybackControl,
+        reply: Reply<PlaybackSnapshot>,
+    },
+    PlaybackReport {
+        report: PlaybackReport,
+        reply: Reply<Option<PlaybackSnapshot>>,
+    },
+    PlaybackState {
+        reply: Reply<Option<PlaybackSnapshot>>,
+    },
+    PlaybackExternal {
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        source: ExternalPlaybackSource,
+        reply: Reply<ExternalHandoff>,
+    },
     Sample {
         reply: Option<Reply<Vec<TorrentSnapshot>>>,
     },
@@ -999,6 +1137,7 @@ struct ActorState {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     events: broadcast::Sender<CoreEvent>,
+    playback: PlaybackManager,
     settings_service: SettingsService,
     settings: AppSettings,
     queue: QueueManager,
@@ -1292,6 +1431,50 @@ impl ActorState {
             Command::SetSearchSettings { search, reply } => {
                 send_reply(reply, self.handle_set_search_settings(search).await);
             }
+            Command::PlaybackPlaylist { info_hash, reply } => {
+                send_reply(reply, self.handle_playback_playlist(info_hash).await);
+            }
+            Command::PlaybackOpen {
+                info_hash,
+                file_index,
+                autoplay,
+                reply,
+            } => {
+                send_reply(
+                    reply,
+                    self.handle_playback_open(info_hash, file_index, autoplay)
+                        .await,
+                );
+            }
+            Command::PlaybackClose { reply } => {
+                let now = self.clock.now_ms();
+                send_reply(reply, self.playback.close(now, true).await);
+            }
+            Command::PlaybackControl { control, reply } => {
+                let now = self.clock.now_ms();
+                send_reply(reply, self.playback.control(control, now).await);
+            }
+            Command::PlaybackReport { report, reply } => {
+                let now = self.clock.now_ms();
+                send_reply(reply, self.playback.report(report, now).await);
+            }
+            Command::PlaybackState { reply } => {
+                let now = self.clock.now_ms();
+                self.playback.tick(now).await;
+                send_reply(reply, Ok(self.playback.state()));
+            }
+            Command::PlaybackExternal {
+                info_hash,
+                file_index,
+                source,
+                reply,
+            } => {
+                send_reply(
+                    reply,
+                    self.handle_playback_external(info_hash, file_index, source)
+                        .await,
+                );
+            }
             Command::Sample { reply } => {
                 let now = self.clock.now_ms();
                 let result = self.sample(now).await;
@@ -1532,6 +1715,7 @@ impl ActorState {
         }
         let mut first_error: Option<CoreError> = None;
         for info_hash in removals {
+            self.playback.clear_for_torrent(info_hash, now).await;
             match self.engine.remove(info_hash, false).await {
                 Ok(()) | Err(EngineError::TorrentNotFound { .. }) => {}
                 Err(error) => {
@@ -1855,6 +2039,7 @@ impl ActorState {
         if let Err(error) = self.sample_torrents(now) {
             record_error(&mut first_error, error);
         }
+        self.playback.tick(now).await;
         if let Err(error) = self.finalize(now, true).await {
             record_error(&mut first_error, error);
         }
@@ -2169,6 +2354,7 @@ impl ActorState {
         if !self.queue.contains(info_hash) {
             return Err(CoreError::TorrentNotFound { info_hash });
         }
+        self.playback.clear_for_torrent(info_hash, now).await;
         self.engine.remove(info_hash, delete_files).await?;
         self.store.remove_torrent(info_hash).await?;
         self.queue.remove(info_hash);
@@ -2643,6 +2829,38 @@ impl ActorState {
         Ok(self.settings.clone())
     }
 
+    async fn handle_playback_playlist(
+        &self,
+        info_hash: InfoHash,
+    ) -> Result<Vec<PlaybackPlaylistEntry>, CoreError> {
+        self.require_managed(info_hash)?;
+        let summary = self.engine.summary(info_hash).map_err(CoreError::Engine)?;
+        self.playback.playlist(info_hash, &summary.files).await
+    }
+
+    async fn handle_playback_open(
+        &mut self,
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        autoplay: bool,
+    ) -> Result<PlaybackSnapshot, CoreError> {
+        self.require_managed(info_hash)?;
+        let now = self.clock.now_ms();
+        self.playback
+            .open(info_hash, file_index, autoplay, now)
+            .await
+    }
+
+    async fn handle_playback_external(
+        &self,
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        source: ExternalPlaybackSource,
+    ) -> Result<ExternalHandoff, CoreError> {
+        self.require_managed(info_hash)?;
+        self.playback.external(info_hash, file_index, source).await
+    }
+
     async fn teardown(&mut self) -> Result<(), CoreError> {
         let now = self.clock.now_ms();
         let mut first_error: Option<CoreError> = None;
@@ -2657,6 +2875,7 @@ impl ActorState {
             .await
             .map_err(CoreError::Store);
         let store_result = store_result.and(totals_result);
+        self.playback.shutdown(now).await;
         let engine_result = self.engine.shutdown().await.map_err(CoreError::Engine);
         let teardown_result = match first_error {
             Some(error) => Err(error),

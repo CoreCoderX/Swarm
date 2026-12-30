@@ -11,9 +11,12 @@ pub mod ipc;
 pub mod state;
 
 use std::path::PathBuf;
+#[cfg(target_os = "android")]
+use std::sync::Arc;
 
 use tauri::Manager;
 use tauri_plugin_platform_android::Platform;
+use tauri_plugin_player_android::Player;
 
 use crate::state::AppState;
 
@@ -42,10 +45,17 @@ pub fn run() -> tauri::Result<()> {
     let ipc = ipc::builder::<tauri::Wry>();
     let app = tauri::Builder::default()
         .plugin(Platform::init())
+        .plugin(Player::init())
         .setup(|app| {
             let data_dir = resolve_data_dir(app);
-            let state = tauri::async_runtime::block_on(AppState::start(&data_dir))
-                .map_err(|error| format!("core startup failed: {}", error.code))?;
+            #[cfg(target_os = "android")]
+            let state = {
+                let player = Arc::clone(&app.state::<Arc<Player<tauri::Wry>>>());
+                tauri::async_runtime::block_on(AppState::start_with_player(&data_dir, Some(player)))
+            };
+            #[cfg(not(target_os = "android"))]
+            let state = tauri::async_runtime::block_on(AppState::start(&data_dir));
+            let state = state.map_err(|error| format!("core startup failed: {}", error.code))?;
             app.manage(state);
             Ok(())
         })

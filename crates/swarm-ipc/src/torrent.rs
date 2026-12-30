@@ -29,6 +29,7 @@ use swarm_engine::{
 };
 use swarm_store::StoreError;
 
+use crate::playback::playback_core_error;
 use crate::search::{SearchSettingsDto, search_core_error, search_settings_to_dto};
 
 /// Maximum number of bytes accepted for an in-memory `.torrent` file.
@@ -38,6 +39,9 @@ pub const MAX_TORRENT_FILE_DTO_BYTES: usize = 16 * 1024 * 1024;
 #[must_use]
 pub fn core_error(error: &CoreError) -> AppError {
     if let Some(error) = search_core_error(error) {
+        return error;
+    }
+    if let Some(error) = playback_core_error(error) {
         return error;
     }
     match error {

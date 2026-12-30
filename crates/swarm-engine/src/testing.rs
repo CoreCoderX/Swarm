@@ -40,7 +40,17 @@ use tokio::sync::broadcast;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use crate::{EngineEvent, TorrentEngine, TorrentSummary};
+use crate::{EngineEvent, TorrentEngine, TorrentStream, TorrentSummary};
+
+/// Creates an in-memory [`TorrentStream`] over `bytes` for engine fakes in
+/// unit and integration tests.
+///
+/// The stream supports `AsyncRead` and `AsyncSeek` from byte zero; it performs
+/// no piece waiting and never touches the filesystem.
+#[must_use]
+pub fn memory_stream(bytes: impl Into<Bytes>) -> TorrentStream {
+    TorrentStream::new(std::io::Cursor::new(bytes.into()))
+}
 
 /// One kibibyte in bytes.
 pub const KIB: u64 = 1_024;

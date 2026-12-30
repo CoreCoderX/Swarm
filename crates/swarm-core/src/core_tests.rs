@@ -6,10 +6,12 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 use async_trait::async_trait;
+use bytes::Bytes as StreamBytes;
 use swarm_domain::{Bytes, FileIndex, InfoHash, Rate, Ratio, TorrentState};
+use swarm_engine::testing::memory_stream;
 use swarm_engine::{
     AddOptions, EngineError, EngineEvent, EngineOperation, FilePriority, FileSelection,
-    MAX_RATE_BPS, RateLimits, TorrentEngine, TorrentFile, TorrentSource, TorrentStats,
+    MAX_RATE_BPS, PieceMap, RateLimits, TorrentEngine, TorrentFile, TorrentSource, TorrentStats,
     TorrentStream, TorrentSummary, TrackerAnnounceState, TrackerStatusSnapshot,
 };
 use swarm_store::{
@@ -114,7 +116,18 @@ struct FakeTorrent {
     name: String,
     output_folder: PathBuf,
     files: Vec<TorrentFile>,
+    piece_map: PieceMap,
+    streams: BTreeMap<FileIndex, StreamBytes>,
     stats: TorrentStats,
+}
+
+fn default_piece_map() -> PieceMap {
+    PieceMap {
+        piece_length: 1_024,
+        total_pieces: 2,
+        pieces: vec![1, 0],
+        availability: vec![2, 0],
+    }
 }
 
 impl FakeTorrent {
@@ -201,9 +214,44 @@ impl FakeEngine {
                 name: name.to_owned(),
                 output_folder,
                 files: Vec::new(),
+                piece_map: default_piece_map(),
+                streams: BTreeMap::new(),
                 stats: torrent_stats,
             },
         );
+    }
+
+    fn set_root(&self, root: PathBuf) {
+        self.lock().root = root;
+    }
+
+    fn set_files(&self, info_hash: InfoHash, files: Vec<TorrentFile>) {
+        let mut inner = self.lock();
+        let Some(torrent) = inner.torrents.get_mut(&info_hash) else {
+            return;
+        };
+        torrent.files = files;
+    }
+
+    fn set_piece_map(&self, info_hash: InfoHash, piece_map: PieceMap) {
+        let mut inner = self.lock();
+        let Some(torrent) = inner.torrents.get_mut(&info_hash) else {
+            return;
+        };
+        torrent.piece_map = piece_map;
+    }
+
+    fn set_stream(
+        &self,
+        info_hash: InfoHash,
+        file_index: FileIndex,
+        bytes: impl Into<StreamBytes>,
+    ) {
+        let mut inner = self.lock();
+        let Some(torrent) = inner.torrents.get_mut(&info_hash) else {
+            return;
+        };
+        torrent.streams.insert(file_index, bytes.into());
     }
 
     fn set_stats(&self, info_hash: InfoHash, torrent_stats: TorrentStats) -> bool {
@@ -318,6 +366,8 @@ impl TorrentEngine for FakeEngine {
             name,
             output_folder,
             files: Vec::new(),
+            piece_map: default_piece_map(),
+            streams: BTreeMap::new(),
             stats: stats(TorrentState::Paused, 4_096, 0, 0, false),
         };
         let summary = torrent.summary();
@@ -432,13 +482,22 @@ impl TorrentEngine for FakeEngine {
 
     async fn open_stream(
         &self,
-        _info_hash: InfoHash,
-        _file: FileIndex,
+        info_hash: InfoHash,
+        file: FileIndex,
     ) -> Result<TorrentStream, EngineError> {
         tokio::task::yield_now().await;
-        Err(EngineError::Backend {
-            operation: EngineOperation::OpenStream,
-        })
+        let inner = self.lock();
+        let Some(torrent) = inner.torrents.get(&info_hash) else {
+            return Err(EngineError::TorrentNotFound { info_hash });
+        };
+        torrent
+            .streams
+            .get(&file)
+            .cloned()
+            .map(memory_stream)
+            .ok_or(EngineError::Backend {
+                operation: EngineOperation::OpenStream,
+            })
     }
 
     async fn shutdown(&self) -> Result<(), EngineError> {
@@ -545,15 +604,11 @@ impl TorrentEngine for FakeEngine {
 
     fn piece_map(&self, info_hash: InfoHash) -> Result<swarm_engine::PieceMap, EngineError> {
         let inner = self.lock();
-        if !inner.torrents.contains_key(&info_hash) {
-            return Err(EngineError::TorrentNotFound { info_hash });
-        }
-        Ok(swarm_engine::PieceMap {
-            piece_length: 1_024,
-            total_pieces: 2,
-            pieces: vec![1, 0],
-            availability: vec![2, 0],
-        })
+        inner
+            .torrents
+            .get(&info_hash)
+            .map(|torrent| torrent.piece_map.clone())
+            .ok_or(EngineError::TorrentNotFound { info_hash })
     }
 
     async fn set_torrent_rate_limits(
@@ -4608,5 +4663,2200 @@ mod search_tests {
         assert_eq!(tcsv_status.code, Some(CODE_SEARCH_UNAVAILABLE));
         assert_eq!(tcsv_status.reason, Some("timeout"));
         core.shutdown().await.expect("shutdown");
+    }
+}
+
+mod playback_tests {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use swarm_domain::{Bytes, FileIndex, InfoHash, sanitize_path};
+    use swarm_engine::{FilePriority, PieceMap, TorrentEngine, TorrentFile};
+    use swarm_store::{PlaybackPosition, Store};
+    use swarm_stream::{
+        PlayerBackend, PlayerBackendKind, PlayerError, PlayerErrorInfo, PlayerEvent,
+        PlayerLoadRequest, PlayerSnapshot, PlayerStatus, PlayerTrack, PlayerTrackKind,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    use super::{
+        CallLog, Core, CoreError, CoreEvent, CoreOptions, FakeEngine, ManualClock, NOW_MS,
+        RecordingStore, add_torrent, drain_events, harness, hash,
+    };
+    use crate::clock::Clock;
+    use crate::playback::{
+        ExternalPlaybackSource, PlaybackControl, PlaybackProgress, PlaybackReport, PlaybackSnapshot,
+    };
+
+    fn torrent_file(index: u32, path: &str, length: u64) -> TorrentFile {
+        TorrentFile {
+            index: FileIndex::new(index),
+            path: sanitize_path(path).expect("valid relative path"),
+            length: Bytes::new(length),
+            selected: true,
+            priority: FilePriority::Normal,
+        }
+    }
+
+    fn piece_map(piece_length: u32, pieces: &[u8]) -> PieceMap {
+        PieceMap {
+            piece_length,
+            total_pieces: u32::try_from(pieces.len()).expect("piece count fits u32"),
+            pieces: pieces.to_vec(),
+            availability: vec![1; pieces.len()],
+        }
+    }
+
+    async fn managed_torrent(
+        core: &Core,
+        engine: &Arc<FakeEngine>,
+        index: u8,
+        name: &str,
+        files: Vec<TorrentFile>,
+        map: PieceMap,
+    ) -> InfoHash {
+        let (info_hash, _) = add_torrent(core, index, name, true).await;
+        engine.set_files(info_hash, files);
+        engine.set_piece_map(info_hash, map);
+        info_hash
+    }
+
+    async fn load_position(
+        store: &Arc<RecordingStore>,
+        info_hash: InfoHash,
+        file_index: FileIndex,
+    ) -> PlaybackPosition {
+        store
+            .inner
+            .get_playback_position(info_hash, file_index)
+            .await
+            .expect("position query")
+            .expect("stored playback position")
+    }
+
+    fn store_writes(log: &CallLog) -> usize {
+        log.entries()
+            .iter()
+            .filter(|entry| entry.as_str() == "store.set_playback_position")
+            .count()
+    }
+
+    fn track(id: &str, kind: PlayerTrackKind, selected: bool) -> PlayerTrack {
+        PlayerTrack {
+            id: id.to_owned(),
+            kind,
+            label: id.to_owned(),
+            language: None,
+            codec: None,
+            selected,
+            supported: true,
+        }
+    }
+
+    fn player_snapshot(
+        status: PlayerStatus,
+        position_ms: u64,
+        duration_ms: u64,
+        tracks: Vec<PlayerTrack>,
+    ) -> PlayerSnapshot {
+        PlayerSnapshot {
+            status,
+            position_ms,
+            duration_ms,
+            tracks,
+            error: None,
+        }
+    }
+
+    fn tier1_report(
+        info_hash: InfoHash,
+        file_index: u32,
+        seek_generation: u64,
+        status: PlayerStatus,
+        position_ms: u64,
+        duration_ms: u64,
+    ) -> PlaybackReport {
+        PlaybackReport {
+            info_hash,
+            file_index: FileIndex::new(file_index),
+            seek_generation,
+            status,
+            position_ms,
+            duration_ms,
+            tracks: Vec::new(),
+            error: None,
+        }
+    }
+
+    fn playback_changes(events: &[CoreEvent]) -> Vec<Option<PlaybackSnapshot>> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                CoreEvent::PlaybackChanged { snapshot, .. } => Some(snapshot.as_deref().cloned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn playback_progress_events(events: &[CoreEvent]) -> Vec<PlaybackProgress> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                CoreEvent::PlaybackProgress { progress, .. } => Some(progress.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    struct RawResponse {
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    }
+
+    impl RawResponse {
+        fn header(&self, name: &str) -> Option<&str> {
+            self.headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.as_str())
+        }
+    }
+
+    async fn http_get(url: &str, extra_headers: &[(&str, &str)]) -> RawResponse {
+        let rest = url.strip_prefix("http://").expect("loopback http url");
+        let (authority, path) = rest.split_once('/').expect("url has path");
+        let mut stream =
+            tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(authority))
+                .await
+                .expect("connect deadline")
+                .expect("connect");
+        let mut request =
+            format!("GET /{path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n");
+        for (name, value) in extra_headers {
+            writeln!(request, "{name}: {value}\r").expect("write header");
+        }
+        request.push_str("\r\n");
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .expect("write request");
+        let mut raw = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut raw))
+            .await
+            .expect("response deadline")
+            .expect("read response");
+        parse_http_response(&raw)
+    }
+
+    fn parse_http_response(raw: &[u8]) -> RawResponse {
+        let split = raw
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("header terminator");
+        let head_bytes = raw.get(..split).expect("head slice");
+        let head = std::str::from_utf8(head_bytes).expect("ascii head");
+        let mut lines = head.split("\r\n");
+        let status_line = lines.next().expect("status line");
+        let status: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .expect("status code")
+            .parse()
+            .expect("numeric status");
+        let headers = lines
+            .filter_map(|line| line.split_once(':'))
+            .map(|(key, value)| (key.trim().to_ascii_lowercase(), value.trim().to_owned()))
+            .collect();
+        let body_start = split.saturating_add(4);
+        let body = raw.get(body_start..).expect("body slice").to_vec();
+        RawResponse {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    async fn start_core_with_player(
+        engine: &Arc<FakeEngine>,
+        store: &Arc<RecordingStore>,
+        clock: &Arc<ManualClock>,
+        player: Option<Arc<dyn PlayerBackend>>,
+    ) -> Core {
+        let engine_dyn: Arc<dyn TorrentEngine> = engine.clone();
+        let store_dyn: Arc<dyn Store> = store.clone();
+        let clock_dyn: Arc<dyn Clock> = clock.clone();
+        let (core, _report) = Core::start_with_services(
+            engine_dyn,
+            store_dyn,
+            clock_dyn,
+            CoreOptions {
+                sample_interval: None,
+            },
+            None,
+            player,
+        )
+        .await
+        .expect("core starts");
+        core
+    }
+
+    struct FakePlayerState {
+        snapshot: PlayerSnapshot,
+        events: Vec<PlayerEvent>,
+        load_snapshot: Option<PlayerSnapshot>,
+        loads: Vec<PlayerLoadRequest>,
+        calls: Vec<String>,
+        seeks: Vec<u64>,
+        audio_selects: Vec<String>,
+        subtitle_selects: Vec<Option<String>>,
+        stops: u32,
+        failures: BTreeMap<&'static str, PlayerError>,
+    }
+
+    struct FakePlayer {
+        kind: PlayerBackendKind,
+        state: Mutex<FakePlayerState>,
+    }
+
+    impl FakePlayer {
+        fn new(kind: PlayerBackendKind, snapshot: PlayerSnapshot) -> Self {
+            Self {
+                kind,
+                state: Mutex::new(FakePlayerState {
+                    snapshot,
+                    events: Vec::new(),
+                    load_snapshot: None,
+                    loads: Vec::new(),
+                    calls: Vec::new(),
+                    seeks: Vec::new(),
+                    audio_selects: Vec::new(),
+                    subtitle_selects: Vec::new(),
+                    stops: 0,
+                    failures: BTreeMap::new(),
+                }),
+            }
+        }
+
+        fn lock(&self) -> std::sync::MutexGuard<'_, FakePlayerState> {
+            self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        fn set_snapshot(&self, snapshot: PlayerSnapshot) {
+            self.lock().snapshot = snapshot;
+        }
+
+        fn set_load_snapshot(&self, snapshot: PlayerSnapshot) {
+            self.lock().load_snapshot = Some(snapshot);
+        }
+
+        fn push_event(&self, event: PlayerEvent) {
+            self.lock().events.push(event);
+        }
+
+        fn fail(&self, method: &'static str, error: PlayerError) {
+            self.lock().failures.insert(method, error);
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.lock().calls.clone()
+        }
+
+        fn loads(&self) -> Vec<PlayerLoadRequest> {
+            self.lock().loads.clone()
+        }
+
+        fn seeks(&self) -> Vec<u64> {
+            self.lock().seeks.clone()
+        }
+
+        fn audio_selects(&self) -> Vec<String> {
+            self.lock().audio_selects.clone()
+        }
+
+        fn subtitle_selects(&self) -> Vec<Option<String>> {
+            self.lock().subtitle_selects.clone()
+        }
+
+        fn stop_count(&self) -> u32 {
+            self.lock().stops
+        }
+    }
+
+    #[async_trait]
+    impl PlayerBackend for FakePlayer {
+        fn kind(&self) -> PlayerBackendKind {
+            self.kind
+        }
+
+        async fn load(&self, request: PlayerLoadRequest) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            state.calls.push(format!("load:{}", request.title));
+            state.loads.push(request);
+            if let Some(error) = state.failures.remove("load") {
+                return Err(error);
+            }
+            if let Some(snapshot) = state.load_snapshot.clone() {
+                state.snapshot = snapshot;
+            }
+            Ok(())
+        }
+
+        async fn play(&self) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            state.calls.push("play".to_owned());
+            if let Some(error) = state.failures.remove("play") {
+                return Err(error);
+            }
+            state.snapshot.status = PlayerStatus::Playing;
+            Ok(())
+        }
+
+        async fn pause(&self) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            state.calls.push("pause".to_owned());
+            if let Some(error) = state.failures.remove("pause") {
+                return Err(error);
+            }
+            state.snapshot.status = PlayerStatus::Paused;
+            Ok(())
+        }
+
+        async fn seek(&self, position_ms: u64) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            state.calls.push(format!("seek:{position_ms}"));
+            if let Some(error) = state.failures.remove("seek") {
+                return Err(error);
+            }
+            state.seeks.push(position_ms);
+            state.snapshot.position_ms = position_ms;
+            Ok(())
+        }
+
+        async fn select_audio(&self, track_id: &str) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            state.calls.push(format!("audio:{track_id}"));
+            if let Some(error) = state.failures.remove("select_audio") {
+                return Err(error);
+            }
+            state.audio_selects.push(track_id.to_owned());
+            for track in &mut state.snapshot.tracks {
+                if track.kind == PlayerTrackKind::Audio {
+                    track.selected = track.id == track_id;
+                }
+            }
+            Ok(())
+        }
+
+        async fn select_subtitle(&self, track_id: Option<&str>) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            match track_id {
+                Some(id) => state.calls.push(format!("subtitle:{id}")),
+                None => state.calls.push("subtitle:none".to_owned()),
+            }
+            if let Some(error) = state.failures.remove("select_subtitle") {
+                return Err(error);
+            }
+            state.subtitle_selects.push(track_id.map(str::to_owned));
+            for track in &mut state.snapshot.tracks {
+                if track.kind == PlayerTrackKind::Subtitle {
+                    track.selected = track_id == Some(track.id.as_str());
+                }
+            }
+            Ok(())
+        }
+
+        async fn stop(&self) -> Result<(), PlayerError> {
+            let mut state = self.lock();
+            state.calls.push("stop".to_owned());
+            state.stops = state.stops.saturating_add(1);
+            if let Some(error) = state.failures.remove("stop") {
+                return Err(error);
+            }
+            state.snapshot = PlayerSnapshot::default();
+            Ok(())
+        }
+
+        fn snapshot(&self) -> PlayerSnapshot {
+            self.lock().snapshot.clone()
+        }
+
+        fn drain_events(&self) -> Vec<PlayerEvent> {
+            std::mem::take(&mut self.lock().events)
+        }
+    }
+
+    #[tokio::test]
+    async fn playlist_is_natural_sorted_with_resume_and_watched() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "Show",
+            vec![
+                torrent_file(0, "Show/ep10.mp4", 1_000),
+                torrent_file(1, "Show/ep2.mp4", 2_000),
+                torrent_file(2, "Show/ep1.mp4", 3_000),
+                torrent_file(3, "Show/notes.txt", 100),
+            ],
+            piece_map(1_024, &[1, 1, 1, 1, 1, 1, 1]),
+        )
+        .await;
+        store
+            .inner
+            .set_playback_position(PlaybackPosition {
+                info_hash: h,
+                file_index: FileIndex::new(1),
+                position_ms: 3_000,
+                duration_ms: 10_000,
+                watched: false,
+                updated_at_ms: NOW_MS,
+            })
+            .await
+            .expect("seed position");
+        store
+            .inner
+            .set_playback_position(PlaybackPosition {
+                info_hash: h,
+                file_index: FileIndex::new(0),
+                position_ms: 9_500,
+                duration_ms: 10_000,
+                watched: false,
+                updated_at_ms: NOW_MS,
+            })
+            .await
+            .expect("seed position");
+
+        let playlist = core.playback_playlist(h).await.expect("playlist");
+        assert_eq!(playlist.len(), 3);
+        let titles: Vec<&str> = playlist.iter().map(|entry| entry.title.as_str()).collect();
+        assert_eq!(titles, vec!["ep1.mp4", "ep2.mp4", "ep10.mp4"]);
+        let indices: Vec<u32> = playlist
+            .iter()
+            .map(|entry| entry.file_index.get())
+            .collect();
+        assert_eq!(indices, vec![2, 1, 0]);
+        assert!(playlist.iter().all(|entry| !entry.selected));
+        let ep2 = playlist.get(1).expect("ep2");
+        assert_eq!(ep2.info_hash, h);
+        assert_eq!(ep2.path, "Show/ep2.mp4");
+        assert_eq!(ep2.length_bytes, 2_000);
+        assert_eq!(ep2.position_ms, 3_000);
+        assert_eq!(ep2.duration_ms, 10_000);
+        assert!(!ep2.watched);
+        assert_eq!(ep2.resume_position_ms, 3_000);
+        let ep10 = playlist.get(2).expect("ep10");
+        assert_eq!(ep10.position_ms, 9_500);
+        assert!(ep10.watched);
+        assert_eq!(ep10.resume_position_ms, 0);
+        assert_eq!(
+            core.playback_playlist(hash(7)).await,
+            Err(CoreError::TorrentNotFound { info_hash: hash(7) })
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn tier1_open_serves_range_requests_and_reports_availability() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![
+                torrent_file(0, "clip.mp4", 3_000),
+                torrent_file(1, "notes.txt", 10),
+            ],
+            piece_map(1_024, &[1, 1, 0]),
+        )
+        .await;
+        let media: Vec<u8> = (0_usize..3_000)
+            .map(|index| u8::try_from(index % 251).expect("byte in range"))
+            .collect();
+        engine.set_stream(h, FileIndex::new(0), media.clone());
+        drain_events(&mut events);
+
+        let snapshot = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("playback opens");
+        assert_eq!(snapshot.info_hash, h);
+        assert_eq!(snapshot.file_index, FileIndex::new(0));
+        assert_eq!(snapshot.title, "clip.mp4");
+        assert_eq!(snapshot.path, "clip.mp4");
+        assert_eq!(snapshot.content_type, "video/mp4");
+        assert_eq!(snapshot.backend, PlayerBackendKind::Tier1);
+        assert_eq!(snapshot.status, PlayerStatus::Loading);
+        assert_eq!(snapshot.position_ms, 0);
+        assert_eq!(snapshot.duration_ms, 0);
+        assert_eq!(snapshot.resume_position_ms, 0);
+        assert_eq!(snapshot.seek_generation, 0);
+        assert!(snapshot.autoplay);
+        assert_eq!(snapshot.tracks, Vec::new());
+        assert_eq!(snapshot.subtitles, Vec::new());
+        assert_eq!(snapshot.playlist.len(), 1);
+        assert!(snapshot.playlist.first().expect("playlist").selected);
+        assert!(snapshot.error.is_none());
+        assert!(!snapshot.watched);
+        assert_eq!(snapshot.availability.file_bytes, 3_000);
+        assert_eq!(snapshot.availability.present_bytes, 2_048);
+        assert!(!snapshot.availability.complete);
+        assert_eq!(snapshot.availability.piece_length_bytes, 1_024);
+        assert_eq!(snapshot.availability.position_byte, 0);
+        assert!(snapshot.availability.position_present);
+
+        let after_scheme = snapshot
+            .stream_url
+            .strip_prefix("http://127.0.0.1:")
+            .expect("loopback stream url");
+        let (authority, route) = after_scheme.split_once('/').expect("stream route");
+        let port: u16 = authority.parse().expect("numeric port");
+        assert_ne!(port, 0);
+        let token = route.strip_prefix("stream/").expect("stream path");
+        assert_eq!(token.len(), 64);
+        assert!(
+            token
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        );
+
+        let open_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&open_events), vec![Some(snapshot.clone())]);
+        let progress = playback_progress_events(&open_events);
+        assert_eq!(progress.len(), 1);
+        let first_progress = progress.first().expect("open progress");
+        assert_eq!(first_progress.status, PlayerStatus::Loading);
+        assert_eq!(first_progress.position_ms, 0);
+        assert_eq!(first_progress.duration_ms, 0);
+        assert_eq!(first_progress.availability, snapshot.availability);
+        assert_eq!(first_progress.seek_generation, 0);
+        assert!(!first_progress.watched);
+
+        let partial = http_get(&snapshot.stream_url, &[("Range", "bytes=1000-1999")]).await;
+        assert_eq!(partial.status, 206);
+        assert_eq!(
+            partial.header("content-range"),
+            Some("bytes 1000-1999/3000")
+        );
+        assert_eq!(partial.header("content-length"), Some("1000"));
+        assert_eq!(partial.header("accept-ranges"), Some("bytes"));
+        assert_eq!(partial.header("content-type"), Some("video/mp4"));
+        assert_eq!(partial.header("cache-control"), Some("no-store"));
+        assert_eq!(partial.header("x-content-type-options"), Some("nosniff"));
+        assert!(partial.header("access-control-allow-origin").is_none());
+        assert_eq!(
+            partial.body,
+            media.get(1_000..2_000).expect("range slice").to_vec()
+        );
+
+        let full = http_get(&snapshot.stream_url, &[]).await;
+        assert_eq!(full.status, 200);
+        assert_eq!(full.header("content-length"), Some("3000"));
+        assert_eq!(full.header("content-type"), Some("video/mp4"));
+        assert!(full.header("content-range").is_none());
+        assert_eq!(full.body, media);
+
+        let unsatisfiable = http_get(&snapshot.stream_url, &[("Range", "bytes=5000-6000")]).await;
+        assert_eq!(unsatisfiable.status, 416);
+        assert_eq!(unsatisfiable.header("content-range"), Some("bytes */3000"));
+        assert_eq!(unsatisfiable.header("accept-ranges"), Some("bytes"));
+        assert_eq!(unsatisfiable.header("content-length"), Some("0"));
+        assert_eq!(unsatisfiable.body, Vec::<u8>::new());
+
+        drain_events(&mut events);
+        assert_eq!(
+            core.playback_open(h, FileIndex::new(99), true).await,
+            Err(CoreError::InvalidInput {
+                field: "file_index",
+                rule: "not_found"
+            })
+        );
+        assert!(core.playback_state().await.expect("state").is_none());
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+        let gone = http_get(&snapshot.stream_url, &[]).await;
+        assert_eq!(gone.status, 404);
+        assert!(gone.header("access-control-allow-origin").is_none());
+
+        let reopened = core
+            .playback_open(h, FileIndex::new(0), false)
+            .await
+            .expect("reopens");
+        assert!(!reopened.autoplay);
+        assert_eq!(reopened.status, PlayerStatus::Loading);
+        drain_events(&mut events);
+        assert_eq!(
+            core.playback_open(h, FileIndex::new(1), true).await,
+            Err(CoreError::InvalidInput {
+                field: "file_index",
+                rule: "not_playable"
+            })
+        );
+        assert!(core.playback_state().await.expect("state").is_none());
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+        assert_eq!(
+            core.playback_open(hash(9), FileIndex::new(0), true).await,
+            Err(CoreError::TorrentNotFound { info_hash: hash(9) })
+        );
+        assert_eq!(
+            core.playback_playlist(hash(9)).await,
+            Err(CoreError::TorrentNotFound { info_hash: hash(9) })
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn tier1_reports_coalesce_and_validate_controls() {
+        let (engine, store, clock, log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![torrent_file(0, "clip.mp4", 10_000)],
+            piece_map(1_024, &[1; 10]),
+        )
+        .await;
+        let opened = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("playback opens");
+        assert_eq!(opened.status, PlayerStatus::Loading);
+        let open_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&open_events).len(), 1);
+        assert_eq!(playback_progress_events(&open_events).len(), 1);
+        log.clear();
+        assert_eq!(store_writes(&log), 0);
+        assert!(
+            store
+                .inner
+                .get_playback_position(h, FileIndex::new(0))
+                .await
+                .expect("position query")
+                .is_none()
+        );
+
+        let snapshot = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 500, 10_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot returned");
+        assert_eq!(snapshot.status, PlayerStatus::Playing);
+        assert_eq!(snapshot.position_ms, 500);
+        let report_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&report_events).len(), 1);
+        assert_eq!(playback_progress_events(&report_events), Vec::new());
+        assert_eq!(store_writes(&log), 1);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 500);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(!stored.watched);
+
+        clock.advance_ms(100);
+        core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 600, 10_000))
+            .await
+            .expect("report accepted");
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+        assert_eq!(store_writes(&log), 1);
+
+        clock.advance_ms(150);
+        core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 700, 10_000))
+            .await
+            .expect("report accepted");
+        let coalesced = drain_events(&mut events);
+        assert_eq!(playback_changes(&coalesced), Vec::new());
+        let progress = playback_progress_events(&coalesced);
+        assert_eq!(progress.len(), 1);
+        assert_eq!(progress.first().expect("progress").position_ms, 700);
+        assert_eq!(store_writes(&log), 1);
+
+        clock.advance_ms(1_000);
+        core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 1_700, 10_000))
+            .await
+            .expect("report accepted");
+        let delta_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&delta_events), Vec::new());
+        let progress = playback_progress_events(&delta_events);
+        assert_eq!(progress.len(), 1);
+        assert_eq!(progress.first().expect("progress").position_ms, 1_700);
+        assert_eq!(store_writes(&log), 2);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            1_700
+        );
+
+        clock.advance_ms(50);
+        core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Paused, 1_750, 10_000))
+            .await
+            .expect("report accepted");
+        let paused_events = drain_events(&mut events);
+        let changes = playback_changes(&paused_events);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            changes
+                .first()
+                .expect("change")
+                .as_ref()
+                .expect("snapshot")
+                .status,
+            PlayerStatus::Paused
+        );
+        assert_eq!(playback_progress_events(&paused_events), Vec::new());
+        assert_eq!(store_writes(&log), 3);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            1_750
+        );
+
+        clock.advance_ms(5_000);
+        core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 1_850, 10_000))
+            .await
+            .expect("report accepted");
+        let interval_events = drain_events(&mut events);
+        let changes = playback_changes(&interval_events);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            changes
+                .first()
+                .expect("change")
+                .as_ref()
+                .expect("snapshot")
+                .status,
+            PlayerStatus::Playing
+        );
+        let progress = playback_progress_events(&interval_events);
+        assert_eq!(progress.len(), 1);
+        assert_eq!(progress.first().expect("progress").position_ms, 1_850);
+        assert_eq!(store_writes(&log), 4);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 1_850);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(!stored.watched);
+
+        let current = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("active snapshot");
+        assert_eq!(current.seek_generation, 0);
+        assert_eq!(current.position_ms, 1_850);
+        assert_eq!(current.duration_ms, 10_000);
+        assert!(!current.watched);
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+
+        assert_eq!(
+            core.playback_report(tier1_report(h, 0, 1, PlayerStatus::Playing, 100, 10_000,))
+                .await
+                .expect("stale report accepted"),
+            None
+        );
+        assert_eq!(
+            core.playback_report(tier1_report(
+                hash(5),
+                0,
+                0,
+                PlayerStatus::Playing,
+                100,
+                10_000,
+            ))
+            .await
+            .expect("wrong hash accepted"),
+            None
+        );
+        assert_eq!(
+            core.playback_report(tier1_report(h, 1, 0, PlayerStatus::Playing, 100, 10_000,))
+                .await
+                .expect("wrong file accepted"),
+            None
+        );
+        assert_eq!(
+            core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 10_001, 10_000,))
+                .await
+                .expect("invalid position accepted"),
+            None
+        );
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+        assert_eq!(store_writes(&log), 4);
+
+        let seeked = core
+            .playback_control(PlaybackControl::Seek { position_ms: 4_000 })
+            .await
+            .expect("seek accepted");
+        assert_eq!(seeked.seek_generation, 1);
+        assert_eq!(seeked.position_ms, 4_000);
+        assert!(!seeked.watched);
+        let seek_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&seek_events).len(), 1);
+        let progress = playback_progress_events(&seek_events);
+        assert_eq!(progress.len(), 1);
+        assert_eq!(progress.first().expect("progress").seek_generation, 1);
+        assert_eq!(progress.first().expect("progress").position_ms, 4_000);
+        assert_eq!(store_writes(&log), 5);
+
+        let clamped = core
+            .playback_control(PlaybackControl::Seek {
+                position_ms: 25_000,
+            })
+            .await
+            .expect("seek accepted");
+        assert_eq!(clamped.seek_generation, 2);
+        assert_eq!(clamped.position_ms, 10_000);
+        assert!(clamped.watched);
+        drain_events(&mut events);
+        assert_eq!(store_writes(&log), 6);
+
+        assert_eq!(
+            core.playback_report(tier1_report(h, 0, 1, PlayerStatus::Paused, 100, 10_000,))
+                .await
+                .expect("stale report accepted"),
+            None
+        );
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+
+        let mut tracks_report = tier1_report(h, 0, 2, PlayerStatus::Paused, 10_000, 10_000);
+        tracks_report.tracks = vec![
+            track("v1", PlayerTrackKind::Video, true),
+            track("a1", PlayerTrackKind::Audio, true),
+            track("a2", PlayerTrackKind::Audio, false),
+            track("s1", PlayerTrackKind::Subtitle, false),
+        ];
+        let reported = core
+            .playback_report(tracks_report)
+            .await
+            .expect("report accepted")
+            .expect("snapshot returned");
+        assert_eq!(reported.tracks.len(), 4);
+        let report_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&report_events).len(), 1);
+        assert_eq!(playback_progress_events(&report_events), Vec::new());
+        assert_eq!(store_writes(&log), 6);
+
+        for (track_id, rule) in [
+            (String::new(), "empty"),
+            ("a".repeat(129), "too_long"),
+            ("a\u{7}".to_owned(), "invalid_character"),
+            ("a9".to_owned(), "unknown"),
+        ] {
+            assert_eq!(
+                core.playback_control(PlaybackControl::SelectAudio { track_id })
+                    .await,
+                Err(CoreError::InvalidInput {
+                    field: "track_id",
+                    rule
+                })
+            );
+        }
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+        assert_eq!(store_writes(&log), 6);
+
+        let selected = core
+            .playback_control(PlaybackControl::SelectAudio {
+                track_id: "a2".to_owned(),
+            })
+            .await
+            .expect("audio selects");
+        let audio_selected = |id: &str| {
+            selected
+                .tracks
+                .iter()
+                .find(|track| track.id == id)
+                .expect("track present")
+                .selected
+        };
+        assert!(!audio_selected("a1"));
+        assert!(audio_selected("a2"));
+        let audio_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&audio_events).len(), 1);
+        assert_eq!(playback_progress_events(&audio_events).len(), 1);
+        assert_eq!(store_writes(&log), 6);
+
+        assert_eq!(
+            core.playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("missing".to_owned()),
+            })
+            .await,
+            Err(CoreError::InvalidInput {
+                field: "track_id",
+                rule: "unknown"
+            })
+        );
+        assert_eq!(
+            core.playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some(String::new()),
+            })
+            .await,
+            Err(CoreError::InvalidInput {
+                field: "track_id",
+                rule: "empty"
+            })
+        );
+        let subtitle_selected = core
+            .playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("s1".to_owned()),
+            })
+            .await
+            .expect("subtitle selects");
+        assert!(
+            subtitle_selected
+                .tracks
+                .iter()
+                .find(|track| track.id == "s1")
+                .expect("subtitle track")
+                .selected
+        );
+        let cleared = core
+            .playback_control(PlaybackControl::SelectSubtitle { track_id: None })
+            .await
+            .expect("subtitle clears");
+        assert!(
+            !cleared
+                .tracks
+                .iter()
+                .find(|track| track.id == "s1")
+                .expect("subtitle track")
+                .selected
+        );
+        drain_events(&mut events);
+
+        core.playback_close().await.expect("close");
+        let close_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&close_events), vec![None]);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 10_000);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(stored.watched);
+        assert_eq!(
+            core.playback_control(PlaybackControl::Play).await,
+            Err(CoreError::PlaybackNotActive)
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn resume_and_watched_persist_across_close_and_reopen() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![torrent_file(0, "ep1.mp4", 10_000)],
+            piece_map(1_024, &[1; 10]),
+        )
+        .await;
+        core.playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("opens");
+        drain_events(&mut events);
+        let reported = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 6_500, 10_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(reported.position_ms, 6_500);
+        assert!(!reported.watched);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 6_500);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(!stored.watched);
+
+        core.playback_close().await.expect("close");
+        drain_events(&mut events);
+        let reopened = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("reopens");
+        assert_eq!(reopened.resume_position_ms, 6_500);
+        assert_eq!(reopened.position_ms, 6_500);
+        assert_eq!(reopened.duration_ms, 10_000);
+        assert_eq!(reopened.status, PlayerStatus::Loading);
+        assert!(!reopened.watched);
+        assert_eq!(reopened.availability.position_byte, 6_500);
+        assert!(reopened.availability.position_present);
+        drain_events(&mut events);
+
+        let nearing_end = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 9_000, 10_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert!(nearing_end.watched);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 9_000);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(stored.watched);
+
+        core.playback_close().await.expect("close");
+        drain_events(&mut events);
+        let watched_reopen = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("reopens");
+        assert!(watched_reopen.watched);
+        assert_eq!(watched_reopen.resume_position_ms, 0);
+        assert_eq!(watched_reopen.position_ms, 0);
+        assert_eq!(watched_reopen.duration_ms, 10_000);
+        assert_eq!(watched_reopen.status, PlayerStatus::Loading);
+        drain_events(&mut events);
+
+        let ended = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Ended, 5_000, 10_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(ended.status, PlayerStatus::Ended);
+        assert_eq!(ended.position_ms, 10_000);
+        assert_eq!(ended.duration_ms, 10_000);
+        assert!(ended.watched);
+        assert!(!ended.autoplay);
+        let ended_events = drain_events(&mut events);
+        let changes = playback_changes(&ended_events);
+        assert_eq!(changes.len(), 1);
+        let ended_snapshot = changes
+            .first()
+            .expect("change")
+            .as_ref()
+            .expect("ended snapshot");
+        assert_eq!(ended_snapshot.status, PlayerStatus::Ended);
+        assert_eq!(ended_snapshot.position_ms, 10_000);
+        assert!(ended_snapshot.watched);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 10_000);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(stored.watched);
+
+        core.playback_close().await.expect("close");
+        drain_events(&mut events);
+        assert_eq!(
+            core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Ended, 10_000, 10_000,))
+                .await
+                .expect("inactive report accepted"),
+            None
+        );
+        assert!(core.playback_state().await.expect("state").is_none());
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn sidecar_subtitles_are_converted_and_served() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let srt = "1\n00:00:00,500 --> 00:00:01,500\nHello <i>world</i>\n\n";
+        assert_eq!(srt.len(), 52);
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![
+                torrent_file(0, "show/ep1.mp4", 3_000),
+                torrent_file(1, "show/ep1.en.srt", 52),
+                torrent_file(2, "show/ep1.zz.srt", 100),
+            ],
+            piece_map(1_024, &[1, 0, 1, 0]),
+        )
+        .await;
+        engine.set_stream(h, FileIndex::new(0), vec![7_u8; 3_000]);
+        engine.set_stream(h, FileIndex::new(1), srt.as_bytes().to_vec());
+        engine.set_stream(h, FileIndex::new(2), vec![0_u8; 100]);
+        drain_events(&mut events);
+
+        let snapshot = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("playback opens");
+        assert_eq!(snapshot.subtitles.len(), 1);
+        let subtitle = snapshot.subtitles.first().expect("sidecar subtitle");
+        assert_eq!(subtitle.id, "sidecar-1");
+        assert_eq!(subtitle.label, "en");
+        assert_eq!(subtitle.language.as_deref(), Some("en"));
+        assert!(!subtitle.selected);
+        assert!(subtitle.url.starts_with("http://127.0.0.1:"));
+        assert!(subtitle.url.contains("/subtitle/"));
+        assert_ne!(subtitle.url, snapshot.stream_url);
+        assert!(!snapshot.availability.complete);
+        assert_eq!(snapshot.availability.present_bytes, 1_976);
+        drain_events(&mut events);
+
+        let response = http_get(&subtitle.url, &[]).await;
+        assert_eq!(response.status, 200);
+        let content_type = response.header("content-type").expect("content type");
+        assert!(content_type.starts_with("text/vtt"));
+        let body = std::str::from_utf8(&response.body).expect("utf8 vtt");
+        assert!(body.starts_with("WEBVTT"));
+        assert!(body.contains("Hello &lt;i&gt;world&lt;/i&gt;"));
+        assert!(!body.contains("<i>"));
+
+        let selected = core
+            .playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("sidecar-1".to_owned()),
+            })
+            .await
+            .expect("selects sidecar");
+        assert!(selected.subtitles.first().expect("sidecar").selected);
+        assert_eq!(
+            core.playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("nope".to_owned()),
+            })
+            .await,
+            Err(CoreError::InvalidInput {
+                field: "track_id",
+                rule: "unknown"
+            })
+        );
+        let mut report = tier1_report(h, 0, 0, PlayerStatus::Ready, 0, 0);
+        report.tracks = vec![
+            track("v1", PlayerTrackKind::Video, true),
+            track("s1", PlayerTrackKind::Subtitle, false),
+        ];
+        let reported = core
+            .playback_report(report)
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(reported.tracks.len(), 2);
+        let embedded = core
+            .playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("s1".to_owned()),
+            })
+            .await
+            .expect("selects embedded");
+        assert!(!embedded.subtitles.first().expect("sidecar").selected);
+        assert!(
+            embedded
+                .tracks
+                .iter()
+                .find(|track| track.id == "s1")
+                .expect("embedded subtitle")
+                .selected
+        );
+        let cleared = core
+            .playback_control(PlaybackControl::SelectSubtitle { track_id: None })
+            .await
+            .expect("clears subtitles");
+        assert!(!cleared.subtitles.first().expect("sidecar").selected);
+        assert!(
+            !cleared
+                .tracks
+                .iter()
+                .find(|track| track.id == "s1")
+                .expect("embedded subtitle")
+                .selected
+        );
+
+        drain_events(&mut events);
+        core.playback_close().await.expect("close");
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+        assert_eq!(http_get(&snapshot.stream_url, &[]).await.status, 404);
+        assert_eq!(http_get(&subtitle.url, &[]).await.status, 404);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn autoplay_next_uses_natural_order_and_persists_watched() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "Show",
+            vec![
+                torrent_file(0, "Show/ep10.mp4", 1_000),
+                torrent_file(1, "Show/ep2.mp4", 2_000),
+                torrent_file(2, "Show/ep1.mp4", 3_000),
+            ],
+            piece_map(1_024, &[1; 6]),
+        )
+        .await;
+        let opened = core
+            .playback_open(h, FileIndex::new(2), true)
+            .await
+            .expect("opens ep1");
+        let titles: Vec<&str> = opened
+            .playlist
+            .iter()
+            .map(|entry| entry.title.as_str())
+            .collect();
+        assert_eq!(titles, vec!["ep1.mp4", "ep2.mp4", "ep10.mp4"]);
+        let selected: Vec<u32> = opened
+            .playlist
+            .iter()
+            .filter(|entry| entry.selected)
+            .map(|entry| entry.file_index.get())
+            .collect();
+        assert_eq!(selected, vec![2]);
+        assert!(opened.availability.complete);
+        assert_eq!(opened.availability.present_bytes, 3_000);
+        drain_events(&mut events);
+
+        let ended_first = core
+            .playback_report(tier1_report(h, 2, 0, PlayerStatus::Ended, 2_000, 3_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(ended_first.file_index, FileIndex::new(1));
+        assert_eq!(ended_first.title, "ep2.mp4");
+        assert_eq!(ended_first.status, PlayerStatus::Loading);
+        assert!(ended_first.autoplay);
+        assert_eq!(ended_first.position_ms, 0);
+        let first_events = drain_events(&mut events);
+        let changes = playback_changes(&first_events);
+        assert_eq!(changes.len(), 2);
+        let ep1_end = changes
+            .first()
+            .expect("ep1 ended")
+            .as_ref()
+            .expect("snapshot");
+        assert_eq!(ep1_end.file_index, FileIndex::new(2));
+        assert_eq!(ep1_end.status, PlayerStatus::Ended);
+        assert!(ep1_end.watched);
+        assert_eq!(ep1_end.position_ms, 3_000);
+        let ep2_start = changes.get(1).expect("ep2").as_ref().expect("snapshot");
+        assert_eq!(ep2_start.file_index, FileIndex::new(1));
+        assert_eq!(ep2_start.status, PlayerStatus::Loading);
+        assert!(ep2_start.autoplay);
+        let ep1_stored = load_position(&store, h, FileIndex::new(2)).await;
+        assert_eq!(ep1_stored.position_ms, 3_000);
+        assert_eq!(ep1_stored.duration_ms, 3_000);
+        assert!(ep1_stored.watched);
+
+        let ended_second = core
+            .playback_report(tier1_report(h, 1, 0, PlayerStatus::Ended, 1_900, 2_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(ended_second.file_index, FileIndex::new(0));
+        assert_eq!(ended_second.title, "ep10.mp4");
+        assert_eq!(ended_second.status, PlayerStatus::Loading);
+        assert!(ended_second.autoplay);
+        drain_events(&mut events);
+        let ep2_stored = load_position(&store, h, FileIndex::new(1)).await;
+        assert_eq!(ep2_stored.position_ms, 2_000);
+        assert_eq!(ep2_stored.duration_ms, 2_000);
+        assert!(ep2_stored.watched);
+
+        let ended_last = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Ended, 900, 1_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(ended_last.file_index, FileIndex::new(0));
+        assert_eq!(ended_last.status, PlayerStatus::Ended);
+        assert!(ended_last.watched);
+        assert!(!ended_last.autoplay);
+        assert_eq!(ended_last.position_ms, 1_000);
+        let last_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&last_events).len(), 1);
+        let last_entry_position = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(last_entry_position.position_ms, 1_000);
+        assert_eq!(last_entry_position.duration_ms, 1_000);
+        assert!(last_entry_position.watched);
+        let positions = store
+            .inner
+            .list_playback_positions(h)
+            .await
+            .expect("positions");
+        assert_eq!(positions.len(), 3);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn opening_another_file_persists_previous_and_failed_open_clears() {
+        let (engine, store, clock, log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![
+                torrent_file(0, "a.mp4", 2_000),
+                torrent_file(1, "b.mp4", 2_000),
+            ],
+            piece_map(1_024, &[1; 4]),
+        )
+        .await;
+        core.playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("opens a");
+        drain_events(&mut events);
+        log.clear();
+        let playing_a = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 500, 2_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(playing_a.position_ms, 500);
+        assert_eq!(store_writes(&log), 1);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            500
+        );
+        drain_events(&mut events);
+
+        clock.advance_ms(100);
+        core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 900, 2_000))
+            .await
+            .expect("report accepted");
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+        assert_eq!(store_writes(&log), 1);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            500
+        );
+
+        log.clear();
+        let opened_b = core
+            .playback_open(h, FileIndex::new(1), false)
+            .await
+            .expect("opens b");
+        assert_eq!(opened_b.file_index, FileIndex::new(1));
+        assert!(!opened_b.autoplay);
+        assert_eq!(store_writes(&log), 1);
+        let stored_a = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored_a.position_ms, 900);
+        assert_eq!(stored_a.duration_ms, 2_000);
+        assert!(!stored_a.watched);
+        let open_events = drain_events(&mut events);
+        let changes = playback_changes(&open_events);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            changes
+                .first()
+                .expect("change")
+                .as_ref()
+                .expect("snapshot")
+                .file_index,
+            FileIndex::new(1)
+        );
+
+        log.clear();
+        let playing_b = core
+            .playback_report(tier1_report(h, 1, 0, PlayerStatus::Playing, 300, 2_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(playing_b.position_ms, 300);
+        assert_eq!(store_writes(&log), 1);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(1))
+                .await
+                .position_ms,
+            300
+        );
+        drain_events(&mut events);
+
+        assert_eq!(
+            core.playback_open(h, FileIndex::new(99), true).await,
+            Err(CoreError::InvalidInput {
+                field: "file_index",
+                rule: "not_found"
+            })
+        );
+        assert!(core.playback_state().await.expect("state").is_none());
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(1))
+                .await
+                .position_ms,
+            300
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn external_handoff_validates_stream_and_local_files() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let temp = tempfile::tempdir().expect("temp dir");
+        engine.set_root(temp.path().to_path_buf());
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![
+                torrent_file(0, "clip.mp4", 1_000),
+                torrent_file(1, "tiny.mp4", 1_000),
+                torrent_file(2, "notes.txt", 1_000),
+                torrent_file(3, "gone.mp4", 1_000),
+                torrent_file(4, "late.mp4", 1_000),
+            ],
+            piece_map(1_024, &[1, 1, 1, 1, 0]),
+        )
+        .await;
+        let output = temp.path().join("media");
+        std::fs::create_dir_all(&output).expect("output dir");
+        for name in ["clip.mp4", "tiny.mp4", "notes.txt", "late.mp4"] {
+            std::fs::write(output.join(name), b"synthetic").expect("write sample");
+        }
+
+        assert_eq!(
+            core.playback_external(h, FileIndex::new(0), ExternalPlaybackSource::Stream)
+                .await,
+            Err(CoreError::PlaybackNotActive)
+        );
+        assert_eq!(
+            core.playback_external(h, FileIndex::new(4), ExternalPlaybackSource::LocalFile)
+                .await,
+            Err(CoreError::External {
+                rule: "incomplete_file"
+            })
+        );
+        assert_eq!(
+            core.playback_external(h, FileIndex::new(3), ExternalPlaybackSource::LocalFile)
+                .await,
+            Err(CoreError::External {
+                rule: "missing_file"
+            })
+        );
+        assert_eq!(
+            core.playback_external(h, FileIndex::new(2), ExternalPlaybackSource::LocalFile)
+                .await,
+            Err(CoreError::External {
+                rule: "not_playable"
+            })
+        );
+        assert_eq!(
+            core.playback_external(h, FileIndex::new(99), ExternalPlaybackSource::LocalFile)
+                .await,
+            Err(CoreError::InvalidInput {
+                field: "file_index",
+                rule: "not_found"
+            })
+        );
+
+        let opened = core
+            .playback_open(h, FileIndex::new(0), false)
+            .await
+            .expect("opens clip");
+        let stream_handoff = core
+            .playback_external(h, FileIndex::new(0), ExternalPlaybackSource::Stream)
+            .await
+            .expect("stream handoff");
+        assert_eq!(stream_handoff.info_hash, h);
+        assert_eq!(stream_handoff.file_index, FileIndex::new(0));
+        assert_eq!(stream_handoff.title, "clip.mp4");
+        assert!(stream_handoff.target.is_loopback_url());
+        assert_eq!(
+            stream_handoff.target.argument_str(),
+            Some(opened.stream_url.as_str())
+        );
+        assert_eq!(
+            core.playback_external(h, FileIndex::new(1), ExternalPlaybackSource::Stream)
+                .await,
+            Err(CoreError::PlaybackNotActive)
+        );
+        let local_handoff = core
+            .playback_external(h, FileIndex::new(0), ExternalPlaybackSource::LocalFile)
+            .await
+            .expect("local handoff");
+        assert_eq!(local_handoff.title, "clip.mp4");
+        assert_eq!(local_handoff.info_hash, h);
+        assert_eq!(local_handoff.file_index, FileIndex::new(0));
+        assert!(!local_handoff.target.is_loopback_url());
+        assert_eq!(
+            PathBuf::from(local_handoff.target.argument()),
+            std::fs::canonicalize(output.join("clip.mp4")).expect("canonical clip")
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn native_backend_seam_drives_load_controls_and_snapshot() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let player = Arc::new(FakePlayer::new(
+            PlayerBackendKind::AndroidMedia3,
+            player_snapshot(
+                PlayerStatus::Ready,
+                5_000,
+                30_000,
+                vec![
+                    track("v1", PlayerTrackKind::Video, true),
+                    track("a1", PlayerTrackKind::Audio, true),
+                    track("a2", PlayerTrackKind::Audio, false),
+                    track("s1", PlayerTrackKind::Subtitle, false),
+                ],
+            ),
+        ));
+        let backend: Arc<dyn PlayerBackend> = player.clone();
+        let core = start_core_with_player(&engine, &store, &clock, Some(backend)).await;
+        let mut events = core.subscribe();
+        let srt = "1\n00:00:00,500 --> 00:00:01,500\nHello <i>world</i>\n\n";
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![
+                torrent_file(0, "clip.mp4", 3_000),
+                torrent_file(1, "clip.en.srt", 52),
+            ],
+            piece_map(1_024, &[1, 1, 1, 0]),
+        )
+        .await;
+        engine.set_stream(h, FileIndex::new(0), vec![1_u8; 3_000]);
+        engine.set_stream(h, FileIndex::new(1), srt.as_bytes().to_vec());
+        drain_events(&mut events);
+
+        let opened = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("opens on backend");
+        let loads = player.loads();
+        assert_eq!(loads.len(), 1);
+        let request = loads.first().expect("load request");
+        assert_eq!(request.url, opened.stream_url);
+        assert_eq!(request.title, "clip.mp4");
+        assert_eq!(request.start_position_ms, 0);
+        assert!(request.autoplay);
+        assert!(request.audio_track_id.is_none());
+        assert!(request.subtitle_track_id.is_none());
+        assert_eq!(request.subtitles.len(), 1);
+        let source = request.subtitles.first().expect("subtitle source");
+        assert_eq!(source.id, "sidecar-1");
+        assert_eq!(source.label, "en");
+        assert_eq!(source.language.as_deref(), Some("en"));
+        assert!(source.url.starts_with("http://127.0.0.1:"));
+        assert!(source.url.contains("/subtitle/"));
+        assert_eq!(opened.backend, PlayerBackendKind::AndroidMedia3);
+        assert_eq!(opened.status, PlayerStatus::Ready);
+        assert_eq!(opened.position_ms, 5_000);
+        assert_eq!(opened.duration_ms, 30_000);
+        assert_eq!(opened.tracks.len(), 4);
+        assert_eq!(opened.subtitles.len(), 1);
+        assert!(opened.availability.complete);
+        assert_eq!(opened.availability.present_bytes, 3_000);
+        let open_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&open_events).len(), 1);
+        assert_eq!(playback_progress_events(&open_events).len(), 1);
+
+        assert_eq!(
+            core.playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 1_000, 30_000))
+                .await
+                .expect("report ignored"),
+            None
+        );
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+
+        player.fail("play", PlayerError::new("Bad Code!"));
+        assert_eq!(
+            core.playback_control(PlaybackControl::Play).await,
+            Err(CoreError::Player {
+                code: "badcode".to_owned()
+            })
+        );
+        let still = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("snapshot");
+        assert_eq!(still.status, PlayerStatus::Ready);
+        assert_eq!(still.position_ms, 5_000);
+        drain_events(&mut events);
+
+        let playing = core
+            .playback_control(PlaybackControl::Play)
+            .await
+            .expect("plays");
+        assert_eq!(playing.status, PlayerStatus::Playing);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            5_000
+        );
+        drain_events(&mut events);
+
+        let paused = core
+            .playback_control(PlaybackControl::Pause)
+            .await
+            .expect("pauses");
+        assert_eq!(paused.status, PlayerStatus::Paused);
+        assert!(!paused.autoplay);
+        drain_events(&mut events);
+
+        let seeked = core
+            .playback_control(PlaybackControl::Seek {
+                position_ms: 12_000,
+            })
+            .await
+            .expect("seeks");
+        assert_eq!(seeked.seek_generation, 1);
+        assert_eq!(seeked.position_ms, 12_000);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 12_000);
+        assert_eq!(stored.duration_ms, 30_000);
+        drain_events(&mut events);
+
+        let audio_a2 = core
+            .playback_control(PlaybackControl::SelectAudio {
+                track_id: "a2".to_owned(),
+            })
+            .await
+            .expect("selects a2");
+        assert!(
+            audio_a2
+                .tracks
+                .iter()
+                .find(|track| track.id == "a2")
+                .expect("a2")
+                .selected
+        );
+        assert!(
+            !audio_a2
+                .tracks
+                .iter()
+                .find(|track| track.id == "a1")
+                .expect("a1")
+                .selected
+        );
+        drain_events(&mut events);
+
+        player.fail("select_audio", PlayerError::new("Bad Track!"));
+        assert_eq!(
+            core.playback_control(PlaybackControl::SelectAudio {
+                track_id: "Bad Track!".to_owned(),
+            })
+            .await,
+            Err(CoreError::Player {
+                code: "badtrack".to_owned()
+            })
+        );
+        let after_failed_audio = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("snapshot");
+        assert!(
+            after_failed_audio
+                .tracks
+                .iter()
+                .find(|track| track.id == "a2")
+                .expect("a2")
+                .selected
+        );
+        drain_events(&mut events);
+
+        let audio_a1 = core
+            .playback_control(PlaybackControl::SelectAudio {
+                track_id: "a1".to_owned(),
+            })
+            .await
+            .expect("selects a1");
+        assert!(
+            audio_a1
+                .tracks
+                .iter()
+                .find(|track| track.id == "a1")
+                .expect("a1")
+                .selected
+        );
+        assert!(
+            !audio_a1
+                .tracks
+                .iter()
+                .find(|track| track.id == "a2")
+                .expect("a2")
+                .selected
+        );
+        drain_events(&mut events);
+
+        let sidecar = core
+            .playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("sidecar-1".to_owned()),
+            })
+            .await
+            .expect("selects sidecar");
+        assert!(sidecar.subtitles.first().expect("sidecar").selected);
+        drain_events(&mut events);
+
+        let embedded = core
+            .playback_control(PlaybackControl::SelectSubtitle {
+                track_id: Some("s1".to_owned()),
+            })
+            .await
+            .expect("selects embedded");
+        assert!(!embedded.subtitles.first().expect("sidecar").selected);
+        assert!(
+            embedded
+                .tracks
+                .iter()
+                .find(|track| track.id == "s1")
+                .expect("s1")
+                .selected
+        );
+        drain_events(&mut events);
+
+        let no_subtitle = core
+            .playback_control(PlaybackControl::SelectSubtitle { track_id: None })
+            .await
+            .expect("clears subtitle");
+        assert!(
+            !no_subtitle
+                .tracks
+                .iter()
+                .find(|track| track.id == "s1")
+                .expect("s1")
+                .selected
+        );
+        drain_events(&mut events);
+
+        player.fail("seek", PlayerError::new("seek_failed"));
+        assert_eq!(
+            core.playback_control(PlaybackControl::Seek {
+                position_ms: 25_000
+            })
+            .await,
+            Err(CoreError::Player {
+                code: "seek_failed".to_owned()
+            })
+        );
+        let after_failed_seek = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("snapshot");
+        assert_eq!(after_failed_seek.seek_generation, 1);
+        assert_eq!(after_failed_seek.position_ms, 12_000);
+        assert_eq!(after_failed_seek.status, PlayerStatus::Paused);
+        drain_events(&mut events);
+
+        clock.advance_ms(300);
+        player.set_snapshot(player_snapshot(
+            PlayerStatus::Playing,
+            20_000,
+            30_000,
+            vec![
+                track("v1", PlayerTrackKind::Video, true),
+                track("a1", PlayerTrackKind::Audio, true),
+                track("a2", PlayerTrackKind::Audio, false),
+                track("s1", PlayerTrackKind::Subtitle, false),
+            ],
+        ));
+        let progressed = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("snapshot");
+        assert_eq!(progressed.status, PlayerStatus::Playing);
+        assert_eq!(progressed.position_ms, 20_000);
+        assert_eq!(progressed.duration_ms, 30_000);
+        assert_eq!(progressed.tracks.len(), 4);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            20_000
+        );
+        let tick_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&tick_events).len(), 1);
+        assert_eq!(playback_progress_events(&tick_events).len(), 1);
+
+        player.set_snapshot(player_snapshot(
+            PlayerStatus::Ended,
+            30_000,
+            30_000,
+            vec![
+                track("v1", PlayerTrackKind::Video, true),
+                track("a1", PlayerTrackKind::Audio, true),
+                track("a2", PlayerTrackKind::Audio, false),
+                track("s1", PlayerTrackKind::Subtitle, false),
+            ],
+        ));
+        let ended = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("snapshot");
+        assert_eq!(ended.status, PlayerStatus::Ended);
+        assert_eq!(ended.position_ms, 30_000);
+        assert!(ended.watched);
+        assert_eq!(player.stop_count(), 0);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 30_000);
+        assert!(stored.watched);
+        drain_events(&mut events);
+
+        core.playback_close().await.expect("closes");
+        assert_eq!(player.stop_count(), 1);
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+
+        player.set_snapshot(player_snapshot(PlayerStatus::Ready, 0, 30_000, Vec::new()));
+        player.fail("stop", PlayerError::new("stop_failed"));
+        let reopened = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("reopens");
+        assert!(reopened.watched);
+        assert_eq!(reopened.resume_position_ms, 0);
+        assert_eq!(reopened.position_ms, 0);
+        assert_eq!(reopened.status, PlayerStatus::Ready);
+        let loads = player.loads();
+        assert_eq!(loads.len(), 2);
+        let second_load = loads.get(1).expect("second load");
+        assert_eq!(second_load.start_position_ms, 0);
+        assert!(second_load.autoplay);
+        drain_events(&mut events);
+
+        core.playback_close()
+            .await
+            .expect("closes despite stop failure");
+        assert_eq!(player.stop_count(), 2);
+
+        assert_eq!(
+            player.calls(),
+            vec![
+                "load:clip.mp4",
+                "play",
+                "play",
+                "pause",
+                "seek:12000",
+                "audio:a2",
+                "audio:Bad Track!",
+                "audio:a1",
+                "subtitle:sidecar-1",
+                "subtitle:s1",
+                "subtitle:none",
+                "seek:25000",
+                "stop",
+                "load:clip.mp4",
+                "stop",
+            ]
+        );
+        assert_eq!(player.seeks(), vec![12_000]);
+        assert_eq!(player.audio_selects(), vec!["a2", "a1"]);
+        assert_eq!(
+            player.subtitle_selects(),
+            vec![Some("sidecar-1".to_owned()), Some("s1".to_owned()), None]
+        );
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    async fn backend_load_error_keeps_session_for_external_fallback() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let player = Arc::new(FakePlayer::new(
+            PlayerBackendKind::AndroidMedia3,
+            PlayerSnapshot::default(),
+        ));
+        player.fail("load", PlayerError::unsupported("Unsupported Codec!"));
+        let backend: Arc<dyn PlayerBackend> = player.clone();
+        let core = start_core_with_player(&engine, &store, &clock, Some(backend)).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![torrent_file(0, "clip.mp4", 1_000)],
+            piece_map(1_024, &[1]),
+        )
+        .await;
+        drain_events(&mut events);
+        let snapshot = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("session stays active on load error");
+        assert_eq!(snapshot.status, PlayerStatus::Error);
+        assert_eq!(
+            snapshot.error,
+            Some(PlayerErrorInfo {
+                code: "unsupportedcodec".to_owned(),
+                unsupported: true,
+            })
+        );
+        assert_eq!(snapshot.backend, PlayerBackendKind::AndroidMedia3);
+        assert_eq!(snapshot.info_hash, h);
+        assert!(snapshot.stream_url.starts_with("http://127.0.0.1:"));
+        assert!(snapshot.availability.complete);
+        assert_eq!(snapshot.availability.present_bytes, 1_000);
+        let open_events = drain_events(&mut events);
+        assert_eq!(playback_changes(&open_events).len(), 1);
+        assert_eq!(playback_progress_events(&open_events).len(), 1);
+        let handoff = core
+            .playback_external(h, FileIndex::new(0), ExternalPlaybackSource::Stream)
+            .await
+            .expect("external stream handoff");
+        assert!(handoff.target.is_loopback_url());
+        assert_eq!(
+            handoff.target.argument_str(),
+            Some(snapshot.stream_url.as_str())
+        );
+        assert_eq!(player.loads().len(), 1);
+        core.playback_close().await.expect("close");
+        assert_eq!(player.stop_count(), 1);
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn backend_ended_event_autoplays_next_entry() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let player = Arc::new(FakePlayer::new(
+            PlayerBackendKind::AndroidMedia3,
+            player_snapshot(PlayerStatus::Ready, 0, 1_000, Vec::new()),
+        ));
+        player.set_load_snapshot(player_snapshot(PlayerStatus::Ready, 0, 1_000, Vec::new()));
+        let backend: Arc<dyn PlayerBackend> = player.clone();
+        let core = start_core_with_player(&engine, &store, &clock, Some(backend)).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "Show",
+            vec![
+                torrent_file(0, "ep1.mp4", 1_000),
+                torrent_file(1, "ep2.mp4", 1_000),
+            ],
+            piece_map(1_024, &[1, 1]),
+        )
+        .await;
+        drain_events(&mut events);
+        let opened = core
+            .playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("opens ep1");
+        assert_eq!(opened.title, "ep1.mp4");
+        assert_eq!(opened.status, PlayerStatus::Ready);
+        drain_events(&mut events);
+
+        player.push_event(PlayerEvent::Ended);
+        player.set_snapshot(player_snapshot(
+            PlayerStatus::Ended,
+            1_000,
+            1_000,
+            Vec::new(),
+        ));
+        let next = core
+            .playback_state()
+            .await
+            .expect("state")
+            .expect("snapshot");
+        assert_eq!(next.info_hash, h);
+        assert_eq!(next.file_index, FileIndex::new(1));
+        assert_eq!(next.title, "ep2.mp4");
+        assert_eq!(next.status, PlayerStatus::Ready);
+        assert_eq!(next.position_ms, 0);
+        assert!(next.autoplay);
+        assert_eq!(player.calls(), vec!["load:ep1.mp4", "stop", "load:ep2.mp4"]);
+        assert_eq!(player.stop_count(), 1);
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 1_000);
+        assert_eq!(stored.duration_ms, 1_000);
+        assert!(stored.watched);
+        let tick_events = drain_events(&mut events);
+        let changes = playback_changes(&tick_events);
+        assert_eq!(changes.len(), 2);
+        let ended = changes.first().expect("ended").as_ref().expect("snapshot");
+        assert_eq!(ended.file_index, FileIndex::new(0));
+        assert_eq!(ended.status, PlayerStatus::Ended);
+        assert_eq!(ended.position_ms, 1_000);
+        assert!(ended.watched);
+        assert!(!ended.autoplay);
+        let started = changes.get(1).expect("started").as_ref().expect("snapshot");
+        assert_eq!(started.file_index, FileIndex::new(1));
+        assert_eq!(started.status, PlayerStatus::Ready);
+        assert_eq!(started.position_ms, 0);
+        assert!(started.autoplay);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn removing_torrent_clears_session_and_stream() {
+        let (engine, store, clock, _log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![torrent_file(0, "clip.mp4", 1_000)],
+            piece_map(1_024, &[1]),
+        )
+        .await;
+        let media: Vec<u8> = (0_usize..1_000)
+            .map(|index| u8::try_from(index % 251).expect("byte in range"))
+            .collect();
+        engine.set_stream(h, FileIndex::new(0), media.clone());
+        store
+            .inner
+            .set_playback_position(PlaybackPosition {
+                info_hash: h,
+                file_index: FileIndex::new(0),
+                position_ms: 100,
+                duration_ms: 1_000,
+                watched: false,
+                updated_at_ms: NOW_MS,
+            })
+            .await
+            .expect("seed position");
+        let opened = core
+            .playback_open(h, FileIndex::new(0), false)
+            .await
+            .expect("opens");
+        assert_eq!(opened.position_ms, 100);
+        assert_eq!(opened.duration_ms, 1_000);
+        assert_eq!(opened.resume_position_ms, 100);
+        assert!(opened.availability.complete);
+        assert_eq!(opened.availability.position_byte, 100);
+        assert!(opened.availability.position_present);
+        let response = http_get(&opened.stream_url, &[]).await;
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, media);
+        drain_events(&mut events);
+
+        core.remove(h, false).await.expect("removes");
+        assert!(core.playback_state().await.expect("state").is_none());
+        assert_eq!(http_get(&opened.stream_url, &[]).await.status, 404);
+        assert_eq!(
+            store
+                .inner
+                .list_playback_positions(h)
+                .await
+                .expect("positions"),
+            Vec::new()
+        );
+        assert!(
+            store
+                .inner
+                .get_playback_position(h, FileIndex::new(0))
+                .await
+                .expect("position")
+                .is_none()
+        );
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
+        core.shutdown().await.expect("shutdown");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn shutdown_persists_active_playback_before_engine() {
+        let (engine, store, clock, log) = harness(8, 0).await;
+        let core = start_core_with_player(&engine, &store, &clock, None).await;
+        let mut events = core.subscribe();
+        let h = managed_torrent(
+            &core,
+            &engine,
+            1,
+            "media",
+            vec![torrent_file(0, "ep1.mp4", 10_000)],
+            piece_map(1_024, &[1; 10]),
+        )
+        .await;
+        core.playback_open(h, FileIndex::new(0), true)
+            .await
+            .expect("opens");
+        drain_events(&mut events);
+        log.clear();
+
+        let reported = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 500, 10_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(reported.position_ms, 500);
+        assert_eq!(store_writes(&log), 1);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            500
+        );
+        drain_events(&mut events);
+
+        clock.advance_ms(100);
+        log.clear();
+        let advanced = core
+            .playback_report(tier1_report(h, 0, 0, PlayerStatus::Playing, 900, 10_000))
+            .await
+            .expect("report accepted")
+            .expect("snapshot");
+        assert_eq!(advanced.position_ms, 900);
+        assert_eq!(store_writes(&log), 0);
+        assert_eq!(
+            load_position(&store, h, FileIndex::new(0))
+                .await
+                .position_ms,
+            500
+        );
+        let quiet = drain_events(&mut events);
+        assert_eq!(playback_changes(&quiet), Vec::new());
+        assert_eq!(playback_progress_events(&quiet), Vec::new());
+
+        log.clear();
+        core.shutdown().await.expect("shutdown");
+        let stored = load_position(&store, h, FileIndex::new(0)).await;
+        assert_eq!(stored.position_ms, 900);
+        assert_eq!(stored.duration_ms, 10_000);
+        assert!(!stored.watched);
+        assert_eq!(stored.updated_at_ms, NOW_MS + 100);
+        assert_eq!(store_writes(&log), 1);
+        let entries = log.entries();
+        let playback_persist = entries
+            .iter()
+            .position(|entry| entry == "store.set_playback_position")
+            .expect("playback persist logged");
+        let queue_persist = entries
+            .iter()
+            .position(|entry| entry == "store.set_queue_order")
+            .expect("queue persist logged");
+        let engine_shutdown = entries
+            .iter()
+            .position(|entry| entry == "engine.shutdown")
+            .expect("engine shutdown logged");
+        assert!(queue_persist < playback_persist);
+        assert!(playback_persist < engine_shutdown);
+        assert_eq!(playback_changes(&drain_events(&mut events)), vec![None]);
     }
 }

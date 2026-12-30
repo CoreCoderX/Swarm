@@ -15,8 +15,8 @@ use swarm_ipc::torrent::{
     CoreSnapshotDto, CoreStreamEvent, GlobalStatsDto, SettingsDto, TorrentDto,
 };
 use swarm_ipc::{
-    EventEnvelope, IPC_PROTOCOL_VERSION, SampleDelta, SampleResponse, SampleSnapshot,
-    SampleStreamEvent,
+    EventEnvelope, IPC_PROTOCOL_VERSION, PlaybackStreamEvent, SampleDelta, SampleResponse,
+    SampleSnapshot, SampleStreamEvent,
 };
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
@@ -617,6 +617,222 @@ fn search_commands_validate_round_trip_and_never_echo_keys() {
         .expect_err("torznab without url cannot be tested");
     assert_eq!(json_str(&error, "/code"), "invalid_request");
     assert_eq!(json_str(&error, "/details/field"), "torznab_url");
+
+    shutdown(&app);
+}
+
+#[test]
+fn playback_empty_session_round_trips_subscribe_state_report_and_close() {
+    let (_dir, app, window, captured) = build_stateful_app();
+
+    let state = invoke(&window, "playback_state", json!({})).expect("playback state readable");
+    assert_eq!(state, Value::Null);
+
+    let report = invoke(
+        &window,
+        "playback_report",
+        json!({
+            "report": {
+                "infoHash": "a".repeat(40),
+                "fileIndex": 0,
+                "seekGeneration": 0,
+                "status": "paused",
+                "positionMs": 0,
+                "durationMs": 0,
+                "tracks": [],
+                "error": null
+            }
+        }),
+    )
+    .expect("report for inactive session is ignored");
+    assert_eq!(report, Value::Null);
+
+    let closed =
+        invoke(&window, "playback_close", json!({})).expect("closing without a session succeeds");
+    assert_eq!(closed, Value::Null);
+
+    let subscribed = invoke(
+        &window,
+        "playback_subscribe",
+        json!({ "onEvent": "__CHANNEL__:61" }),
+    )
+    .expect("playback subscription starts");
+    assert_eq!(subscribed, Value::Null);
+
+    let captured = captured.lock().expect("channel capture lock");
+    let (callback_id, index, envelope) = captured.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (61, 0));
+    let envelope: EventEnvelope<PlaybackStreamEvent> =
+        serde_json::from_value(envelope.clone()).expect("playback envelope shape");
+    assert_eq!(envelope.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(envelope.seq, 1);
+    assert_eq!(
+        envelope.payload,
+        PlaybackStreamEvent::Snapshot { snapshot: None }
+    );
+    drop(captured);
+
+    shutdown(&app);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn playback_open_playlist_control_and_external_validate_inputs() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let missing = "a".repeat(40);
+
+    let error = invoke(
+        &window,
+        "playback_playlist",
+        json!({ "infoHash": "not-a-hash" }),
+    )
+    .expect_err("malformed info hash is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "info_hash");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+
+    let error = invoke(&window, "playback_playlist", json!({ "infoHash": missing }))
+        .expect_err("missing torrent playlist is rejected");
+    assert_eq!(json_str(&error, "/code"), "torrent_not_found");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.core.torrent_not_found"
+    );
+    assert_eq!(json_str(&error, "/details/info_hash"), missing);
+
+    let error = invoke(
+        &window,
+        "playback_open",
+        json!({ "infoHash": "not-a-hash", "fileIndex": 0, "autoplay": true }),
+    )
+    .expect_err("malformed info hash is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "info_hash");
+
+    let error = invoke(
+        &window,
+        "playback_open",
+        json!({ "infoHash": missing, "fileIndex": 0, "autoplay": false }),
+    )
+    .expect_err("missing torrent cannot be opened");
+    assert_eq!(json_str(&error, "/code"), "torrent_not_found");
+    assert_eq!(json_str(&error, "/details/info_hash"), missing);
+
+    let error = invoke(
+        &window,
+        "playback_control",
+        json!({ "control": { "type": "play" } }),
+    )
+    .expect_err("controls require an active session");
+    assert_eq!(json_str(&error, "/code"), "playback_not_active");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.playback.not_active"
+    );
+    assert_eq!(error.get("details"), Some(&json!({})));
+
+    let error = invoke(
+        &window,
+        "playback_external",
+        json!({ "infoHash": "not-a-hash", "fileIndex": 0, "source": "stream" }),
+    )
+    .expect_err("malformed info hash is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "info_hash");
+
+    let error = invoke(
+        &window,
+        "playback_external",
+        json!({ "infoHash": missing, "fileIndex": 0, "source": "https" }),
+    )
+    .expect_err("unknown external source is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "source");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+
+    // Core validation runs before the launcher, so a missing torrent never
+    // spawns an external process.
+    let error = invoke(
+        &window,
+        "playback_external",
+        json!({ "infoHash": missing, "fileIndex": 0, "source": "stream" }),
+    )
+    .expect_err("missing torrent is rejected before launch");
+    assert_eq!(json_str(&error, "/code"), "torrent_not_found");
+    assert_eq!(json_str(&error, "/details/info_hash"), missing);
+
+    shutdown(&app);
+}
+
+fn report_value(info_hash: &str, status: &str, tracks: &Value) -> Value {
+    json!({
+        "infoHash": info_hash,
+        "fileIndex": 0,
+        "seekGeneration": 0,
+        "status": status,
+        "positionMs": 0,
+        "durationMs": 0,
+        "tracks": tracks,
+        "error": null
+    })
+}
+
+#[test]
+fn playback_report_validation_rejects_invalid_fields_before_core() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let hash = "a".repeat(40);
+
+    let error = invoke(
+        &window,
+        "playback_report",
+        json!({
+            "report": report_value(&hash, "stopped", &json!([]))
+        }),
+    )
+    .expect_err("unknown status token is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.ipc.invalid_request"
+    );
+    assert_eq!(json_str(&error, "/details/field"), "status");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+
+    let error = invoke(
+        &window,
+        "playback_report",
+        json!({
+            "report": report_value(
+                &hash,
+                "paused",
+                &json!([{
+                    "id": "t1",
+                    "kind": "menu",
+                    "label": "Menu",
+                    "language": null,
+                    "codec": null,
+                    "selected": false,
+                    "supported": true
+                }])
+            )
+        }),
+    )
+    .expect_err("unknown track kind is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "tracks");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+
+    let error = invoke(
+        &window,
+        "playback_report",
+        json!({
+            "report": report_value("nope", "paused", &json!([]))
+        }),
+    )
+    .expect_err("malformed info hash is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "info_hash");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
 
     shutdown(&app);
 }

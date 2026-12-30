@@ -15,11 +15,13 @@ use swarm_ipc::torrent::core_error;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use swarm_store::DesktopSecretStore;
 use swarm_store::{SecretStore, SqliteStore, Store};
+use tauri_plugin_player_android::Player;
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
     core: Arc<Core>,
     data_dir: PathBuf,
+    player: Option<Arc<Player<tauri::Wry>>>,
 }
 
 impl AppState {
@@ -31,6 +33,23 @@ impl AppState {
     /// Returns an [`AppError`] envelope when a directory cannot be created,
     /// the store or engine cannot start, or core startup reconciliation fails.
     pub async fn start(data_dir: impl AsRef<Path>) -> Result<Self, AppError> {
+        Self::start_with_player(data_dir, None).await
+    }
+
+    /// Opens the store, starts the engine with persisted settings, and starts
+    /// the core actor under `data_dir` with an optional native player backend.
+    ///
+    /// The Android shell injects the Media3 backend; desktop passes `None` so
+    /// playback uses the Tier 1 UI player and the shell's external launcher.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AppError`] envelope when a directory cannot be created,
+    /// the store or engine cannot start, or core startup reconciliation fails.
+    pub async fn start_with_player(
+        data_dir: impl AsRef<Path>,
+        player: Option<Arc<Player<tauri::Wry>>>,
+    ) -> Result<Self, AppError> {
         let data_dir = data_dir.as_ref().to_path_buf();
         let downloads_default = default_download_root();
         std::fs::create_dir_all(&data_dir).map_err(|_| AppError::internal("create_data_dir"))?;
@@ -67,18 +86,21 @@ impl AppState {
         let secrets: Option<Arc<dyn SecretStore>> = Some(Arc::new(DesktopSecretStore::new()));
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let secrets: Option<Arc<dyn SecretStore>> = None;
-        match Core::start_with_secrets(
+        let backend = player.as_ref().map(Player::backend);
+        match Core::start_with_services(
             engine.clone(),
             store,
             clock,
             CoreOptions::default(),
             secrets,
+            backend,
         )
         .await
         {
             Ok((core, _report)) => Ok(Self {
                 core: Arc::new(core),
                 data_dir,
+                player,
             }),
             Err(error) => {
                 drop(engine.shutdown().await);
@@ -90,13 +112,23 @@ impl AppState {
     /// Builds state around an already started core (used by tests).
     #[must_use]
     pub fn from_core(core: Arc<Core>, data_dir: PathBuf) -> Self {
-        Self { core, data_dir }
+        Self {
+            core,
+            data_dir,
+            player: None,
+        }
     }
 
     /// Returns the running core handle.
     #[must_use]
     pub fn core(&self) -> &Arc<Core> {
         &self.core
+    }
+
+    /// Returns the native player plugin handle when this platform injected one.
+    #[must_use]
+    pub fn player(&self) -> Option<&Arc<Player<tauri::Wry>>> {
+        self.player.as_ref()
     }
 
     /// Returns the application data folder in use.

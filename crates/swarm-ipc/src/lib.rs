@@ -22,11 +22,24 @@
 #![forbid(unsafe_code)]
 
 mod event;
+pub mod playback;
 pub mod sample;
 pub mod search;
 pub mod torrent;
 
 pub use event::EventEnvelope;
+pub use playback::{
+    CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, CODE_PLAYBACK_EXTERNAL_REJECTED,
+    CODE_PLAYBACK_NOT_ACTIVE, CODE_PLAYBACK_PLAYER_FAILED, CODE_PLAYBACK_STREAM_FAILED,
+    ExternalHandoffDto, MESSAGE_PLAYBACK_EXTERNAL_LAUNCH_FAILED,
+    MESSAGE_PLAYBACK_EXTERNAL_REJECTED, MESSAGE_PLAYBACK_NOT_ACTIVE,
+    MESSAGE_PLAYBACK_PLAYER_FAILED, MESSAGE_PLAYBACK_STREAM_FAILED, PlaybackAvailabilityDto,
+    PlaybackControlDto, PlaybackErrorDto, PlaybackPlaylistEntryDto, PlaybackProgressDto,
+    PlaybackReportDto, PlaybackSnapshotDto, PlaybackStreamEvent, PlaybackSubtitleDto,
+    PlaybackTrackDto, availability_to_dto, control_from_dto, error_to_dto, external_handoff_to_dto,
+    parse_external_source, playlist_entry_to_dto, progress_to_dto, report_from_dto,
+    snapshot_to_dto, subtitle_to_dto, track_to_dto,
+};
 pub use sample::{
     SAMPLE_DELTA_SEQ, SAMPLE_MAX_INCREMENT, SAMPLE_MAX_LABEL_CHARS, SAMPLE_SNAPSHOT_SEQ,
     SampleDelta, SampleRequest, SampleResponse, SampleSnapshot, SampleStreamEvent,

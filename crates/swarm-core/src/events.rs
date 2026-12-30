@@ -7,6 +7,7 @@ use swarm_engine::TorrentStats;
 
 use crate::actions::CompletionActions;
 use crate::goals::SeedGoal;
+use crate::playback::{PlaybackProgress, PlaybackSnapshot};
 use crate::settings::SpeedLimits;
 
 /// Complete, read-only view of one managed torrent.
@@ -159,5 +160,22 @@ pub enum CoreEvent {
         limits: SpeedLimits,
         /// Whether the alternate limits are active.
         alternate: bool,
+    },
+    /// The active playback session opened, changed, or closed.
+    ///
+    /// Emitted immediately on session open/close and structural or lifecycle
+    /// transitions. A `None` snapshot means no playback session is active.
+    PlaybackChanged {
+        /// Current playback snapshot, or `None` when playback closed.
+        snapshot: Option<Box<PlaybackSnapshot>>,
+        /// Epoch milliseconds of the change.
+        at_ms: u64,
+    },
+    /// Coalesced playback position and availability progress (at most 4 Hz).
+    PlaybackProgress {
+        /// Latest progress sample.
+        progress: PlaybackProgress,
+        /// Epoch milliseconds of the sample.
+        at_ms: u64,
     },
 }

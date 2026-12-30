@@ -4718,9 +4718,11 @@ dependencies = [
  "swarm-engine",
  "swarm-ipc",
  "swarm-store",
+ "swarm-stream",
  "tauri",
  "tauri-build",
  "tauri-plugin-platform-android",
+ "tauri-plugin-player-android",
  "tauri-specta",
  "tempfile",
  "tokio",
@@ -4743,6 +4745,7 @@ name = "swarm-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "jiff 0.2.46",
  "proptest",
  "serde",
@@ -4751,6 +4754,7 @@ dependencies = [
  "swarm-engine",
  "swarm-search",
  "swarm-store",
+ "swarm-stream",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
@@ -4802,6 +4806,7 @@ dependencies = [
  "swarm-engine",
  "swarm-search",
  "swarm-store",
+ "swarm-stream",
 ]
 
 [[package]]
@@ -5143,6 +5148,20 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "tauri-plugin-player-android"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "swarm-stream",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.24",
+ "tokio",
 ]
 
 [[package]]
