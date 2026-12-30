@@ -407,6 +407,85 @@ export const commands = {
 	 * `secret_unavailable` when the store fails, or a typed provider error code.
 	 */
 	searchTestTorznab: (options?: InvokeOptions) => __TAURI_INVOKE<ConnectionInfoDto_Serialize>("search_test_torznab", undefined, options),
+	/**
+	 * Subscribes to playback changes and progress: sends an initial snapshot
+	 * (seq 1) on the channel and returns it, then forwards core playback events.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when state cannot be read, or `internal`
+	 * when the snapshot cannot be delivered.
+	 */
+	playbackSubscribe: (onEvent: Channel<EventEnvelope<PlaybackStreamEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackSnapshotDto_Serialize | null>("playback_subscribe", { onEvent }, options),
+	/**
+	 * Lists the playable media playlist for a torrent in natural episode order.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or playback error envelopes.
+	 */
+	playbackPlaylist: (infoHash: string, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackPlaylistEntryDto[]>("playback_playlist", { infoHash }, options),
+	/**
+	 * Opens a playback session for one file, persisting any previous session.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `torrent_not_found`, or playback error envelopes.
+	 */
+	playbackOpen: (infoHash: string, fileIndex: number, autoplay: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackSnapshotDto_Serialize>("playback_open", { infoHash, fileIndex, autoplay }, options),
+	/**
+	 * Closes the active playback session and persists its position.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the playback error envelope when the session cannot be persisted.
+	 */
+	playbackClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("playback_close", undefined, options),
+	/**
+	 * Dispatches a playback control intent to the active session.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `playback_not_active`, validation, or player error envelopes.
+	 */
+	playbackControl: (control: PlaybackControlDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackSnapshotDto_Serialize>("playback_control", { control }, options),
+	/**
+	 * Applies a Tier 1 UI telemetry report for the active playback session.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or playback error envelopes.
+	 */
+	playbackReport: (report: PlaybackReportDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlaybackSnapshotDto_Serialize | null>("playback_report", { report }, options),
+	/**
+	 * Returns the active playback snapshot, if any.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the core error envelope when the core is shutting down.
+	 */
+	playbackState: (options?: InvokeOptions) => __TAURI_INVOKE<PlaybackSnapshotDto_Serialize | null>("playback_state", undefined, options),
+	/**
+	 * Validates and launches an external-player handoff for one torrent file.
+	 * 
+	 * The core validates the target; this command only forwards the validated
+	 * target to the platform launcher. The local path or loopback URL is never
+	 * returned to the WebView.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation, `playback_external_rejected`, or
+	 * `playback_external_launch_failed` error envelopes.
+	 */
+	playbackExternal: (infoHash: string, fileIndex: number, source: string, options?: InvokeOptions) => __TAURI_INVOKE<ExternalHandoffDto>("playback_external", { infoHash, fileIndex, source }, options),
+	/**
+	 * Reports the UI placeholder rectangle for the native Windows libmpv surface.
+	 * 
+	 * `rect` is in CSS pixels relative to the WebView viewport; `null` hides the
+	 * native surface. The command is a no-op when no Windows player was injected
+	 * (missing `libmpv-2.dll`, Tier 1 playback, Android, macOS, Linux).
+	 */
+	playbackSurface: (rect: PlaybackSurfaceRectDto | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("playback_surface", { rect }, options),
 };
 
 /** Built-in Tauri events */
@@ -763,6 +842,18 @@ export type EventEnvelope<T> = {
 	payload: T,
 };
 
+/**  Validated external-player handoff returned to the UI after launch. */
+export type ExternalHandoffDto = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  File index. */
+	fileIndex: number,
+	/**  Display title (untrusted text). */
+	title: string,
+	/**  Target kind token: `loopback_url` or `local_file`. */
+	targetKind: string,
+};
+
 /**  Aggregate session statistics and recent global speed history. */
 export type GlobalStatsDto = {
 	/**  Current aggregate download speed. */
@@ -958,6 +1049,385 @@ export type PieceMapDto = {
 	pieces: number[],
 	/**  One entry per piece: how many connected peers advertise it. */
 	availability: number[],
+};
+
+/**  Piece availability for the active file. */
+export type PlaybackAvailabilityDto = {
+	/**  File length in bytes. */
+	fileBytes: number,
+	/**  Bytes of this file whose pieces are verified on disk. */
+	presentBytes: number,
+	/**  Whether every byte of the file is present. */
+	complete: boolean,
+	/**  Torrent piece length in bytes; zero when the piece map is unavailable. */
+	pieceLengthBytes: number,
+	/**  Estimated byte offset corresponding to the current playback position. */
+	positionByte: number,
+	/**  Whether the piece covering the current playback position is present. */
+	positionPresent: boolean,
+};
+
+/**  Playback control intent dispatched by the UI. */
+export type PlaybackControlDto = PlaybackControlDto_Serialize | PlaybackControlDto_Deserialize;
+
+/**  Playback control intent dispatched by the UI. */
+export type PlaybackControlDto_Deserialize = 
+/**  Resume playback. */
+{ type: "play" } | 
+/**  Pause playback. */
+{ type: "pause" } | 
+/**  Seek to an absolute position in milliseconds. */
+{ type: "seek"; 
+/**  Target position in milliseconds. */
+positionMs: number } | 
+/**  Select an audio track by backend-reported id. */
+{ type: "select_audio"; 
+/**  Track identifier. */
+trackId: string } | 
+/**  Select a subtitle track, or disable subtitles with `null`. */
+{ type: "select_subtitle"; 
+/**  Subtitle identifier (sidecar or backend-reported), or `null`. */
+trackId?: string | null };
+
+/**  Playback control intent dispatched by the UI. */
+export type PlaybackControlDto_Serialize = 
+/**  Resume playback. */
+{ type: "play" } | 
+/**  Pause playback. */
+{ type: "pause" } | 
+/**  Seek to an absolute position in milliseconds. */
+{ type: "seek"; 
+/**  Target position in milliseconds. */
+positionMs: number } | 
+/**  Select an audio track by backend-reported id. */
+{ type: "select_audio"; 
+/**  Track identifier. */
+trackId: string } | 
+/**  Select a subtitle track, or disable subtitles with `null`. */
+{ type: "select_subtitle"; 
+/**  Subtitle identifier (sidecar or backend-reported), or `null`. */
+trackId: string | null };
+
+/**  Stable player error code and unsupported flag. */
+export type PlaybackErrorDto = {
+	/**  Stable lowercase error code the UI maps to localized copy. */
+	code: string,
+	/**  Whether the failure means the backend cannot play this media at all. */
+	unsupported: boolean,
+};
+
+/**  One ordered playlist entry for a torrent. */
+export type PlaybackPlaylistEntryDto = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Zero-based file index in torrent metadata order. */
+	fileIndex: number,
+	/**  Display title (file name, untrusted text). */
+	title: string,
+	/**  Relative path inside the torrent. */
+	path: string,
+	/**  File length in bytes. */
+	lengthBytes: number,
+	/**  Whether this is the active playlist entry. */
+	selected: boolean,
+	/**  Last stored playback position in milliseconds. */
+	positionMs: number,
+	/**  Last known duration in milliseconds (zero when unknown). */
+	durationMs: number,
+	/**  Whether the entry has been marked watched. */
+	watched: boolean,
+	/**  Resume position the player should start from in milliseconds. */
+	resumePositionMs: number,
+};
+
+/**  Coalesced progress update for the active playback session. */
+export type PlaybackProgressDto = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Active file index. */
+	fileIndex: number,
+	/**  Lifecycle status token. */
+	status: string,
+	/**  Current playback position in milliseconds. */
+	positionMs: number,
+	/**  Known duration in milliseconds (zero when unknown). */
+	durationMs: number,
+	/**  Piece availability for this file. */
+	availability: PlaybackAvailabilityDto,
+	/**  Monotonic seek generation. */
+	seekGeneration: number,
+	/**  Whether the file has reached the watched threshold. */
+	watched: boolean,
+};
+
+/**  Tier 1 telemetry report sent by the UI. */
+export type PlaybackReportDto = PlaybackReportDto_Serialize | PlaybackReportDto_Deserialize;
+
+/**  Tier 1 telemetry report sent by the UI. */
+export type PlaybackReportDto_Deserialize = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Reported file index. */
+	fileIndex: number,
+	/**  Seek generation the report belongs to. */
+	seekGeneration: number,
+	/**  Lifecycle status token observed by the UI. */
+	status: string,
+	/**  Current playback position in milliseconds. */
+	positionMs: number,
+	/**  Known duration in milliseconds (zero when unknown). */
+	durationMs: number,
+	/**  Tracks reported by the UI. */
+	tracks: PlaybackTrackDto_Deserialize[],
+	/**  Last error reported by the UI, if any. */
+	error?: PlaybackErrorDto | null,
+};
+
+/**  Tier 1 telemetry report sent by the UI. */
+export type PlaybackReportDto_Serialize = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Reported file index. */
+	fileIndex: number,
+	/**  Seek generation the report belongs to. */
+	seekGeneration: number,
+	/**  Lifecycle status token observed by the UI. */
+	status: string,
+	/**  Current playback position in milliseconds. */
+	positionMs: number,
+	/**  Known duration in milliseconds (zero when unknown). */
+	durationMs: number,
+	/**  Tracks reported by the UI. */
+	tracks: PlaybackTrackDto_Serialize[],
+	/**  Last error reported by the UI, if any. */
+	error: PlaybackErrorDto | null,
+};
+
+/**  Complete, read-only view of the active playback session. */
+export type PlaybackSnapshotDto = PlaybackSnapshotDto_Serialize | PlaybackSnapshotDto_Deserialize;
+
+/**  Complete, read-only view of the active playback session. */
+export type PlaybackSnapshotDto_Deserialize = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Active file index in torrent metadata order. */
+	fileIndex: number,
+	/**  Display title (file name, untrusted text). */
+	title: string,
+	/**  Relative path inside the torrent. */
+	path: string,
+	/**  Loopback stream URL carrying the per-session token. */
+	streamUrl: string,
+	/**  HTTP content type for the media file. */
+	contentType: string,
+	/**
+	 *  Active player backend token: `tier1`, `android_media3`, or
+	 *  `windows_libmpv`.
+	 */
+	backend: string,
+	/**
+	 *  Lifecycle status token: `idle`, `loading`, `ready`, `playing`,
+	 *  `paused`, `buffering`, `ended`, or `error`.
+	 */
+	status: string,
+	/**  Current playback position in milliseconds. */
+	positionMs: number,
+	/**  Known duration in milliseconds (zero when unknown). */
+	durationMs: number,
+	/**  Resume position computed when the session opened. */
+	resumePositionMs: number,
+	/**  Monotonic seek generation used to reject stale UI reports. */
+	seekGeneration: number,
+	/**  Whether playback should start automatically once loaded. */
+	autoplay: boolean,
+	/**  Tracks reported by the backend or UI. */
+	tracks: PlaybackTrackDto_Deserialize[],
+	/**  Converted sidecar subtitles available for selection. */
+	subtitles: PlaybackSubtitleDto_Deserialize[],
+	/**  Natural-sorted playlist for the torrent; empty when unavailable. */
+	playlist: PlaybackPlaylistEntryDto[],
+	/**  Last error reported by the player, if any. */
+	error?: PlaybackErrorDto | null,
+	/**  Whether the file has reached the watched threshold. */
+	watched: boolean,
+	/**  Piece availability for this file. */
+	availability: PlaybackAvailabilityDto,
+};
+
+/**  Complete, read-only view of the active playback session. */
+export type PlaybackSnapshotDto_Serialize = {
+	/**  Canonical v1 info hash (lowercase hex). */
+	infoHash: string,
+	/**  Active file index in torrent metadata order. */
+	fileIndex: number,
+	/**  Display title (file name, untrusted text). */
+	title: string,
+	/**  Relative path inside the torrent. */
+	path: string,
+	/**  Loopback stream URL carrying the per-session token. */
+	streamUrl: string,
+	/**  HTTP content type for the media file. */
+	contentType: string,
+	/**
+	 *  Active player backend token: `tier1`, `android_media3`, or
+	 *  `windows_libmpv`.
+	 */
+	backend: string,
+	/**
+	 *  Lifecycle status token: `idle`, `loading`, `ready`, `playing`,
+	 *  `paused`, `buffering`, `ended`, or `error`.
+	 */
+	status: string,
+	/**  Current playback position in milliseconds. */
+	positionMs: number,
+	/**  Known duration in milliseconds (zero when unknown). */
+	durationMs: number,
+	/**  Resume position computed when the session opened. */
+	resumePositionMs: number,
+	/**  Monotonic seek generation used to reject stale UI reports. */
+	seekGeneration: number,
+	/**  Whether playback should start automatically once loaded. */
+	autoplay: boolean,
+	/**  Tracks reported by the backend or UI. */
+	tracks: PlaybackTrackDto_Serialize[],
+	/**  Converted sidecar subtitles available for selection. */
+	subtitles: PlaybackSubtitleDto_Serialize[],
+	/**  Natural-sorted playlist for the torrent; empty when unavailable. */
+	playlist: PlaybackPlaylistEntryDto[],
+	/**  Last error reported by the player, if any. */
+	error: PlaybackErrorDto | null,
+	/**  Whether the file has reached the watched threshold. */
+	watched: boolean,
+	/**  Piece availability for this file. */
+	availability: PlaybackAvailabilityDto,
+};
+
+/**  Payload of an [`crate::EventEnvelope`] on the playback channel. */
+export type PlaybackStreamEvent = PlaybackStreamEvent_Serialize | PlaybackStreamEvent_Deserialize;
+
+/**  Payload of an [`crate::EventEnvelope`] on the playback channel. */
+export type PlaybackStreamEvent_Deserialize = 
+/**  First message on the channel; replaces the playback projection. */
+{ type: "snapshot"; 
+/**  Active playback snapshot, or `null` when no session is active. */
+snapshot?: PlaybackSnapshotDto_Deserialize | null } | 
+/**  Active session opened, changed, or closed. */
+{ type: "changed"; 
+/**  Active playback snapshot, or `null` when playback closed. */
+snapshot?: PlaybackSnapshotDto_Deserialize | null; 
+/**  Epoch milliseconds of the change. */
+atMs: number } | 
+/**  Coalesced position and availability progress (at most 4 Hz). */
+{ type: "progress"; 
+/**  Latest progress sample. */
+progress: PlaybackProgressDto; 
+/**  Epoch milliseconds of the sample. */
+atMs: number };
+
+/**  Payload of an [`crate::EventEnvelope`] on the playback channel. */
+export type PlaybackStreamEvent_Serialize = 
+/**  First message on the channel; replaces the playback projection. */
+{ type: "snapshot"; 
+/**  Active playback snapshot, or `null` when no session is active. */
+snapshot: PlaybackSnapshotDto_Serialize | null } | 
+/**  Active session opened, changed, or closed. */
+{ type: "changed"; 
+/**  Active playback snapshot, or `null` when playback closed. */
+snapshot: PlaybackSnapshotDto_Serialize | null; 
+/**  Epoch milliseconds of the change. */
+atMs: number } | 
+/**  Coalesced position and availability progress (at most 4 Hz). */
+{ type: "progress"; 
+/**  Latest progress sample. */
+progress: PlaybackProgressDto; 
+/**  Epoch milliseconds of the sample. */
+atMs: number };
+
+/**  One converted sidecar subtitle served from the loopback server. */
+export type PlaybackSubtitleDto = PlaybackSubtitleDto_Serialize | PlaybackSubtitleDto_Deserialize;
+
+/**  One converted sidecar subtitle served from the loopback server. */
+export type PlaybackSubtitleDto_Deserialize = {
+	/**  Stable sidecar identifier (`sidecar-<file index>`). */
+	id: string,
+	/**  Display label derived from the sidecar file name (untrusted text). */
+	label: string,
+	/**  Language suffix when present. */
+	language?: string | null,
+	/**  Loopback WebVTT URL served for this subtitle. */
+	url: string,
+	/**  Whether this subtitle is currently selected. */
+	selected: boolean,
+};
+
+/**  One converted sidecar subtitle served from the loopback server. */
+export type PlaybackSubtitleDto_Serialize = {
+	/**  Stable sidecar identifier (`sidecar-<file index>`). */
+	id: string,
+	/**  Display label derived from the sidecar file name (untrusted text). */
+	label: string,
+	/**  Language suffix when present. */
+	language: string | null,
+	/**  Loopback WebVTT URL served for this subtitle. */
+	url: string,
+	/**  Whether this subtitle is currently selected. */
+	selected: boolean,
+};
+
+/**
+ *  Video placeholder rectangle in CSS pixels relative to the WebView viewport.
+ * 
+ *  The Windows libmpv backend positions its native video surface over this
+ *  rectangle; the shell sanitizes and applies it, and `null` hides it.
+ */
+export type PlaybackSurfaceRectDto = {
+	/**  Left offset in CSS pixels. */
+	left: number,
+	/**  Top offset in CSS pixels. */
+	top: number,
+	/**  Width in CSS pixels. */
+	width: number,
+	/**  Height in CSS pixels. */
+	height: number,
+};
+
+/**  One track reported by the player backend or UI. */
+export type PlaybackTrackDto = PlaybackTrackDto_Serialize | PlaybackTrackDto_Deserialize;
+
+/**  One track reported by the player backend or UI. */
+export type PlaybackTrackDto_Deserialize = {
+	/**  Backend-specific opaque track identifier. */
+	id: string,
+	/**  Track kind token: `video`, `audio`, or `subtitle`. */
+	kind: string,
+	/**  Display label from the container or track (untrusted text). */
+	label: string,
+	/**  ISO language code when known. */
+	language?: string | null,
+	/**  Codec or MIME description when known. */
+	codec?: string | null,
+	/**  Whether this track is currently selected. */
+	selected: boolean,
+	/**  Whether the backend reports it can decode this track. */
+	supported: boolean,
+};
+
+/**  One track reported by the player backend or UI. */
+export type PlaybackTrackDto_Serialize = {
+	/**  Backend-specific opaque track identifier. */
+	id: string,
+	/**  Track kind token: `video`, `audio`, or `subtitle`. */
+	kind: string,
+	/**  Display label from the container or track (untrusted text). */
+	label: string,
+	/**  ISO language code when known. */
+	language: string | null,
+	/**  Codec or MIME description when known. */
+	codec: string | null,
+	/**  Whether this track is currently selected. */
+	selected: boolean,
+	/**  Whether the backend reports it can decode this track. */
+	supported: boolean,
 };
 
 /**  Source of a preview request. */

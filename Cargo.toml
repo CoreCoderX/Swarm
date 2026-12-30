@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-exclude = ["vendor"]
+exclude = ["vendor", "fuzz"]
 members = [
     "crates/swarm-cli",
     "crates/swarm-core",
@@ -9,9 +9,12 @@ members = [
     "crates/swarm-ipc",
     "crates/swarm-search",
     "crates/swarm-store",
+    "crates/swarm-stream",
     "xtask",
     "apps/app/src-tauri",
     "plugins/platform-android",
+    "plugins/player-android",
+    "plugins/player-windows",
 ]
 
 [workspace.package]

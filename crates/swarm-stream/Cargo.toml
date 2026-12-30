@@ -1,0 +1,33 @@
+[package]
+name = "swarm-stream"
+description = "Loopback media stream server, subtitle conversion, player seam, and external handoff for Swarm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = []
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "tracing"] }
+bytes = "1"
+chardetng = "1"
+encoding_rs = "0.8"
+futures-util = "0.3"
+getrandom = "0.3"
+swarm-domain = { path = "../swarm-domain", version = "0.1.0" }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "sync", "time", "rt-multi-thread"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tracing = "0.1"
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"
+
+[lints]
+workspace = true

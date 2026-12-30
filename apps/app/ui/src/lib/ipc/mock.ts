@@ -25,12 +25,21 @@ import {
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
   type EventEnvelope,
+  type ExternalHandoffDto,
   type GlobalStatsDto,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type PeerDto_Serialize,
   type PieceMapDto,
+  type PlaybackAvailabilityDto,
+  type PlaybackErrorDto,
+  type PlaybackPlaylistEntryDto,
+  type PlaybackProgressDto,
+  type PlaybackSnapshotDto_Serialize,
+  type PlaybackStreamEvent_Serialize,
+  type PlaybackSubtitleDto_Serialize,
+  type PlaybackTrackDto_Serialize,
   type PreviewRequest_Deserialize,
   type SampleRequest,
   type SampleResponse,
@@ -84,6 +93,46 @@ const SEARCH_FAST_DELAY_MS = 80;
 const SEARCH_SLOW_DELAY_MS = 900;
 const SEARCH_PROVIDER_TOKENS = ["internet_archive", "torrents_csv", "prowlarr", "torznab"] as const;
 const MOCK_HOSTILE_TITLE = `<img src=x onerror="window.__swarmSearchXss=1"> <script>window.__swarmSearchXss=2</script> ${"A".repeat(320)}`;
+const PLAYBACK_LOOPBACK_ORIGIN = "http://127.0.0.1:47831";
+const PLAYBACK_MAX_SIDECAR_SUBTITLES = 16;
+const PLAYBACK_MAX_SUBTITLE_INPUT_BYTES = 4 * 1024 * 1024;
+const PLAYBACK_MAX_TRACKS = 256;
+const PLAYBACK_MAX_TRACK_ID_BYTES = 128;
+const PLAYBACK_MAX_TRACK_LABEL_CHARS = 256;
+const PLAYBACK_MAX_TRACK_LANGUAGE_CHARS = 32;
+const PLAYBACK_MAX_TRACK_CODEC_CHARS = 64;
+const PLAYBACK_PERSIST_INTERVAL_MS = 5_000;
+const PLAYBACK_PERSIST_POSITION_DELTA_MS = 1_000;
+const PLAYBACK_PROGRESS_MIN_INTERVAL_MS = 250;
+const PLAYBACK_WATCHED_PERCENT = 90;
+const PLAYABLE_MEDIA_EXTENSIONS = new Set([
+  "mp4",
+  "m4v",
+  "mov",
+  "mkv",
+  "webm",
+  "avi",
+  "ogv",
+  "mp3",
+  "m4a",
+  "flac",
+  "ogg",
+  "oga",
+  "opus",
+  "wav",
+]);
+const SUBTITLE_EXTENSIONS = new Set(["srt", "vtt", "ass"]);
+const PLAYER_STATUS_TOKENS = new Set([
+  "idle",
+  "loading",
+  "ready",
+  "playing",
+  "paused",
+  "buffering",
+  "ended",
+  "error",
+]);
+const PLAYER_TRACK_KIND_TOKENS = new Set(["video", "audio", "subtitle"]);
 
 type SearchProviderToken = (typeof SEARCH_PROVIDER_TOKENS)[number];
 
@@ -142,6 +191,457 @@ interface Subscriber {
   readonly channel: Channel<EventEnvelope<CoreStreamEvent_Serialize>>;
   seq: number;
   readonly last: Map<string, string>;
+}
+
+interface PlaybackSubscriber {
+  readonly channel: Channel<EventEnvelope<PlaybackStreamEvent_Serialize>>;
+  seq: number;
+}
+
+interface MockPlaybackPosition {
+  positionMs: number;
+  durationMs: number;
+  watched: boolean;
+  updatedAtMs: number;
+}
+
+interface PersistedBaseline {
+  hadStoredPosition: boolean;
+  positionMs: number;
+  durationMs: number;
+  watched: boolean;
+}
+
+interface MockPlaybackSession {
+  infoHash: string;
+  fileIndex: number;
+  title: string;
+  path: string;
+  lengthBytes: number;
+  fileOffset: number;
+  streamToken: string;
+  streamUrl: string;
+  backend: string;
+  status: string;
+  positionMs: number;
+  durationMs: number;
+  resumePositionMs: number;
+  seekGeneration: number;
+  autoplay: boolean;
+  tracks: PlaybackTrackDto_Serialize[];
+  subtitles: PlaybackSubtitleDto_Serialize[];
+  playlist: PlaybackPlaylistEntryDto[];
+  error: PlaybackErrorDto | null;
+  watched: boolean;
+  availability: PlaybackAvailabilityDto;
+  persisted: PersistedBaseline;
+  lastPersistMs: number | null;
+  lastProgressEmitMs: number | null;
+  lastProgress: PlaybackProgressDto | null;
+  changedPending: boolean;
+}
+
+type ParsedPlaybackControl =
+  | { type: "play" }
+  | { type: "pause" }
+  | { type: "seek"; positionMs: number }
+  | { type: "select_audio"; trackId: string }
+  | { type: "select_subtitle"; trackId: string | null };
+
+interface ValidatedPlaybackReport {
+  infoHash: string;
+  fileIndex: number;
+  seekGeneration: number;
+  status: string;
+  positionMs: number;
+  durationMs: number;
+  tracks: PlaybackTrackDto_Serialize[];
+  error: PlaybackErrorDto | null;
+}
+
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/gu, (character) => character.toLowerCase());
+}
+
+function isControlCodePoint(codePoint: number): boolean {
+  return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f);
+}
+
+function sanitizePlaybackText(text: string, maxChars: number): string {
+  let out = "";
+  let count = 0;
+  for (const character of text) {
+    if (count >= maxChars) {
+      break;
+    }
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (isControlCodePoint(codePoint)) {
+      continue;
+    }
+    out += character;
+    count += 1;
+  }
+  return out;
+}
+
+function sanitizePlaybackCode(code: string): string {
+  let out = "";
+  for (const character of code) {
+    if (out.length >= 64) {
+      break;
+    }
+    const codePoint = character.codePointAt(0) ?? 0;
+    const lower =
+      codePoint >= 0x41 && codePoint <= 0x5a ? String.fromCharCode(codePoint + 0x20) : character;
+    if (
+      (lower >= "a" && lower <= "z") ||
+      (lower >= "0" && lower <= "9") ||
+      lower === "_" ||
+      lower === "-"
+    ) {
+      out += lower;
+    }
+  }
+  return out.length === 0 ? "unknown" : out;
+}
+
+function sanitizePlaybackError(error: PlaybackErrorDto): PlaybackErrorDto {
+  return { code: sanitizePlaybackCode(error.code), unsupported: error.unsupported };
+}
+
+function sanitizePlaybackTracks(
+  tracks: readonly PlaybackTrackDto_Serialize[],
+): PlaybackTrackDto_Serialize[] {
+  const sanitized: PlaybackTrackDto_Serialize[] = [];
+  for (const track of tracks) {
+    if (sanitized.length >= PLAYBACK_MAX_TRACKS) {
+      break;
+    }
+    if (
+      track.id.length === 0 ||
+      utf8ByteLength(track.id) > PLAYBACK_MAX_TRACK_ID_BYTES ||
+      hasControlCharacter(track.id)
+    ) {
+      continue;
+    }
+    const label = sanitizePlaybackText(track.label, PLAYBACK_MAX_TRACK_LABEL_CHARS);
+    let language: string | null = track.language;
+    if (language !== null) {
+      const cleaned = sanitizePlaybackText(language, PLAYBACK_MAX_TRACK_LANGUAGE_CHARS);
+      language = cleaned.length === 0 ? null : cleaned;
+    }
+    let codec: string | null = track.codec;
+    if (codec !== null) {
+      const cleaned = sanitizePlaybackText(codec, PLAYBACK_MAX_TRACK_CODEC_CHARS);
+      codec = cleaned.length === 0 ? null : cleaned;
+    }
+    sanitized.push({
+      id: track.id,
+      kind: track.kind,
+      label,
+      language,
+      codec,
+      selected: track.selected,
+      supported: track.supported,
+    });
+  }
+  return sanitized;
+}
+
+function validatePlaybackTrackId(trackId: string): void {
+  if (trackId.length === 0) {
+    fail("track_id", "empty");
+  }
+  if (utf8ByteLength(trackId) > PLAYBACK_MAX_TRACK_ID_BYTES) {
+    fail("track_id", "too_long");
+  }
+  if (hasControlCharacter(trackId)) {
+    fail("track_id", "invalid_character");
+  }
+}
+
+function validatePlaybackFileIndex(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
+    fail("file_index", "out_of_range");
+  }
+  return value;
+}
+
+function isSafeNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function playbackNotActive(): AppError {
+  return {
+    code: "playback_not_active",
+    message_key: "error.playback.not_active",
+    details: {},
+  };
+}
+
+function playbackExternalRejected(rule: string): AppError {
+  return {
+    code: "playback_external_rejected",
+    message_key: "error.playback.external_rejected",
+    details: { rule },
+  };
+}
+
+function playbackJsonEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function playbackAvailabilityEqual(
+  left: PlaybackAvailabilityDto,
+  right: PlaybackAvailabilityDto,
+): boolean {
+  return (
+    left.fileBytes === right.fileBytes &&
+    left.presentBytes === right.presentBytes &&
+    left.complete === right.complete &&
+    left.pieceLengthBytes === right.pieceLengthBytes &&
+    left.positionByte === right.positionByte &&
+    left.positionPresent === right.positionPresent
+  );
+}
+
+function clampPosition(positionMs: number, durationMs: number): number {
+  if (durationMs > 0) {
+    return Math.min(positionMs, durationMs);
+  }
+  return positionMs;
+}
+
+function isWatched(positionMs: number, durationMs: number): boolean {
+  if (durationMs === 0) {
+    return false;
+  }
+  return BigInt(positionMs) * 100n >= BigInt(durationMs) * BigInt(PLAYBACK_WATCHED_PERCENT);
+}
+
+function resumePositionMs(positionMs: number, durationMs: number, watched: boolean): number {
+  if (watched || isWatched(positionMs, durationMs)) {
+    return 0;
+  }
+  return durationMs > 0 ? Math.min(positionMs, durationMs) : positionMs;
+}
+
+function persistPlaybackDue(session: MockPlaybackSession, now: number): boolean {
+  const watched = session.watched || isWatched(session.positionMs, session.durationMs);
+  const changed =
+    !session.persisted.hadStoredPosition ||
+    session.positionMs !== session.persisted.positionMs ||
+    session.durationMs !== session.persisted.durationMs ||
+    watched !== session.persisted.watched;
+  if (!changed) {
+    return false;
+  }
+  const structural =
+    session.durationMs !== session.persisted.durationMs || watched !== session.persisted.watched;
+  const delta = Math.abs(session.positionMs - session.persisted.positionMs);
+  const dueInterval =
+    session.lastPersistMs === null ||
+    now < session.lastPersistMs ||
+    now - session.lastPersistMs >= PLAYBACK_PERSIST_INTERVAL_MS;
+  return dueInterval || delta >= PLAYBACK_PERSIST_POSITION_DELTA_MS || structural;
+}
+
+function computePositionByte(fileBytes: number, positionMs: number, durationMs: number): number {
+  if (durationMs > 0 && fileBytes > 0) {
+    const raw = (BigInt(positionMs) * BigInt(fileBytes)) / BigInt(durationMs);
+    const limit = BigInt(fileBytes - 1);
+    return Number(raw < limit ? raw : limit);
+  }
+  return 0;
+}
+
+function pathParent(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/u, "");
+  const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  if (index < 0) {
+    return "";
+  }
+  if (index === 0) {
+    return trimmed.slice(0, 1);
+  }
+  return trimmed.slice(0, index);
+}
+
+function pathFileStem(path: string): string | null {
+  const name = baseName(path);
+  if (name.length === 0 || name === "." || name === "..") {
+    return null;
+  }
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) {
+    return name;
+  }
+  return name.slice(0, dot);
+}
+
+function pathExtension(path: string): string | null {
+  const name = baseName(path);
+  if (name.length === 0 || name === "." || name === "..") {
+    return null;
+  }
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) {
+    return null;
+  }
+  return name.slice(dot + 1);
+}
+
+function isPlayableMediaPath(path: string): boolean {
+  const extension = pathExtension(path);
+  return extension !== null && PLAYABLE_MEDIA_EXTENSIONS.has(asciiLower(extension));
+}
+
+function isSubtitlePath(path: string): boolean {
+  const extension = pathExtension(path);
+  return extension !== null && SUBTITLE_EXTENSIONS.has(asciiLower(extension));
+}
+
+function mediaContentType(path: string): string {
+  const dot = path.lastIndexOf(".");
+  const extension = dot >= 0 ? asciiLower(path.slice(dot + 1)) : "";
+  switch (extension) {
+    case "mp4":
+    case "m4v":
+      return "video/mp4";
+    case "mov":
+      return "video/quicktime";
+    case "mkv":
+      return "video/x-matroska";
+    case "webm":
+      return "video/webm";
+    case "avi":
+      return "video/x-msvideo";
+    case "ogv":
+      return "video/ogg";
+    case "mp3":
+      return "audio/mpeg";
+    case "m4a":
+      return "audio/mp4";
+    case "flac":
+      return "audio/flac";
+    case "ogg":
+    case "oga":
+    case "opus":
+      return "audio/ogg";
+    case "wav":
+      return "audio/wav";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function playbackFileTitle(path: string): string {
+  const name = baseName(path);
+  return name.length > 0 ? name : path;
+}
+
+function fileOffsetOf(files: readonly TorrentFileDto[], fileIndex: number): number {
+  let offset = 0;
+  for (const file of files) {
+    if (file.index === fileIndex) {
+      break;
+    }
+    offset += file.length;
+  }
+  return offset;
+}
+
+function compareCodePoint(left: string, right: string): number {
+  const leftPoint = left.codePointAt(0) ?? 0;
+  const rightPoint = right.codePointAt(0) ?? 0;
+  if (leftPoint === rightPoint) {
+    return 0;
+  }
+  return leftPoint < rightPoint ? -1 : 1;
+}
+
+function compareCodePointStrings(left: string, right: string): number {
+  const leftChars = Array.from(left);
+  const rightChars = Array.from(right);
+  const shared = Math.min(leftChars.length, rightChars.length);
+  for (let index = 0; index < shared; index += 1) {
+    const order = compareCodePoint(leftChars[index] ?? "", rightChars[index] ?? "");
+    if (order !== 0) {
+      return order;
+    }
+  }
+  if (leftChars.length === rightChars.length) {
+    return 0;
+  }
+  return leftChars.length < rightChars.length ? -1 : 1;
+}
+
+function trimLeadingZeros(digits: readonly string[]): string[] {
+  const firstNonZero = digits.findIndex((digit) => digit !== "0");
+  if (firstNonZero >= 0) {
+    return digits.slice(firstNonZero);
+  }
+  return digits.length > 0 ? digits.slice(digits.length - 1) : [];
+}
+
+function firstLowercase(character: string): string {
+  const lower = character.toLowerCase();
+  return Array.from(lower)[0] ?? character;
+}
+
+function compareNatural(left: string, right: string): number {
+  const leftChars = Array.from(left);
+  const rightChars = Array.from(right);
+  let leftIndex = 0;
+  let rightIndex = 0;
+  const isDigit = (character: string | undefined): boolean =>
+    character !== undefined && character >= "0" && character <= "9";
+  while (leftIndex < leftChars.length && rightIndex < rightChars.length) {
+    const leftChar = leftChars[leftIndex] ?? "";
+    const rightChar = rightChars[rightIndex] ?? "";
+    if (isDigit(leftChar) && isDigit(rightChar)) {
+      const leftStart = leftIndex;
+      const rightStart = rightIndex;
+      while (leftIndex < leftChars.length && isDigit(leftChars[leftIndex])) {
+        leftIndex += 1;
+      }
+      while (rightIndex < rightChars.length && isDigit(rightChars[rightIndex])) {
+        rightIndex += 1;
+      }
+      const leftDigits = leftChars.slice(leftStart, leftIndex);
+      const rightDigits = rightChars.slice(rightStart, rightIndex);
+      const leftTrimmed = trimLeadingZeros(leftDigits);
+      const rightTrimmed = trimLeadingZeros(rightDigits);
+      if (leftTrimmed.length !== rightTrimmed.length) {
+        return leftTrimmed.length < rightTrimmed.length ? -1 : 1;
+      }
+      for (let index = 0; index < leftTrimmed.length; index += 1) {
+        const leftDigit = leftTrimmed[index] ?? "";
+        const rightDigit = rightTrimmed[index] ?? "";
+        if (leftDigit !== rightDigit) {
+          return leftDigit < rightDigit ? -1 : 1;
+        }
+      }
+      if (rightDigits.length !== leftDigits.length) {
+        return rightDigits.length < leftDigits.length ? -1 : 1;
+      }
+      continue;
+    }
+    const order = compareCodePoint(firstLowercase(leftChar), firstLowercase(rightChar));
+    if (order !== 0) {
+      return order;
+    }
+    leftIndex += 1;
+    rightIndex += 1;
+  }
+  if (leftChars.length !== rightChars.length) {
+    return leftChars.length < rightChars.length ? -1 : 1;
+  }
+  return compareCodePointStrings(left, right);
 }
 
 function hasControlCharacter(value: string): boolean {
@@ -766,6 +1266,12 @@ class MockBackend {
   private torznabKeyConfigured = false;
   private searchGeneration = 0;
   private searchResults = new Map<string, SearchResultDto_Serialize>();
+  // Playback mirror state: one active session, per-torrent stored positions,
+  // and live channel subscribers. Real OS launch is not simulated.
+  private readonly playbackPositions = new Map<string, Map<number, MockPlaybackPosition>>();
+  private readonly playbackSubscribers: PlaybackSubscriber[] = [];
+  private playbackSession: MockPlaybackSession | null = null;
+  private playbackTokenCounter = 0;
 
   constructor() {
     const scope = typeof window === "undefined" ? undefined : window.location.search;
@@ -894,6 +1400,29 @@ class MockBackend {
         return this.testSearchConnection("prowlarr");
       case "search_test_torznab":
         return this.testSearchConnection("torznab");
+      case "playback_subscribe":
+        return this.playbackSubscribe(body);
+      case "playback_playlist":
+        return this.playbackPlaylist(String(body["infoHash"] ?? ""));
+      case "playback_open":
+        return this.playbackOpen(
+          String(body["infoHash"] ?? ""),
+          body["fileIndex"],
+          body["autoplay"],
+        );
+      case "playback_close":
+        return this.playbackClose();
+      case "playback_control":
+        return this.playbackControl(body["control"]);
+      case "playback_report":
+        return this.playbackReport(body["report"]);
+      case "playback_state":
+        return this.playbackState();
+      case "playback_external":
+        return this.playbackExternal(body["infoHash"], body["fileIndex"], body["source"]);
+      case "playback_surface":
+        return this.playbackSurface(body["rect"]);
+
       default:
         throw new Error(`${MOCK_IPC_MARKER}: unsupported command ${cmd}`);
     }
@@ -972,6 +1501,928 @@ class MockBackend {
       };
       deliver(subscriber.channel, subscriber.seq - 1, envelope);
     }
+  }
+
+  // --- Playback -----------------------------------------------------------
+
+  private playbackSubscribe(body: Record<string, unknown>): PlaybackSnapshotDto_Serialize | null {
+    const channel = body["onEvent"];
+    if (!isChannelLike<EventEnvelope<PlaybackStreamEvent_Serialize>>(channel)) {
+      throw new Error(`${MOCK_IPC_MARKER}: missing event channel`);
+    }
+    this.ensureTicker();
+    this.refreshPlaybackAvailability();
+    const snapshot =
+      this.playbackSession === null ? null : this.playbackSnapshot(this.playbackSession);
+    const envelope: EventEnvelope<PlaybackStreamEvent_Serialize> = {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 1,
+      emittedAtMs: Date.now(),
+      payload: { type: "snapshot", snapshot: snapshot === null ? null : cloneJson(snapshot) },
+    };
+    deliver(channel, 0, envelope);
+    this.playbackSubscribers.push({ channel, seq: 1 });
+    return snapshot;
+  }
+
+  private playbackPlaylist(rawHash: string): PlaybackPlaylistEntryDto[] {
+    const record = this.record(rawHash);
+    return this.buildPlaylistEntries(record, record.dto.infoHash, null);
+  }
+
+  private playbackOpen(
+    rawHash: string,
+    rawFileIndex: unknown,
+    rawAutoplay: unknown,
+  ): PlaybackSnapshotDto_Serialize {
+    const infoHash = this.parseHash(rawHash);
+    const fileIndex = validatePlaybackFileIndex(rawFileIndex);
+    if (typeof rawAutoplay !== "boolean") {
+      fail("autoplay", "invalid");
+    }
+    const record = this.torrents.get(infoHash);
+    if (record === undefined) {
+      throw torrentNotFound(infoHash);
+    }
+    const now = Date.now();
+    this.closePlaybackInternal(now, true);
+    let session: MockPlaybackSession;
+    try {
+      session = this.playbackOpenInner(record, infoHash, fileIndex, rawAutoplay);
+    } catch (error) {
+      this.emitPlaybackClosed(now);
+      throw error;
+    }
+    const snapshot = this.playbackSnapshot(session);
+    this.ensureTicker();
+    this.emitPlaybackChanged(now);
+    this.maybeEmitPlaybackProgress(now, true);
+    return snapshot;
+  }
+
+  private playbackOpenInner(
+    record: MockTorrentRecord,
+    infoHash: string,
+    fileIndex: number,
+    autoplay: boolean,
+  ): MockPlaybackSession {
+    const file = record.files.find((candidate) => candidate.index === fileIndex);
+    if (file === undefined) {
+      fail("file_index", "not_found");
+    }
+    if (!isPlayableMediaPath(file.path)) {
+      fail("file_index", "not_playable");
+    }
+    const title = playbackFileTitle(file.path);
+    const fileBytes = file.length;
+    const fileOffset = fileOffsetOf(record.files, fileIndex);
+    const stored = this.playbackPositions.get(infoHash)?.get(fileIndex);
+    const playlist = this.buildPlaylistEntries(record, infoHash, fileIndex);
+    const storedPosition = stored?.positionMs ?? 0;
+    const storedDuration = stored?.durationMs ?? 0;
+    const watched =
+      stored !== undefined && (stored.watched || isWatched(stored.positionMs, stored.durationMs));
+    const resume = resumePositionMs(storedPosition, storedDuration, watched);
+    const positionMs = resume;
+    const durationMs = storedDuration;
+    const streamToken = this.nextPlaybackToken();
+    const streamUrl = `${PLAYBACK_LOOPBACK_ORIGIN}/stream/${streamToken}`;
+    const subtitles = this.registerSidecarSubtitles(record, file.path);
+    const availability = this.computePlaybackAvailability(
+      record,
+      fileOffset,
+      fileBytes,
+      positionMs,
+      durationMs,
+    );
+    const session: MockPlaybackSession = {
+      infoHash,
+      fileIndex,
+      title,
+      path: file.path,
+      lengthBytes: fileBytes,
+      fileOffset,
+      streamToken,
+      streamUrl,
+      backend: "tier1",
+      status: "loading",
+      positionMs,
+      durationMs,
+      resumePositionMs: resume,
+      seekGeneration: 0,
+      autoplay,
+      tracks: [],
+      subtitles,
+      playlist,
+      error: null,
+      watched: watched || isWatched(positionMs, durationMs),
+      availability,
+      persisted: {
+        hadStoredPosition: stored !== undefined,
+        positionMs: storedPosition,
+        durationMs: storedDuration,
+        watched: stored?.watched ?? false,
+      },
+      lastPersistMs: null,
+      lastProgressEmitMs: null,
+      lastProgress: null,
+      changedPending: true,
+    };
+    this.playbackSession = session;
+    return session;
+  }
+
+  private buildPlaylistEntries(
+    record: MockTorrentRecord,
+    infoHash: string,
+    current: number | null,
+  ): PlaybackPlaylistEntryDto[] {
+    const candidates: Array<{
+      fileIndex: number;
+      title: string;
+      path: string;
+      lengthBytes: number;
+    }> = [];
+    for (const file of record.files) {
+      if (!isPlayableMediaPath(file.path)) {
+        continue;
+      }
+      if (candidates.some((candidate) => candidate.fileIndex === file.index)) {
+        continue;
+      }
+      candidates.push({
+        fileIndex: file.index,
+        title: playbackFileTitle(file.path),
+        path: file.path,
+        lengthBytes: file.length,
+      });
+    }
+    candidates.sort(
+      (left, right) => compareNatural(left.path, right.path) || left.fileIndex - right.fileIndex,
+    );
+    const storedPositions = this.playbackPositions.get(infoHash);
+    return candidates.map((candidate) => {
+      const stored = storedPositions?.get(candidate.fileIndex);
+      const positionMs = stored?.positionMs ?? 0;
+      const durationMs = stored?.durationMs ?? 0;
+      const watched =
+        stored !== undefined && (stored.watched || isWatched(stored.positionMs, stored.durationMs));
+      return {
+        infoHash,
+        fileIndex: candidate.fileIndex,
+        title: candidate.title,
+        path: candidate.path,
+        lengthBytes: candidate.lengthBytes,
+        selected: current === candidate.fileIndex,
+        positionMs,
+        durationMs,
+        watched,
+        resumePositionMs: resumePositionMs(positionMs, durationMs, watched),
+      };
+    });
+  }
+
+  private registerSidecarSubtitles(
+    record: MockTorrentRecord,
+    mediaPath: string,
+  ): PlaybackSubtitleDto_Serialize[] {
+    const mediaStem = pathFileStem(mediaPath);
+    if (mediaStem === null) {
+      return [];
+    }
+    const mediaStemLower = asciiLower(mediaStem);
+    const mediaParent = pathParent(mediaPath);
+    const detected: Array<{
+      file: TorrentFileDto;
+      language: string | null;
+      label: string;
+    }> = [];
+    for (const file of record.files) {
+      if (!isSubtitlePath(file.path) || pathParent(file.path) !== mediaParent) {
+        continue;
+      }
+      const stem = pathFileStem(file.path);
+      if (stem === null) {
+        continue;
+      }
+      const stemLower = asciiLower(stem);
+      let language: string | null;
+      if (stemLower === mediaStemLower) {
+        language = null;
+      } else {
+        const rest = stemLower.startsWith(mediaStemLower)
+          ? stemLower.slice(mediaStemLower.length)
+          : "";
+        if (!rest.startsWith(".")) {
+          continue;
+        }
+        const candidateLanguage = rest.slice(1);
+        if (candidateLanguage.length === 0 || utf8ByteLength(candidateLanguage) > 16) {
+          continue;
+        }
+        language = candidateLanguage;
+      }
+      detected.push({ file, language, label: language ?? "Default" });
+    }
+    detected.sort((left, right) => compareCodePointStrings(left.file.path, right.file.path));
+    const unique: typeof detected = [];
+    for (const sidecar of detected) {
+      if (!unique.some((existing) => existing.file.path === sidecar.file.path)) {
+        unique.push(sidecar);
+      }
+    }
+    const subtitles: PlaybackSubtitleDto_Serialize[] = [];
+    for (const sidecar of unique.slice(0, PLAYBACK_MAX_SIDECAR_SUBTITLES)) {
+      if (subtitles.length >= PLAYBACK_MAX_SIDECAR_SUBTITLES) {
+        break;
+      }
+      const file = sidecar.file;
+      if (file.length > PLAYBACK_MAX_SUBTITLE_INPUT_BYTES) {
+        continue;
+      }
+      const offset = fileOffsetOf(record.files, file.index);
+      const availability = this.computePlaybackAvailability(record, offset, file.length, 0, 0);
+      if (!availability.complete) {
+        continue;
+      }
+      const fallback = playbackFileTitle(mediaPath) || "Subtitle";
+      const rawLabel =
+        sidecar.label.length === 0 || sidecar.label === "Default" ? fallback : sidecar.label;
+      let language: string | null = sidecar.language;
+      if (language !== null) {
+        const cleaned = sanitizePlaybackText(language, PLAYBACK_MAX_TRACK_LANGUAGE_CHARS);
+        language = cleaned.length === 0 ? null : cleaned;
+      }
+      subtitles.push({
+        id: `sidecar-${file.index}`,
+        label: sanitizePlaybackText(rawLabel, PLAYBACK_MAX_TRACK_LABEL_CHARS),
+        language,
+        url: `${PLAYBACK_LOOPBACK_ORIGIN}/subtitle/${this.nextPlaybackToken()}`,
+        selected: false,
+      });
+    }
+    return subtitles;
+  }
+
+  private parsePlaybackControl(raw: unknown): ParsedPlaybackControl {
+    if (typeof raw !== "object" || raw === null) {
+      fail("control", "invalid");
+    }
+    const control = raw as Record<string, unknown>;
+    const type = control["type"];
+    if (type === "play") {
+      return { type: "play" };
+    }
+    if (type === "pause") {
+      return { type: "pause" };
+    }
+    if (type === "seek") {
+      const positionMs = control["positionMs"];
+      if (!isSafeNonNegativeInteger(positionMs)) {
+        fail("position_ms", "out_of_range");
+      }
+      return { type: "seek", positionMs };
+    }
+    if (type === "select_audio") {
+      const trackId = control["trackId"];
+      if (typeof trackId !== "string") {
+        fail("track_id", "invalid");
+      }
+      return { type: "select_audio", trackId };
+    }
+    if (type === "select_subtitle") {
+      const trackId = control["trackId"];
+      if (trackId === undefined || trackId === null) {
+        return { type: "select_subtitle", trackId: null };
+      }
+      if (typeof trackId !== "string") {
+        fail("track_id", "invalid");
+      }
+      return { type: "select_subtitle", trackId };
+    }
+    fail("control", "invalid");
+  }
+
+  private playbackControl(rawControl: unknown): PlaybackSnapshotDto_Serialize {
+    const control = this.parsePlaybackControl(rawControl);
+    const session = this.playbackSession;
+    if (session === null) {
+      throw playbackNotActive();
+    }
+    const now = Date.now();
+    switch (control.type) {
+      case "play":
+        session.status = "playing";
+        session.autoplay = true;
+        session.changedPending = true;
+        break;
+      case "pause":
+        session.status = "paused";
+        session.autoplay = false;
+        session.changedPending = true;
+        break;
+      case "seek": {
+        const target = clampPosition(control.positionMs, session.durationMs);
+        session.seekGeneration += 1;
+        session.positionMs = target;
+        session.watched = session.watched || isWatched(target, session.durationMs);
+        session.changedPending = true;
+        break;
+      }
+      case "select_audio": {
+        validatePlaybackTrackId(control.trackId);
+        const matched = session.tracks.some(
+          (track) => track.kind === "audio" && track.id === control.trackId,
+        );
+        if (!matched) {
+          fail("track_id", "unknown");
+        }
+        for (const track of session.tracks) {
+          if (track.kind === "audio") {
+            track.selected = track.id === control.trackId;
+          }
+        }
+        session.changedPending = true;
+        break;
+      }
+      case "select_subtitle": {
+        const selectedId = control.trackId;
+        if (selectedId !== null) {
+          validatePlaybackTrackId(selectedId);
+          const sidecarMatch = session.subtitles.some((subtitle) => subtitle.id === selectedId);
+          const embeddedMatch = session.tracks.some(
+            (track) => track.kind === "subtitle" && track.id === selectedId,
+          );
+          if (!sidecarMatch && !embeddedMatch) {
+            fail("track_id", "unknown");
+          }
+        }
+        for (const subtitle of session.subtitles) {
+          subtitle.selected = selectedId === subtitle.id;
+        }
+        for (const track of session.tracks) {
+          if (track.kind === "subtitle") {
+            track.selected = selectedId === track.id;
+          }
+        }
+        session.changedPending = true;
+        break;
+      }
+    }
+    this.refreshPlaybackAvailability();
+    this.persistPlaybackIfDue(now, control.type === "pause");
+    this.maybeEmitPlaybackProgress(now, true);
+    this.emitPlaybackChanged(now);
+    return this.playbackSnapshot(session);
+  }
+
+  private parsePlaybackReport(raw: unknown): ValidatedPlaybackReport {
+    if (typeof raw !== "object" || raw === null) {
+      fail("report", "invalid");
+    }
+    const report = raw as Record<string, unknown>;
+    const tracksValue = report["tracks"];
+    if (!Array.isArray(tracksValue)) {
+      fail("tracks", "invalid");
+    }
+    const rawTracks: unknown[] = tracksValue;
+    if (rawTracks.length > PLAYBACK_MAX_TRACKS) {
+      fail("tracks", "too_many");
+    }
+    const status = report["status"];
+    if (typeof status !== "string" || !PLAYER_STATUS_TOKENS.has(status)) {
+      fail("status", "invalid");
+    }
+    const tracks: PlaybackTrackDto_Serialize[] = [];
+    for (const candidate of rawTracks) {
+      if (typeof candidate !== "object" || candidate === null) {
+        fail("tracks", "invalid");
+      }
+      const track = candidate as Record<string, unknown>;
+      const id = track["id"];
+      const kind = track["kind"];
+      const label = track["label"];
+      const language = track["language"];
+      const codec = track["codec"];
+      const selected = track["selected"];
+      const supported = track["supported"];
+      if (
+        typeof id !== "string" ||
+        typeof kind !== "string" ||
+        typeof label !== "string" ||
+        (language !== undefined && language !== null && typeof language !== "string") ||
+        (codec !== undefined && codec !== null && typeof codec !== "string") ||
+        typeof selected !== "boolean" ||
+        typeof supported !== "boolean"
+      ) {
+        fail("tracks", "invalid");
+      }
+      if (!PLAYER_TRACK_KIND_TOKENS.has(kind)) {
+        fail("tracks", "invalid");
+      }
+      tracks.push({
+        id,
+        kind,
+        label,
+        language: language ?? null,
+        codec: codec ?? null,
+        selected,
+        supported,
+      });
+    }
+    const rawError = report["error"];
+    let error: PlaybackErrorDto | null = null;
+    if (rawError !== undefined && rawError !== null) {
+      if (typeof rawError !== "object" || Array.isArray(rawError)) {
+        fail("error", "invalid");
+      }
+      const errorRecord = rawError as Record<string, unknown>;
+      const code = errorRecord["code"];
+      const unsupported = errorRecord["unsupported"];
+      if (typeof code !== "string" || typeof unsupported !== "boolean") {
+        fail("error", "invalid");
+      }
+      error = { code, unsupported };
+    }
+    const fileIndex = report["fileIndex"];
+    if (
+      typeof fileIndex !== "number" ||
+      !Number.isInteger(fileIndex) ||
+      fileIndex < 0 ||
+      fileIndex > 0xffff_ffff
+    ) {
+      fail("file_index", "out_of_range");
+    }
+    const seekGeneration = report["seekGeneration"];
+    if (!isSafeNonNegativeInteger(seekGeneration)) {
+      fail("seek_generation", "out_of_range");
+    }
+    const positionMs = report["positionMs"];
+    if (!isSafeNonNegativeInteger(positionMs)) {
+      fail("position_ms", "out_of_range");
+    }
+    const durationMs = report["durationMs"];
+    if (!isSafeNonNegativeInteger(durationMs)) {
+      fail("duration_ms", "out_of_range");
+    }
+    const hashValue = report["infoHash"];
+    const infoHash = this.parseHash(typeof hashValue === "string" ? hashValue : "");
+    return {
+      infoHash,
+      fileIndex,
+      seekGeneration,
+      status,
+      positionMs,
+      durationMs,
+      tracks,
+      error,
+    };
+  }
+
+  private playbackReport(raw: unknown): PlaybackSnapshotDto_Serialize | null {
+    const report = this.parsePlaybackReport(raw);
+    const session = this.playbackSession;
+    if (session === null) {
+      return null;
+    }
+    if (session.backend !== "tier1") {
+      return null;
+    }
+    if (session.infoHash !== report.infoHash || session.fileIndex !== report.fileIndex) {
+      return null;
+    }
+    if (report.seekGeneration !== session.seekGeneration) {
+      return null;
+    }
+    if (report.durationMs > 0 && report.positionMs > report.durationMs) {
+      return null;
+    }
+    const now = Date.now();
+    const tracks = sanitizePlaybackTracks(report.tracks);
+    const error = report.error === null ? null : sanitizePlaybackError(report.error);
+    const oldStatus = session.status;
+    const oldTracks = session.tracks;
+    const oldError = session.error;
+    const oldDuration = session.durationMs;
+    const oldWatched = session.watched;
+    session.status = report.status;
+    if (report.durationMs > 0) {
+      session.durationMs = report.durationMs;
+    }
+    let position = clampPosition(report.positionMs, session.durationMs);
+    if (report.status === "ended") {
+      if (session.durationMs > 0) {
+        position = session.durationMs;
+      }
+      session.watched = true;
+    }
+    session.positionMs = position;
+    session.watched = session.watched || isWatched(position, session.durationMs);
+    session.tracks = tracks;
+    session.error = error;
+    const becameEnded = report.status === "ended" && oldStatus !== "ended";
+    const becamePaused = report.status === "paused" && oldStatus !== "paused";
+    if (becameEnded) {
+      session.autoplay = false;
+    }
+    const changed =
+      oldStatus !== session.status ||
+      !playbackJsonEqual(oldTracks, session.tracks) ||
+      !playbackJsonEqual(oldError, session.error) ||
+      oldDuration !== session.durationMs ||
+      oldWatched !== session.watched;
+    if (changed) {
+      session.changedPending = true;
+    }
+    this.refreshPlaybackAvailability();
+    if (becameEnded) {
+      this.handlePlaybackEnded(now);
+      return this.playbackSession === null ? null : this.playbackSnapshot(this.playbackSession);
+    }
+    if (changed) {
+      this.emitPlaybackChanged(now);
+    }
+    this.persistPlaybackIfDue(now, becamePaused);
+    this.maybeEmitPlaybackProgress(now, false);
+    return this.playbackSession === null ? null : this.playbackSnapshot(this.playbackSession);
+  }
+
+  private playbackState(): PlaybackSnapshotDto_Serialize | null {
+    this.refreshPlaybackAvailability();
+    return this.playbackSession === null ? null : this.playbackSnapshot(this.playbackSession);
+  }
+
+  private playbackExternal(
+    rawHash: unknown,
+    rawFileIndex: unknown,
+    rawSource: unknown,
+  ): ExternalHandoffDto {
+    const infoHash = this.parseHash(typeof rawHash === "string" ? rawHash : "");
+    if (rawSource !== "stream" && rawSource !== "local_file") {
+      fail("source", "invalid");
+    }
+    const fileIndex = validatePlaybackFileIndex(rawFileIndex);
+    const record = this.torrents.get(infoHash);
+    if (record === undefined) {
+      throw torrentNotFound(infoHash);
+    }
+    const file = record.files.find((candidate) => candidate.index === fileIndex);
+    if (file === undefined) {
+      fail("file_index", "not_found");
+    }
+    const title = playbackFileTitle(file.path);
+    if (rawSource === "stream") {
+      const session = this.playbackSession;
+      if (session === null || session.infoHash !== infoHash || session.fileIndex !== fileIndex) {
+        throw playbackNotActive();
+      }
+      return { infoHash, fileIndex, title, targetKind: "loopback_url" };
+    }
+    const fileBytes = file.length;
+    const offset = fileOffsetOf(record.files, fileIndex);
+    const availability = this.computePlaybackAvailability(record, offset, fileBytes, 0, 0);
+    if (fileBytes === 0 || !availability.complete) {
+      throw playbackExternalRejected("incomplete_file");
+    }
+    return { infoHash, fileIndex, title, targetKind: "local_file" };
+  }
+
+  private playbackSurface(rect: unknown): null {
+    // The mock renders the DOM player only; native surface reports are no-ops.
+    void rect;
+    return null;
+  }
+
+  private playbackClose(): null {
+    const now = Date.now();
+    const hadSession = this.playbackSession !== null;
+    this.closePlaybackInternal(now, true);
+    if (hadSession) {
+      this.emitPlaybackClosed(now);
+    }
+    return null;
+  }
+
+  private closePlaybackInternal(now: number, persist: boolean): boolean {
+    const session = this.playbackSession;
+    if (session === null) {
+      return false;
+    }
+    this.playbackSession = null;
+    if (persist) {
+      this.persistPlaybackSession(session, now);
+    }
+    return true;
+  }
+
+  private nextPlaybackToken(): string {
+    this.playbackTokenCounter += 1;
+    return `mock-token-${this.playbackTokenCounter}`;
+  }
+
+  private computePlaybackAvailability(
+    record: MockTorrentRecord,
+    fileOffset: number,
+    fileBytes: number,
+    positionMs: number,
+    durationMs: number,
+  ): PlaybackAvailabilityDto {
+    const positionByte = computePositionByte(fileBytes, positionMs, durationMs);
+    const empty: PlaybackAvailabilityDto = {
+      fileBytes,
+      presentBytes: 0,
+      complete: false,
+      pieceLengthBytes: 0,
+      positionByte,
+      positionPresent: false,
+    };
+    const map = this.pieceMap(record);
+    const pieceLength = map.pieceLength;
+    const totalPieces = map.totalPieces;
+    const rangeOk =
+      fileBytes === 0 ||
+      BigInt(fileOffset) + BigInt(fileBytes) <= BigInt(totalPieces) * BigInt(pieceLength);
+    if (pieceLength <= 0 || map.pieces.length !== totalPieces || !rangeOk) {
+      return empty;
+    }
+    if (fileBytes === 0) {
+      return { ...empty, pieceLengthBytes: pieceLength };
+    }
+    const fileEnd = fileOffset + fileBytes;
+    const firstPiece = Math.floor(fileOffset / pieceLength);
+    const lastPiece = Math.floor((fileEnd - 1) / pieceLength);
+    let presentBytes = 0;
+    for (let pieceIndex = firstPiece; pieceIndex <= lastPiece; pieceIndex += 1) {
+      const flag = map.pieces[pieceIndex];
+      if (flag === undefined) {
+        return { ...empty, pieceLengthBytes: pieceLength };
+      }
+      if (flag !== 0) {
+        const pieceStart = pieceIndex * pieceLength;
+        const pieceEnd = pieceStart + pieceLength;
+        const overlapStart = Math.max(pieceStart, fileOffset);
+        const overlapEnd = Math.min(pieceEnd, fileEnd);
+        if (overlapEnd > overlapStart) {
+          presentBytes += overlapEnd - overlapStart;
+        }
+      }
+    }
+    const complete = presentBytes >= fileBytes;
+    const absolutePosition = fileOffset + positionByte;
+    const positionPresent =
+      positionByte < fileBytes &&
+      (map.pieces[Math.floor(absolutePosition / pieceLength)] ?? 0) !== 0;
+    return {
+      fileBytes,
+      presentBytes,
+      complete,
+      pieceLengthBytes: pieceLength,
+      positionByte,
+      positionPresent,
+    };
+  }
+
+  private refreshPlaybackAvailability(): boolean {
+    const session = this.playbackSession;
+    if (session === null) {
+      return false;
+    }
+    const record = this.torrents.get(session.infoHash);
+    if (record === undefined) {
+      return false;
+    }
+    const availability = this.computePlaybackAvailability(
+      record,
+      session.fileOffset,
+      session.lengthBytes,
+      session.positionMs,
+      session.durationMs,
+    );
+    if (playbackAvailabilityEqual(session.availability, availability)) {
+      return false;
+    }
+    session.availability = availability;
+    return true;
+  }
+
+  private persistPlaybackIfDue(now: number, force: boolean): void {
+    const session = this.playbackSession;
+    if (session === null) {
+      return;
+    }
+    if (!force && !persistPlaybackDue(session, now)) {
+      return;
+    }
+    this.persistPlaybackSession(session, now);
+    session.lastPersistMs = now;
+  }
+
+  private persistPlaybackSession(session: MockPlaybackSession, now: number): void {
+    const position = clampPosition(session.positionMs, session.durationMs);
+    const watched = session.watched || isWatched(position, session.durationMs);
+    const pristine =
+      !session.persisted.hadStoredPosition &&
+      position === 0 &&
+      session.durationMs === 0 &&
+      !watched;
+    if (pristine) {
+      return;
+    }
+    if (
+      session.persisted.hadStoredPosition &&
+      position === session.persisted.positionMs &&
+      session.durationMs === session.persisted.durationMs &&
+      watched === session.persisted.watched
+    ) {
+      return;
+    }
+    let positions = this.playbackPositions.get(session.infoHash);
+    if (positions === undefined) {
+      positions = new Map<number, MockPlaybackPosition>();
+      this.playbackPositions.set(session.infoHash, positions);
+    }
+    positions.set(session.fileIndex, {
+      positionMs: position,
+      durationMs: session.durationMs,
+      watched,
+      updatedAtMs: now,
+    });
+    session.persisted = {
+      hadStoredPosition: true,
+      positionMs: position,
+      durationMs: session.durationMs,
+      watched,
+    };
+  }
+
+  private maybeEmitPlaybackProgress(now: number, force: boolean): void {
+    const session = this.playbackSession;
+    if (session === null) {
+      return;
+    }
+    const progress = this.playbackProgress(session);
+    const due =
+      force ||
+      session.lastProgressEmitMs === null ||
+      now < session.lastProgressEmitMs ||
+      now - session.lastProgressEmitMs >= PLAYBACK_PROGRESS_MIN_INTERVAL_MS;
+    if (!due) {
+      return;
+    }
+    if (session.lastProgress !== null && playbackJsonEqual(session.lastProgress, progress)) {
+      return;
+    }
+    session.lastProgressEmitMs = now;
+    session.lastProgress = cloneJson(progress);
+    this.emitPlayback({ type: "progress", progress, atMs: now });
+  }
+
+  private emitPlaybackChanged(now: number): void {
+    const snapshot =
+      this.playbackSession === null ? null : this.playbackSnapshot(this.playbackSession);
+    if (this.playbackSession !== null) {
+      this.playbackSession.changedPending = false;
+    }
+    this.emitPlayback({ type: "changed", snapshot, atMs: now });
+  }
+
+  private emitPlaybackClosed(now: number): void {
+    this.emitPlayback({ type: "changed", snapshot: null, atMs: now });
+  }
+
+  private emitPlayback(payload: PlaybackStreamEvent_Serialize): void {
+    for (const subscriber of this.playbackSubscribers) {
+      subscriber.seq += 1;
+      const envelope: EventEnvelope<PlaybackStreamEvent_Serialize> = {
+        protocolVersion: IPC_PROTOCOL_VERSION,
+        seq: subscriber.seq,
+        emittedAtMs: Date.now(),
+        payload: cloneJson(payload),
+      };
+      deliver(subscriber.channel, subscriber.seq - 1, envelope);
+    }
+  }
+
+  private playbackSnapshot(session: MockPlaybackSession): PlaybackSnapshotDto_Serialize {
+    const playlist = session.playlist.map((entry) => {
+      const cloned: PlaybackPlaylistEntryDto = { ...entry };
+      if (entry.infoHash === session.infoHash && entry.fileIndex === session.fileIndex) {
+        cloned.selected = true;
+        cloned.positionMs = session.positionMs;
+        cloned.durationMs = session.durationMs;
+        cloned.watched = session.watched;
+        cloned.resumePositionMs = resumePositionMs(
+          session.positionMs,
+          session.durationMs,
+          session.watched,
+        );
+      } else {
+        cloned.selected = false;
+      }
+      return cloned;
+    });
+    return {
+      infoHash: session.infoHash,
+      fileIndex: session.fileIndex,
+      title: session.title,
+      path: session.path,
+      streamUrl: session.streamUrl,
+      contentType: mediaContentType(session.path),
+      backend: session.backend,
+      status: session.status,
+      positionMs: session.positionMs,
+      durationMs: session.durationMs,
+      resumePositionMs: session.resumePositionMs,
+      seekGeneration: session.seekGeneration,
+      autoplay: session.autoplay,
+      tracks: cloneJson(session.tracks),
+      subtitles: cloneJson(session.subtitles),
+      playlist,
+      error: session.error === null ? null : { ...session.error },
+      watched: session.watched,
+      availability: { ...session.availability },
+    };
+  }
+
+  private playbackProgress(session: MockPlaybackSession): PlaybackProgressDto {
+    return {
+      infoHash: session.infoHash,
+      fileIndex: session.fileIndex,
+      status: session.status,
+      positionMs: session.positionMs,
+      durationMs: session.durationMs,
+      availability: { ...session.availability },
+      seekGeneration: session.seekGeneration,
+      watched: session.watched,
+    };
+  }
+
+  private handlePlaybackEnded(now: number): void {
+    const session = this.playbackSession;
+    if (session === null) {
+      return;
+    }
+    session.status = "ended";
+    session.autoplay = false;
+    if (session.durationMs > 0) {
+      session.positionMs = session.durationMs;
+    }
+    session.watched = true;
+    session.changedPending = true;
+    const currentIndex = session.playlist.findIndex(
+      (entry) => entry.infoHash === session.infoHash && entry.fileIndex === session.fileIndex,
+    );
+    const nextEntry = currentIndex >= 0 ? session.playlist[currentIndex + 1] : undefined;
+    this.emitPlaybackChanged(now);
+    this.maybeEmitPlaybackProgress(now, true);
+    this.persistPlaybackIfDue(now, true);
+    if (nextEntry === undefined) {
+      return;
+    }
+    this.closePlaybackInternal(now, false);
+    const record = this.torrents.get(nextEntry.infoHash);
+    if (record === undefined) {
+      this.emitPlaybackClosed(now);
+      return;
+    }
+    try {
+      this.playbackOpenInner(record, nextEntry.infoHash, nextEntry.fileIndex, true);
+      this.emitPlaybackChanged(now);
+      this.maybeEmitPlaybackProgress(now, true);
+    } catch {
+      this.emitPlaybackClosed(now);
+    }
+  }
+
+  private tickPlayback(): void {
+    const session = this.playbackSession;
+    if (session === null) {
+      return;
+    }
+    const now = Date.now();
+    let reachedEnd = false;
+    if (session.status === "playing" && session.durationMs > 0) {
+      const oldWatched = session.watched;
+      const nextPosition = Math.min(session.positionMs + TICK_MS, session.durationMs);
+      session.positionMs = nextPosition;
+      session.watched = session.watched || isWatched(nextPosition, session.durationMs);
+      if (oldWatched !== session.watched) {
+        session.changedPending = true;
+      }
+      reachedEnd = nextPosition >= session.durationMs;
+    }
+    if (this.refreshPlaybackAvailability()) {
+      session.changedPending = true;
+    }
+    if (reachedEnd) {
+      this.handlePlaybackEnded(now);
+      return;
+    }
+    if (session.changedPending) {
+      this.emitPlaybackChanged(now);
+    }
+    this.persistPlaybackIfDue(now, false);
+    this.maybeEmitPlaybackProgress(now, false);
   }
 
   // --- Torrent rows -------------------------------------------------------
@@ -1327,6 +2778,12 @@ class MockBackend {
 
   private removeTorrent(rawHash: string): null {
     const record = this.record(rawHash);
+    const now = Date.now();
+    if (this.playbackSession?.infoHash === record.dto.infoHash) {
+      this.closePlaybackInternal(now, false);
+      this.emitPlaybackClosed(now);
+    }
+    this.playbackPositions.delete(record.dto.infoHash);
     this.torrents.delete(record.dto.infoHash);
     this.recheckUntilTick.delete(record.dto.infoHash);
     this.order = this.order.filter((hash) => hash !== record.dto.infoHash);
@@ -2501,6 +3958,7 @@ class MockBackend {
     if (changed) {
       this.broadcast();
     }
+    this.tickPlayback();
     this.pushGlobalStatsPoint(this.listDtos());
   }
 }

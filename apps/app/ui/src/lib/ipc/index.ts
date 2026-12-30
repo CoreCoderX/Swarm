@@ -17,12 +17,19 @@ import {
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
   type EventEnvelope,
+  type ExternalHandoffDto,
   type GlobalStatsDto,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type PeerDto_Serialize,
   type PieceMapDto,
+  type PlaybackControlDto_Deserialize,
+  type PlaybackPlaylistEntryDto,
+  type PlaybackReportDto_Deserialize,
+  type PlaybackSnapshotDto_Serialize,
+  type PlaybackStreamEvent_Serialize,
+  type PlaybackSurfaceRectDto,
   type PreviewRequest_Deserialize,
   type QueueLimitsDto,
   type SampleRequest,
@@ -67,6 +74,7 @@ export type {
   DegradedIndexerDto,
   DegradedIndexerDto_Serialize,
   EventEnvelope,
+  ExternalHandoffDto,
   GlobalStatsDto,
   LabelDto,
   NetworkSettingsDto_Deserialize,
@@ -74,6 +82,18 @@ export type {
   PeerDto,
   PeerDto_Serialize,
   PieceMapDto,
+  PlaybackAvailabilityDto,
+  PlaybackControlDto_Deserialize,
+  PlaybackErrorDto,
+  PlaybackPlaylistEntryDto,
+  PlaybackProgressDto,
+  PlaybackReportDto_Deserialize,
+  PlaybackSnapshotDto_Serialize,
+  PlaybackStreamEvent_Serialize,
+  PlaybackSubtitleDto_Serialize,
+  PlaybackSurfaceRectDto,
+  PlaybackTrackDto_Deserialize,
+  PlaybackTrackDto_Serialize,
   PreviewRequest_Deserialize,
   QueueLimitsDto,
   SampleRequest,
@@ -543,4 +563,92 @@ export function testProwlarrConnection(): Promise<ConnectionInfoDto_Serialize> {
 /** Tests the persisted Torznab URL and optional stored API key. */
 export function testTorznabConnection(): Promise<ConnectionInfoDto_Serialize> {
   return normalized(() => commands.searchTestTorznab());
+}
+
+/** Source of an external-player handoff target. */
+export type PlaybackExternalSource = "stream" | "local_file";
+
+/** Snapshot returned by {@link subscribePlayback} alongside the live channel. */
+export interface PlaybackSubscription {
+  /** Initial active playback snapshot also delivered on the channel at sequence 1. */
+  snapshot: PlaybackSnapshotDto_Serialize | null;
+  /** Stops forwarding further envelopes to the handler. */
+  close(): void;
+}
+
+/**
+ * Opens a playback stream: delivers the initial snapshot at seq 1 on the
+ * channel and forwards coalesced playback changes and progress until
+ * {@link PlaybackSubscription.close} is called. Every envelope must be fed
+ * into the playback store.
+ */
+export async function subscribePlayback(
+  onEnvelope: (envelope: unknown) => void,
+): Promise<PlaybackSubscription> {
+  const channel = new Channel<EventEnvelope<PlaybackStreamEvent_Serialize>>();
+  let closed = false;
+  channel.onmessage = (envelope) => {
+    if (!closed) {
+      onEnvelope(envelope);
+    }
+  };
+  const snapshot = await normalized(() => commands.playbackSubscribe(channel));
+  return {
+    snapshot,
+    close: () => {
+      closed = true;
+    },
+  };
+}
+
+/** Lists the playable media playlist for a torrent in natural episode order. */
+export function playbackPlaylist(infoHash: string): Promise<PlaybackPlaylistEntryDto[]> {
+  return normalized(() => commands.playbackPlaylist(infoHash));
+}
+
+/** Opens a playback session for one file; any previous session is persisted first. */
+export function playbackOpen(
+  infoHash: string,
+  fileIndex: number,
+  autoplay: boolean,
+): Promise<PlaybackSnapshotDto_Serialize> {
+  return normalized(() => commands.playbackOpen(infoHash, fileIndex, autoplay));
+}
+
+/** Closes the active playback session and persists its position. */
+export function playbackClose(): Promise<void> {
+  return normalized(() => commands.playbackClose()).then(() => undefined);
+}
+
+/** Dispatches a playback control intent to the active session. */
+export function playbackControl(
+  control: PlaybackControlDto_Deserialize,
+): Promise<PlaybackSnapshotDto_Serialize> {
+  return normalized(() => commands.playbackControl(control));
+}
+
+/** Applies a Tier 1 UI telemetry report for the active playback session. */
+export function playbackReport(
+  report: PlaybackReportDto_Deserialize,
+): Promise<PlaybackSnapshotDto_Serialize | null> {
+  return normalized(() => commands.playbackReport(report));
+}
+
+/** Returns the active playback snapshot, if any. */
+export function playbackState(): Promise<PlaybackSnapshotDto_Serialize | null> {
+  return normalized(() => commands.playbackState());
+}
+
+/** Validates and launches an external-player handoff for one torrent file. */
+export function playbackExternal(
+  infoHash: string,
+  fileIndex: number,
+  source: PlaybackExternalSource,
+): Promise<ExternalHandoffDto> {
+  return normalized(() => commands.playbackExternal(infoHash, fileIndex, source));
+}
+
+/** Reports the native video placeholder rectangle (CSS px); `null` hides the surface. */
+export function playbackSurface(rect: PlaybackSurfaceRectDto | null): Promise<void> {
+  return normalized(() => commands.playbackSurface(rect)).then(() => undefined);
 }

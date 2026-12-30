@@ -1,0 +1,297 @@
+{
+  "scenario": "streaming",
+  "date": "2026-12-30T13:34:47.369Z",
+  "checks": [
+    {
+      "name": "archive.org trailer torrent added",
+      "ok": true,
+      "detail": {
+        "infoHash": "f390f9c3d27e527a22b69fa8fd20815fe3c2705b"
+      }
+    },
+    {
+      "name": "torrent is actively downloading when playback opens",
+      "ok": true,
+      "detail": {
+        "progressBytes": 524288,
+        "totalBytes": 5120939
+      }
+    },
+    {
+      "name": "streaming session uses windows_libmpv",
+      "ok": true,
+      "detail": {
+        "backend": "windows_libmpv"
+      }
+    },
+    {
+      "name": "streaming session availability reports missing pieces at open",
+      "ok": true,
+      "detail": {
+        "availability": {
+          "fileBytes": 2931940,
+          "presentBytes": 524288,
+          "complete": false,
+          "pieceLengthBytes": 524288,
+          "positionByte": 0,
+          "positionPresent": true
+        }
+      }
+    },
+    {
+      "name": "playback starts before the torrent has finished downloading",
+      "ok": true,
+      "detail": {
+        "elapsedMs": 2083,
+        "finished": false,
+        "progressBytes": 524288,
+        "totalBytes": 5120939,
+        "positionMs": 640
+      }
+    },
+    {
+      "name": "session status playing and availability incomplete while downloading",
+      "ok": true,
+      "detail": {
+        "status": "playing",
+        "availability": {
+          "fileBytes": 2931940,
+          "presentBytes": 524288,
+          "complete": false,
+          "pieceLengthBytes": 524288,
+          "positionByte": 57724,
+          "positionPresent": true
+        }
+      }
+    },
+    {
+      "name": "seek into missing pieces shows buffering and waiting UI",
+      "ok": true,
+      "detail": {
+        "status": "buffering",
+        "positionPresent": false,
+        "seekTarget": 28507,
+        "uiStatus": "Waiting for pieces...",
+        "uiAttr": "buffering",
+        "uiAvailability": "Streaming from peers"
+      }
+    },
+    {
+      "name": "playback resumes at the seek target after pieces arrive",
+      "ok": true,
+      "detail": {
+        "positionMs": 29040,
+        "seekTarget": 28507,
+        "durationMs": 32507
+      }
+    },
+    {
+      "name": "playback keeps advancing after pieces arrive",
+      "ok": true,
+      "detail": {
+        "startMs": 29040,
+        "endMs": 29640,
+        "advancedBy": 600,
+        "startStatus": "playing",
+        "endStatus": "playing"
+      }
+    },
+    {
+      "name": "archive torrent reaches 100% after playback",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "progress": 100,
+        "progressBytes": 5120939,
+        "totalBytes": 5120939
+      }
+    },
+    {
+      "name": "availability reports complete after download finishes",
+      "ok": true,
+      "detail": {
+        "fileBytes": 2165175,
+        "presentBytes": 2165175,
+        "complete": true,
+        "pieceLengthBytes": 524288,
+        "positionByte": 807940,
+        "positionPresent": true
+      }
+    },
+    {
+      "name": "streaming trailer reaches EOF",
+      "ok": true,
+      "detail": {
+        "status": "ended",
+        "positionMs": 32480,
+        "durationMs": 32480
+      }
+    }
+  ],
+  "shots": [
+    "streaming-playing-while-downloading-ui.png",
+    "streaming-desktop-playing-while-downloading.png",
+    "streaming-waiting-for-pieces-ui.png",
+    "streaming-desktop-waiting-for-pieces.png",
+    "streaming-desktop-resumed-after-pieces.png"
+  ],
+  "observations": {
+    "app_pid": 28360,
+    "streaming_torrent_added": {
+      "infoHash": "f390f9c3d27e527a22b69fa8fd20815fe3c2705b",
+      "name": "big-buck-bunny-trailer",
+      "state": "checking"
+    },
+    "streaming_torrent_details": {
+      "files": [
+        {
+          "index": 0,
+          "path": "Big-buck-bunny_trailer.mp4",
+          "length": 2931940
+        },
+        {
+          "index": 1,
+          "path": "Big-buck-bunny_trailer.webm",
+          "length": 2165175
+        },
+        {
+          "index": 2,
+          "path": "__ia_thumb.jpg",
+          "length": 2661
+        },
+        {
+          "index": 3,
+          "path": "big-buck-bunny-trailer_meta.sqlite",
+          "length": 20480
+        },
+        {
+          "index": 4,
+          "path": "big-buck-bunny-trailer_meta.xml",
+          "length": 683
+        }
+      ],
+      "webSeeds": [
+        {
+          "url": "https://archive.org/download/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        },
+        {
+          "url": "http://ia601606.us.archive.org/15/items/",
+          "state": "downloading",
+          "downloadedBytes": 0
+        }
+      ]
+    },
+    "streaming_before_open": {
+      "state": "downloading",
+      "progressBytes": 524288,
+      "totalBytes": 5120939,
+      "progress": 10.23812234435911,
+      "downloadSpeedBps": 89572
+    },
+    "streaming_opened": {
+      "backend": "windows_libmpv",
+      "status": "loading",
+      "positionMs": 0,
+      "durationMs": 0,
+      "title": "Big-buck-bunny_trailer.mp4",
+      "fileIndex": 0,
+      "tracks": [],
+      "subtitles": [],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "Big-buck-bunny_trailer.mp4"
+        },
+        {
+          "fileIndex": 1,
+          "title": "Big-buck-bunny_trailer.webm"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 2931940,
+        "presentBytes": 524288,
+        "complete": false,
+        "pieceLengthBytes": 524288,
+        "positionByte": 0,
+        "positionPresent": true
+      }
+    },
+    "streaming_first_play": {
+      "elapsedMs": 2083,
+      "positionMs": 640,
+      "torrent": {
+        "finished": false,
+        "progress": 10.23812234435911,
+        "progressBytes": 524288,
+        "totalBytes": 5120939
+      }
+    },
+    "streaming_buffering_ui": {
+      "snapshotStatus": "buffering",
+      "positionMs": 29000,
+      "statusAttr": "buffering",
+      "statusText": "Waiting for pieces...",
+      "availabilityText": "Streaming from peers"
+    },
+    "streaming_final_snapshot": {
+      "backend": "windows_libmpv",
+      "status": "playing",
+      "positionMs": 12120,
+      "durationMs": 32480,
+      "title": "Big-buck-bunny_trailer.webm",
+      "fileIndex": 1,
+      "tracks": [
+        {
+          "id": "video-1",
+          "kind": "video",
+          "label": "",
+          "language": "eng",
+          "codec": "vp8",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "audio-1",
+          "kind": "audio",
+          "label": "",
+          "language": "eng",
+          "codec": "vorbis",
+          "selected": true,
+          "supported": true
+        }
+      ],
+      "subtitles": [],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "Big-buck-bunny_trailer.mp4"
+        },
+        {
+          "fileIndex": 1,
+          "title": "Big-buck-bunny_trailer.webm"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 2165175,
+        "presentBytes": 2165175,
+        "complete": true,
+        "pieceLengthBytes": 524288,
+        "positionByte": 807940,
+        "positionPresent": true
+      }
+    },
+    "streaming_end_snapshot": {
+      "status": "ended",
+      "positionMs": 32480,
+      "durationMs": 32480
+    }
+  },
+  "console": [],
+  "pageErrors": [],
+  "network": [],
+  "failures": []
+}

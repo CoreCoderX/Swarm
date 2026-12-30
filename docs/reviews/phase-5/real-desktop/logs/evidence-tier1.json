@@ -1,0 +1,432 @@
+{
+  "scenario": "tier1",
+  "date": "2026-12-30T13:28:20.399Z",
+  "checks": [
+    {
+      "name": "tier1 torrent added",
+      "ok": true,
+      "detail": {
+        "infoHash": "f95d26e2abb1254bf3d6383485d8867752290d28"
+      }
+    },
+    {
+      "name": "tier1 pre-populated torrent verified complete",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "progress": 100,
+        "progressBytes": 1922343,
+        "totalBytes": 1922343
+      }
+    },
+    {
+      "name": "tier1 backend selected without DLL",
+      "ok": true,
+      "detail": {
+        "backend": "tier1"
+      }
+    },
+    {
+      "name": "tier1 sidecar subtitles detected",
+      "ok": true,
+      "detail": {
+        "subtitles": [
+          {
+            "id": "sidecar-1",
+            "label": "en",
+            "language": "en"
+          },
+          {
+            "id": "sidecar-2",
+            "label": "es",
+            "language": "es"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tier1 renders <video> and no native surface",
+      "ok": true,
+      "detail": {
+        "backend": "tier1",
+        "hasNativeSurface": false
+      }
+    },
+    {
+      "name": "tier1 source and tracks wired",
+      "ok": true,
+      "detail": {
+        "sourceSrc": "http://127.0.0.1:62299/stream/ac3db7ce746404ed8929576dbb46496058c4eb5131e9dab5355ee5cf8a0f516c",
+        "tracks": [
+          {
+            "src": "http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31",
+            "label": "en",
+            "srclang": "en"
+          },
+          {
+            "src": "http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60",
+            "label": "es",
+            "srclang": "es"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tier1 loaded MP4 metadata in WebView2",
+      "ok": true,
+      "detail": {
+        "readyState": 1,
+        "duration": 20,
+        "videoWidth": 640,
+        "videoHeight": 360,
+        "error": null
+      }
+    },
+    {
+      "name": "tier1 plays in WebView2 after clicking Play",
+      "ok": true,
+      "detail": {
+        "paused": false,
+        "currentTime": 0.454307,
+        "readyState": 4,
+        "totalVideoFrames": 15,
+        "audioBytes": null
+      }
+    },
+    {
+      "name": "tier1 sidecar WebVTT loads and shows via UI switch",
+      "ok": true,
+      "detail": [
+        {
+          "label": "en",
+          "language": "en",
+          "mode": "showing",
+          "cues": 2
+        },
+        {
+          "label": "es",
+          "language": "es",
+          "mode": "disabled",
+          "cues": 0
+        }
+      ]
+    },
+    {
+      "name": "tier1 seek moves element position",
+      "ok": true,
+      "detail": {
+        "currentTime": 9.482024,
+        "paused": false
+      }
+    },
+    {
+      "name": "tier1 pause holds position",
+      "ok": true,
+      "detail": {
+        "pausedAt": 9504,
+        "laterAt": 9504
+      }
+    },
+    {
+      "name": "tier1 resumes after pause",
+      "ok": true,
+      "detail": {
+        "positionMs": 9755
+      }
+    },
+    {
+      "name": "tier1 reports ended at EOF",
+      "ok": true,
+      "detail": {
+        "positionMs": 20000,
+        "durationMs": 20000
+      }
+    },
+    {
+      "name": "tier1 close button dismisses player and clears session",
+      "ok": true,
+      "detail": {
+        "dialogs": 0
+      }
+    }
+  ],
+  "shots": ["tier1-playing.png", "tier1-ended.png"],
+  "observations": {
+    "app_pid": 15088,
+    "tier1_opened": {
+      "backend": "tier1",
+      "status": "loading",
+      "positionMs": 0,
+      "durationMs": 0,
+      "title": "TierOne Movie (2026).mp4",
+      "fileIndex": 0,
+      "tracks": [],
+      "subtitles": [
+        {
+          "id": "sidecar-1",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31",
+          "selected": false
+        },
+        {
+          "id": "sidecar-2",
+          "label": "es",
+          "language": "es",
+          "url": "http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60",
+          "selected": false
+        }
+      ],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "TierOne Movie (2026).mp4"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 1922163,
+        "presentBytes": 1922163,
+        "complete": true,
+        "pieceLengthBytes": 32768,
+        "positionByte": 0,
+        "positionPresent": true
+      }
+    },
+    "tier1_dom": {
+      "title": "TierOne Movie (2026).mp4",
+      "backend": "tier1",
+      "tracks": [
+        {
+          "src": "http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31",
+          "label": "en",
+          "srclang": "en"
+        },
+        {
+          "src": "http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60",
+          "label": "es",
+          "srclang": "es"
+        }
+      ],
+      "sourceSrc": "http://127.0.0.1:62299/stream/ac3db7ce746404ed8929576dbb46496058c4eb5131e9dab5355ee5cf8a0f516c",
+      "hasNativeSurface": false,
+      "statusText": "Loading"
+    },
+    "tier1_metadata": {
+      "readyState": 1,
+      "duration": 20,
+      "videoWidth": 640,
+      "videoHeight": 360,
+      "error": null
+    },
+    "tier1_ui_play": {
+      "snapshotStatus": "playing",
+      "positionMs": 444,
+      "paused": false,
+      "currentTime": 0.454307,
+      "readyState": 4,
+      "totalVideoFrames": 15,
+      "audioBytes": null
+    },
+    "tier1_sidecar_track": {
+      "selected": [
+        {
+          "id": "sidecar-1",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31",
+          "selected": true
+        },
+        {
+          "id": "sidecar-2",
+          "label": "es",
+          "language": "es",
+          "url": "http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60",
+          "selected": false
+        }
+      ],
+      "readyState": 2,
+      "src": "http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31",
+      "crossOrigin": null,
+      "outerHTML": "<track kind=\"subtitles\" src=\"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31\" srclang=\"en\" label=\"en\">",
+      "currentTime": 0.871511,
+      "textTracks": [
+        {
+          "label": "en",
+          "language": "en",
+          "mode": "showing",
+          "cues": 2
+        },
+        {
+          "label": "es",
+          "language": "es",
+          "mode": "disabled",
+          "cues": 0
+        }
+      ]
+    },
+    "tier1_seek": {
+      "snapshotPosition": 9000,
+      "seekGeneration": 1,
+      "currentTime": 9.482024,
+      "paused": false
+    },
+    "tier1_ended": {
+      "positionMs": 20000,
+      "durationMs": 20000,
+      "ended": true,
+      "currentTime": 20,
+      "statusText": "Ended"
+    }
+  },
+  "console": [],
+  "pageErrors": [],
+  "network": [
+    {
+      "phase": "request",
+      "launch": "tier1",
+      "requestId": "32164.58",
+      "url": "http://127.0.0.1:62299/stream/<token>",
+      "method": "GET",
+      "type": "Media",
+      "headers": {
+        "sec-ch-ua-platform": "\"Windows\"",
+        "Referer": "http://tauri.localhost/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "sec-ch-ua": "\"Microsoft Edge WebView2\";v=\"159\", \"Chromium\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Microsoft Edge\";v=\"159\"",
+        "Range": "bytes=0-",
+        "sec-ch-ua-mobile": "?0"
+      },
+      "headersText": null
+    },
+    {
+      "phase": "requestExtra",
+      "launch": "tier1",
+      "requestId": "32164.58",
+      "headers": {
+        "Accept": "*/*",
+        "Accept-Encoding": "identity",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Connection": "keep-alive",
+        "Host": "127.0.0.1:62299",
+        "Origin": "http://tauri.localhost",
+        "Range": "bytes=0-",
+        "Referer": "http://tauri.localhost/",
+        "Sec-Fetch-Dest": "video",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "cross-site",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "sec-ch-ua": "\"Microsoft Edge WebView2\";v=\"159\", \"Chromium\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Microsoft Edge\";v=\"159\"",
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": "\"Windows\""
+      }
+    },
+    {
+      "phase": "responseExtra",
+      "launch": "tier1",
+      "requestId": "32164.58",
+      "status": 206,
+      "headers": {
+        "Content-Length": "1922163",
+        "Content-Range": "bytes 0-1922162/1922163",
+        "accept-ranges": "bytes",
+        "access-control-allow-origin": "http://tauri.localhost",
+        "cache-control": "no-store",
+        "content-type": "video/mp4",
+        "date": "Wed, 30 Dec 2026 13:28:21 GMT",
+        "vary": "Origin",
+        "x-content-type-options": "nosniff"
+      }
+    },
+    {
+      "phase": "response",
+      "launch": "tier1",
+      "requestId": "32164.58",
+      "url": "http://127.0.0.1:62299/stream/<token>",
+      "status": 206,
+      "headers": {
+        "cache-control": "no-store",
+        "Content-Range": "bytes 0-1922162/1922163",
+        "x-content-type-options": "nosniff",
+        "accept-ranges": "bytes",
+        "access-control-allow-origin": "http://tauri.localhost",
+        "Content-Length": "1922163",
+        "date": "Wed, 30 Dec 2026 13:28:21 GMT",
+        "content-type": "video/mp4",
+        "vary": "Origin"
+      }
+    },
+    {
+      "phase": "request",
+      "launch": "tier1",
+      "requestId": "32164.80",
+      "url": "http://127.0.0.1:62299/subtitle/<token>",
+      "method": "GET",
+      "type": "TextTrack",
+      "headers": {
+        "Origin": "http://tauri.localhost",
+        "sec-ch-ua-platform": "\"Windows\"",
+        "Referer": "http://tauri.localhost/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "sec-ch-ua": "\"Microsoft Edge WebView2\";v=\"159\", \"Chromium\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Microsoft Edge\";v=\"159\"",
+        "sec-ch-ua-mobile": "?0"
+      },
+      "headersText": null
+    },
+    {
+      "phase": "requestExtra",
+      "launch": "tier1",
+      "requestId": "32164.80",
+      "headers": {
+        "Accept": "*/*",
+        "Accept-Encoding": "gzip, deflate, br, zstd",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Connection": "keep-alive",
+        "Host": "127.0.0.1:62299",
+        "Origin": "http://tauri.localhost",
+        "Referer": "http://tauri.localhost/",
+        "Sec-Fetch-Dest": "track",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "cross-site",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "sec-ch-ua": "\"Microsoft Edge WebView2\";v=\"159\", \"Chromium\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Microsoft Edge\";v=\"159\"",
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": "\"Windows\""
+      }
+    },
+    {
+      "phase": "responseExtra",
+      "launch": "tier1",
+      "requestId": "32164.80",
+      "status": 200,
+      "headers": {
+        "accept-ranges": "bytes",
+        "access-control-allow-origin": "http://tauri.localhost",
+        "cache-control": "no-store",
+        "content-length": "134",
+        "content-type": "text/vtt; charset=utf-8",
+        "date": "Wed, 30 Dec 2026 13:28:23 GMT",
+        "vary": "Origin",
+        "x-content-type-options": "nosniff"
+      }
+    },
+    {
+      "phase": "response",
+      "launch": "tier1",
+      "requestId": "32164.80",
+      "url": "http://127.0.0.1:62299/subtitle/<token>",
+      "status": 200,
+      "headers": {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "accept-ranges": "bytes",
+        "access-control-allow-origin": "http://tauri.localhost",
+        "content-length": "134",
+        "date": "Wed, 30 Dec 2026 13:28:23 GMT",
+        "content-type": "text/vtt; charset=utf-8",
+        "vary": "Origin"
+      }
+    }
+  ],
+  "failures": []
+}

@@ -17,6 +17,7 @@ swarm-domain = { path = "../swarm-domain", version = "0.1.0", features = ["spect
 swarm-engine = { path = "../swarm-engine", version = "0.1.0" }
 swarm-search = { path = "../swarm-search", version = "0.1.0" }
 swarm-store = { path = "../swarm-store", version = "0.1.0" }
+swarm-stream = { path = "../swarm-stream", version = "0.1.0" }
 
 [dev-dependencies]
 serde_json = "1"

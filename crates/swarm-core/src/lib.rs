@@ -15,8 +15,11 @@
 //!   [`swarm_store::Store`] with safe fallback for invalid stored sections.
 //! - [`Core`]: a task-owned actor that serializes mutable state, coalesces
 //!   statistics events to at most 4 Hz, restores state on startup, and tears
-//!   down in a fixed order (stop sampling, persist queue order, shut down the
-//!   engine).
+//!   down in a fixed order (stop sampling, persist queue order, persist and
+//!   stop playback, shut down the loopback stream server, shut down the
+//!   engine). It also owns the active playback session: playlists, resume and
+//!   watched state, sidecar subtitle registration, backend control, and
+//!   validated external-player handoff.
 //!
 //! Time is injected through [`Clock`] so queue, scheduler, seeding, and event
 //! tests run deterministically with [`ManualClock`].
@@ -29,6 +32,7 @@ mod core;
 mod error;
 mod events;
 mod goals;
+mod playback;
 mod queue;
 mod scheduler;
 mod settings;
@@ -51,6 +55,11 @@ pub use events::{
     CoreEvent, GlobalStats, RemovalReason, SpeedSample, TorrentSnapshot, TorrentStatsSnapshot,
 };
 pub use goals::{MAX_SEED_MINUTES, SeedGoal, SeedGoalAction, SeedTimer};
+pub use playback::{
+    ExternalHandoff, ExternalPlaybackSource, MAX_PLAYER_TRACKS, PLAYBACK_PERSIST_INTERVAL_MS,
+    PLAYBACK_PERSIST_POSITION_DELTA_MS, PlaybackAvailability, PlaybackControl,
+    PlaybackPlaylistEntry, PlaybackProgress, PlaybackReport, PlaybackSnapshot, PlaybackSubtitle,
+};
 pub use queue::{
     DEFAULT_MAX_ACTIVE_DOWNLOADS, DEFAULT_MAX_ACTIVE_SEEDS, QueueEntry, QueueFacts, QueueIntent,
     QueueLimits, QueueManager, QueuePlan, QueueStart, SlotClass,

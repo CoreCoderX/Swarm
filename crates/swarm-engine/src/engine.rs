@@ -215,8 +215,8 @@ struct TorrentRecord {
     piece_length: u32,
     /// Total piece count from the torrent metadata.
     total_pieces: u32,
-    /// Per-torrent transfer limits applied when the torrent was (re)added.
-    rate_limits: RateLimits,
+    /// Current per-torrent transfer limits; updated in place on the live backend.
+    rate_limits: RwLock<RateLimits>,
     /// Uploaded bytes committed by completed live sessions. The backend only
     /// reports `uploaded_bytes` while a torrent is live and resets it to zero
     /// on pause, so Swarm banks the live counter before leaving that state.
@@ -716,7 +716,7 @@ impl LibrqbitEngine {
             torrent_bytes,
             piece_length: record.piece_length,
             total_pieces: record.total_pieces,
-            rate_limits,
+            rate_limits: RwLock::new(rate_limits),
             uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
             session_harvested: AtomicU64::new(0),
             downloaded_base: AtomicU64::new(record.downloaded_base.load(Ordering::Acquire)),
@@ -766,13 +766,17 @@ impl LibrqbitEngine {
         {
             Ok(new_record) => Ok(new_record),
             Err(error) => {
+                let restore_limits = *record
+                    .rate_limits
+                    .read()
+                    .map_err(|_| EngineError::Backend { operation })?;
                 if let Ok(restored) = self
                     .add_after_readd(
                         record,
                         &snapshot,
                         snapshot.old_trackers.clone(),
                         record.torrent_bytes.clone(),
-                        record.rate_limits,
+                        restore_limits,
                         operation,
                     )
                     .await
@@ -870,7 +874,7 @@ impl LibrqbitEngine {
             torrent_bytes,
             piece_length,
             total_pieces,
-            rate_limits,
+            rate_limits: RwLock::new(rate_limits),
             uploaded_base: AtomicU64::new(0),
             session_harvested: AtomicU64::new(0),
             downloaded_base: AtomicU64::new(0),
@@ -1192,6 +1196,10 @@ impl TorrentEngine for LibrqbitEngine {
                 rule: "invalid_root",
             })?
             .to_owned();
+        let current_limits = *record
+            .rate_limits
+            .read()
+            .map_err(|_| EngineError::Backend { operation })?;
 
         let session = Arc::clone(&self.session);
         let delete_session = Arc::clone(&self.session);
@@ -1216,6 +1224,7 @@ impl TorrentEngine for LibrqbitEngine {
             only_files,
             overwrite: true,
             output_folder: Some(output_folder_string),
+            ratelimits: current_limits.to_backend(),
             ..Default::default()
         };
         if !file_priorities.is_empty() {
@@ -1252,7 +1261,7 @@ impl TorrentEngine for LibrqbitEngine {
             torrent_bytes,
             piece_length: record.piece_length,
             total_pieces: record.total_pieces,
-            rate_limits: record.rate_limits,
+            rate_limits: RwLock::new(current_limits),
             uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
             session_harvested: AtomicU64::new(0),
             downloaded_base: AtomicU64::new(record.downloaded_base.load(Ordering::Acquire)),
@@ -1284,11 +1293,22 @@ impl TorrentEngine for LibrqbitEngine {
                 rule: "out_of_range",
             });
         }
+        let file_name = record
+            .files
+            .get(file.as_usize())
+            .map(|entry| entry.path.as_str().to_owned())
+            .ok_or(EngineError::InvalidFile {
+                rule: "out_of_range",
+            })?;
+        let options = librqbit::StreamOptions {
+            tail_index: has_tail_index_extension(&file_name),
+            ..librqbit::StreamOptions::default()
+        };
         let api = self.api.clone();
         let handle = Arc::clone(&record.handle);
         let stream = self
             .bounded(operation, OPEN_STREAM_TIMEOUT, async move {
-                api.api_stream(torrent_ref(&handle), file.as_usize())
+                api.api_stream_with_options(torrent_ref(&handle), file.as_usize(), options)
                     .await
                     .map_err(|_| EngineError::Backend { operation })
             })
@@ -1457,7 +1477,10 @@ impl TorrentEngine for LibrqbitEngine {
         if existing == wanted {
             return Ok(());
         }
-        let limits = record.rate_limits;
+        let limits = *record
+            .rate_limits
+            .read()
+            .map_err(|_| EngineError::Backend { operation })?;
         let rewritten = crate::tracker_edit::rewrite_trackers(&record.torrent_bytes, &normalized)
             .map_err(|()| EngineError::Backend { operation })?;
         self.readd(
@@ -1530,10 +1553,15 @@ impl TorrentEngine for LibrqbitEngine {
         self.ensure_running(operation)?;
         limits.validate()?;
         let record = self.record(info_hash, operation)?;
-        if record.rate_limits == limits {
+        let mut stored = record
+            .rate_limits
+            .write()
+            .map_err(|_| EngineError::Backend { operation })?;
+        if *stored == limits {
             return Ok(());
         }
-        self.readd(&record, operation, None, None, limits).await?;
+        record.handle.set_ratelimits(limits.to_backend());
+        *stored = limits;
         Ok(())
     }
 
@@ -1618,6 +1646,18 @@ struct ReaddSnapshot {
     file_priorities: Vec<BackendFilePriority>,
     output_folder_string: String,
     old_trackers: Vec<String>,
+}
+
+/// Returns whether a file extension commonly stores its container index at
+/// the end of the file (`moov` for MP4-family, `cues` for Matroska/WebM).
+fn has_tail_index_extension(path: &str) -> bool {
+    let Some(extension) = Path::new(path).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "mp4" | "m4v" | "mov" | "mkv" | "webm"
+    )
 }
 
 fn validate_create_torrent_request(request: &CreateTorrentRequest) -> Result<(), EngineError> {
@@ -1836,7 +1876,7 @@ fn restore_records(
                 torrent_bytes,
                 piece_length,
                 total_pieces,
-                rate_limits: RateLimits::UNLIMITED,
+                rate_limits: RwLock::new(RateLimits::UNLIMITED),
                 uploaded_base: AtomicU64::new(0),
                 session_harvested: AtomicU64::new(0),
                 downloaded_base: AtomicU64::new(0),
@@ -2385,8 +2425,8 @@ mod tests {
 
     use super::{
         TorrentFile, augmented_magnet_uri, build_session_options, classify_validation_error,
-        fallback_stem, files_for_selection, from_backend_priority, map_backend_state,
-        map_peer_state, sample_peer_rates, to_backend_priority,
+        fallback_stem, files_for_selection, from_backend_priority, has_tail_index_extension,
+        map_backend_state, map_peer_state, sample_peer_rates, to_backend_priority,
     };
     use crate::config::{EngineConfig, ListenMode};
     use crate::error::EngineError;
@@ -2568,6 +2608,31 @@ mod tests {
         // A counter decrease indicates a reused peer slot and restarts at zero.
         let reset = sample_peer_rates(Some(second), 10, 0, start + Duration::from_secs(4));
         assert_eq!((reset.download_bps, reset.upload_bps), (0, 0));
+    }
+
+    #[test]
+    fn tail_index_extensions_cover_mp4_family_and_matroska() {
+        for path in [
+            "episode.mp4",
+            "clip.M4V",
+            "movie.mov",
+            "show.mkv",
+            "web.webm",
+            "dir/name.MP4",
+        ] {
+            assert!(has_tail_index_extension(path), "{path}");
+        }
+        for path in [
+            "stream.bin",
+            "noext",
+            "archive.mp4.zip",
+            "dir.mp4/file",
+            "dir.with.dots/file",
+            "trailing.",
+            ".mp4",
+        ] {
+            assert!(!has_tail_index_extension(path), "{path}");
+        }
     }
 
     #[test]

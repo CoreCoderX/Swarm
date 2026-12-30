@@ -87,6 +87,30 @@ pub enum CoreError {
         /// Stable secret-store failure category.
         kind: &'static str,
     },
+    /// No playback session is currently active.
+    #[error("no active playback session")]
+    PlaybackNotActive,
+    /// The loopback stream server failed during `operation` with rule token
+    /// `rule`.
+    #[error("stream server failed during {operation} ({rule})")]
+    Stream {
+        /// Stable operation token.
+        operation: &'static str,
+        /// Stable rule token.
+        rule: &'static str,
+    },
+    /// External-player handoff validation failed with rule token `rule`.
+    #[error("external playback handoff rejected ({rule})")]
+    External {
+        /// Stable rule token.
+        rule: &'static str,
+    },
+    /// A player backend rejected an operation with stable code `code`.
+    #[error("player backend failed ({code})")]
+    Player {
+        /// Stable sanitized error code.
+        code: String,
+    },
     /// The core is shutting down or has stopped and accepts no new work.
     #[error("core is not accepting commands")]
     Unavailable,

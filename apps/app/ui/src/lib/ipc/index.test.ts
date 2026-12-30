@@ -2,8 +2,33 @@ import { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, test } from "vitest";
 
-import type { EventEnvelope, SampleRequest, SampleResponse, SampleStreamEvent } from "./bindings";
-import { IPC_PROTOCOL_VERSION, formatError, runSampleRoundtrip, toAppError } from "./index";
+import type {
+  EventEnvelope,
+  ExternalHandoffDto,
+  PlaybackControlDto_Deserialize,
+  PlaybackPlaylistEntryDto,
+  PlaybackReportDto_Deserialize,
+  PlaybackSnapshotDto_Serialize,
+  PlaybackStreamEvent,
+  SampleRequest,
+  SampleResponse,
+  SampleStreamEvent,
+} from "./bindings";
+import {
+  IPC_PROTOCOL_VERSION,
+  formatError,
+  playbackClose,
+  playbackControl,
+  playbackExternal,
+  playbackOpen,
+  playbackPlaylist,
+  playbackReport,
+  playbackState,
+  playbackSurface,
+  runSampleRoundtrip,
+  subscribePlayback,
+  toAppError,
+} from "./index";
 
 interface MockInternals {
   runCallback: (id: number, data: unknown) => void;
@@ -164,6 +189,158 @@ describe("generated sample command round-trip", () => {
     expect(run.attempts).toBe(2);
     expect(run.rejection).toBe("sequence_gap");
     expect(run.projection).toEqual({ status: "stale", label: "swarm", counter: 0, lastSeq: 1 });
+  });
+});
+
+describe("playback IPC wrappers", () => {
+  test("subscribes with a typed channel and stops forwarding after close", async () => {
+    const snapshot = {
+      infoHash: "a".repeat(40),
+      fileIndex: 0,
+    } as unknown as PlaybackSnapshotDto_Serialize;
+    const envelope = (
+      seq: number,
+      payload: PlaybackStreamEvent,
+    ): EventEnvelope<PlaybackStreamEvent> => ({
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq,
+      emittedAtMs: 1_798_425_600_000,
+      payload,
+    });
+    let channelId = -1;
+    mockIPC((cmd, payload) => {
+      if (cmd !== "playback_subscribe") {
+        throw new Error(`unexpected command ${cmd}`);
+      }
+      if (typeof payload !== "object" || payload === null) {
+        throw new Error("invoke payload is not an object");
+      }
+      const { onEvent } = payload as Record<string, unknown>;
+      if (!(onEvent instanceof Channel)) {
+        throw new Error("onEvent is not a Channel");
+      }
+      channelId = onEvent.id;
+      deliver(channelId, 0, envelope(1, { type: "snapshot", snapshot }));
+      return snapshot;
+    });
+
+    const received: unknown[] = [];
+    const subscription = await subscribePlayback((value) => received.push(value));
+    expect(subscription.snapshot).toBe(snapshot);
+    expect(received).toHaveLength(1);
+
+    deliver(channelId, 1, envelope(2, { type: "changed", snapshot: null, atMs: 1 }));
+    expect(received).toHaveLength(2);
+    subscription.close();
+    deliver(channelId, 2, envelope(3, { type: "changed", snapshot: null, atMs: 2 }));
+    expect(received).toHaveLength(2);
+  });
+
+  test("forwards playback arguments and normalizes results and rejections", async () => {
+    const hash = "a".repeat(40);
+    const snapshot = {
+      infoHash: hash,
+      fileIndex: 2,
+    } as unknown as PlaybackSnapshotDto_Serialize;
+    const handoff: ExternalHandoffDto = {
+      infoHash: hash,
+      fileIndex: 2,
+      title: "Episode 2.mp4",
+      targetKind: "local_file",
+    };
+    const entries: PlaybackPlaylistEntryDto[] = [];
+    const control: PlaybackControlDto_Deserialize = { type: "seek", positionMs: 5_000 };
+    const report: PlaybackReportDto_Deserialize = {
+      infoHash: hash,
+      fileIndex: 2,
+      seekGeneration: 0,
+      status: "playing",
+      positionMs: 5_000,
+      durationMs: 60_000,
+      tracks: [],
+      error: null,
+    };
+    const calls: Array<{ cmd: string; payload: unknown }> = [];
+    mockIPC((cmd, payload) => {
+      calls.push({ cmd, payload });
+      switch (cmd) {
+        case "playback_playlist":
+          return entries;
+        case "playback_open":
+        case "playback_control":
+        case "playback_report":
+        case "playback_state":
+          return snapshot;
+        case "playback_close":
+        case "playback_surface":
+          return null;
+        case "playback_external":
+          return handoff;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    await expect(playbackPlaylist(hash)).resolves.toEqual(entries);
+    await expect(playbackOpen(hash, 2, true)).resolves.toBe(snapshot);
+    await expect(playbackClose()).resolves.toBeUndefined();
+    await expect(playbackControl(control)).resolves.toBe(snapshot);
+    await expect(playbackReport(report)).resolves.toBe(snapshot);
+    await expect(playbackState()).resolves.toBe(snapshot);
+    await expect(playbackExternal(hash, 2, "local_file")).resolves.toEqual(handoff);
+    const rect = { left: 12.5, top: 40, width: 640, height: 360 };
+    await expect(playbackSurface(rect)).resolves.toBeUndefined();
+    await expect(playbackSurface(null)).resolves.toBeUndefined();
+
+    expect(calls.find((call) => call.cmd === "playback_playlist")?.payload).toEqual({
+      infoHash: hash,
+    });
+    expect(calls.find((call) => call.cmd === "playback_open")?.payload).toEqual({
+      infoHash: hash,
+      fileIndex: 2,
+      autoplay: true,
+    });
+    expect(calls.find((call) => call.cmd === "playback_close")).toBeDefined();
+    expect(calls.find((call) => call.cmd === "playback_control")?.payload).toEqual({ control });
+    expect(calls.find((call) => call.cmd === "playback_report")?.payload).toEqual({ report });
+    expect(calls.find((call) => call.cmd === "playback_state")).toBeDefined();
+    expect(calls.find((call) => call.cmd === "playback_external")?.payload).toEqual({
+      infoHash: hash,
+      fileIndex: 2,
+      source: "local_file",
+    });
+    expect(
+      calls.filter((call) => call.cmd === "playback_surface").map((call) => call.payload),
+    ).toEqual([{ rect }, { rect: null }]);
+
+    mockIPC((cmd) => {
+      if (cmd === "playback_report" || cmd === "playback_state") {
+        return null;
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    await expect(playbackReport(report)).resolves.toBeNull();
+    await expect(playbackState()).resolves.toBeNull();
+
+    const typedError = {
+      code: "playback_not_active",
+      message_key: "error.playback.not_active",
+      details: {},
+    };
+    mockIPC(() => {
+      throw typedError;
+    });
+    await expect(playbackControl(control)).rejects.toEqual(typedError);
+    await expect(playbackExternal(hash, 2, "stream")).rejects.toEqual(typedError);
+
+    mockIPC(() => {
+      throw new Error("transport down");
+    });
+    await expect(playbackOpen(hash, 2, false)).rejects.toEqual({
+      code: "ipc_unavailable",
+      message_key: "error.ipc.unavailable",
+      details: {},
+    });
   });
 });
 

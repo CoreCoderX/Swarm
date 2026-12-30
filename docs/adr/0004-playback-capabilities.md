@@ -5,8 +5,9 @@
 - **Deciders:** Engineering agent (spike measurements and recommendation); project
   owner (H1 GPL-3.0-or-later, H3 iOS not in v1, H4 Prowlarr is user-run)
 - **Related tasks:** T0.4
-- **Related ADRs:** ADR-0003 (Android shell), ADR-0007 (future IPC contract);
-  follow-ups in T5.1, T5.2, T5.3, T5.4
+- **Related ADRs:** ADR-0003 (Android shell), ADR-0007 (future IPC contract),
+  ADR-0019 (Android Media3), ADR-0020 (Windows libmpv); follow-ups in T5.1,
+  T5.2, T5.3, T5.4
 
 ## Context
 
@@ -361,6 +362,19 @@ translate into usable track selection.
 | macOS    | None verified yet                                                                                                               | All 32 cells until WKWebView human verification passes; any failing cell after verification                                                                                                                                       |
 | Linux    | None verified yet                                                                                                               | All 32 cells until WebKitGTK human verification passes; any failing cell after verification                                                                                                                                       |
 | Android  | 24 of 32 rows play video + audio in Media3 (18 non-AC-3 codec rows, 2 multi-audio, 4 embedded); MKV multi-audio switching works | 8 AC-3 rows: video plays, audio → open externally when the device has no AC-3 decoder (the emulator has none); MP4 multi-audio switch to AC-3 → open externally on the emulator; WebM embedded WebVTT subtitles → open externally |
+
+## Amendments
+
+- **2026-12-30 — Windows libmpv backend implemented (ADR-0020).** Windows
+  libmpv Tier 2 is now shipped in `plugins/player-windows`, runtime-loaded from
+  an optional `libmpv-2.dll`. Backend selection changed from per-file
+  capability matching to one startup decision: when the DLL loads,
+  `windows_libmpv` handles every Windows playback session (the UI reports the
+  backend's own tracks, so multi-audio and embedded/sidecar subtitles are
+  always available); when the DLL is absent or incompatible, Tier 1 remains
+  the fallback. "Open externally" stays available in every case. Android
+  Media3 is recorded in ADR-0019. Real Windows desktop verification results
+  are in ADR-0020 and `docs/reviews/phase-5/README.md`.
 
 ## Consequences
 

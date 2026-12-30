@@ -2061,3 +2061,320 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: 28ada6c (implementation/evidence); this docs commit records gate.
 - Next: merge PR #5 (squash), sync `main`, create `phase/5-streaming`, and
   implement T5.1–T5.6.
+
+## 2026-12-30 10:56 — T5.1 Loopback stream server — Done
+- Last job done: added `crates/swarm-stream` loopback Range server
+  (`127.0.0.1:0`, 64-hex per-session tokens, strict
+  `Host`/`Origin`/`Sec-Fetch-*` validation, no CORS, 200/206/416/HEAD, 64 KiB
+  bounded body with disconnect cancellation), extended vendored librqbit
+  `StreamOptions` with read-ahead and tail-index prioritization, and made
+  engine `open_stream` request the tail window for
+  `.mp4/.m4v/.mov/.mkv/.webm`.
+- Files: `crates/swarm-stream/src/{server.rs,lib.rs}`,
+  `crates/swarm-stream/tests/server.rs`,
+  `crates/swarm-engine/src/{engine.rs,testing.rs}`,
+  `crates/swarm-engine/tests/download.rs`,
+  `vendor/librqbit/src/{api.rs,lib.rs,torrent_state/mod.rs,torrent_state/streaming.rs}`,
+  `Cargo.toml`, `Cargo.lock`,
+  `docs/adr/0016-loopback-stream-server-and-players.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` -> exit 0;
+  `cargo clippy -p swarm-stream --all-targets --all-features -j 2 -- -D warnings`
+  -> exit 0;
+  `cargo clippy -p swarm-engine --all-targets --all-features -j 2 -- -D warnings`
+  -> exit 0; `cargo test -p swarm-stream -j 2` -> 4 lib + 5 server integration
+  passed; `cargo test -p swarm-engine --features testing -j 2 --no-fail-fast`
+  -> 34 lib + all integration suites passed, including
+  `mp4_stream_reads_tail_index_ahead_of_read_ahead_on_slow_swarm` and
+  `seek_heavy_streaming_stays_responsive_on_slow_swarm` (download suite 8
+  passed).
+- Not verified: macOS/Linux runtime listeners (Windows run only); long-duration
+  seek soak against remote peers.
+- Sources: `TASK.md` T5.1, `AGENTS.md` §5.2/§6,
+  `docs/adr/0016-loopback-stream-server-and-players.md`, vendored librqbit
+  streaming source.
+- Commit: this commit.
+- Next: T5.2 subtitle pipeline.
+
+## 2026-12-30 10:58 — T5.2 Subtitle pipeline — Needs human verification
+- Last job done: added `swarm_stream::subtitle` with sidecar discovery
+  (`.srt`/`.vtt`/`.ass`, language suffixes, 16-track cap), bounded decoding
+  (BOM, strict UTF-8, `chardetng`/`encoding_rs` fallback, binary rejection),
+  capped SRT/ASS to WebVTT conversion with markup escaping and ASS override
+  stripping, VTT validation, proptest properties, fixed regression tests, and
+  the `cargo-fuzz` target `fuzz/fuzz_targets/subtitle_convert.rs`.
+- Files: `crates/swarm-stream/src/{subtitle.rs,lib.rs}`,
+  `crates/swarm-stream/Cargo.toml`, `Cargo.lock`,
+  `docs/adr/0017-subtitle-pipeline.md`, `fuzz/Cargo.toml`,
+  `fuzz/fuzz_targets/subtitle_convert.rs`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` -> exit 0;
+  `cargo clippy -p swarm-stream --all-targets --all-features -j 2 -- -D warnings`
+  -> exit 0; `cargo test -p swarm-stream -j 2 --no-fail-fast` -> 12 lib tests
+  (including proptest subtitle properties) + 5 server integration tests passed.
+- Not verified: `cargo fuzz run subtitle_convert` was not run because
+  `cargo-fuzz` and a nightly toolchain are not installed locally. To verify:
+  install `cargo-fuzz` and nightly, then run `cargo +nightly fuzz run
+  subtitle_convert -- -max_total_time=60` from the repo root and record the
+  result under `docs/reviews/phase-5/`.
+- Sources: `TASK.md` T5.2, `AGENTS.md` §5.3/§6,
+  `docs/adr/0017-subtitle-pipeline.md`, `chardetng` 1.0.0 and `encoding_rs`
+  0.8.44 docs via pinned sources.
+- Commit: this commit.
+- Next: T5.3-T5.6 playback orchestration, UI, Android plugin, and external
+  handoff; list the unrun cargo-fuzz check as a Phase 5 residual risk.
+
+## 2026-12-30 15:53 — T5.3 Tier 1 player UI — Needs human verification
+- Last job done: added the `swarm-core::PlaybackManager` session lifecycle
+  (lazy loopback server, one active session, Tier 1 open/report/control,
+  throttled resume and watched persistence, sidecar subtitle registration,
+  availability from the piece map, autoplay-next), `swarm-ipc::playback` DTOs
+  and validation, the 8 playback Tauri commands and playback stream
+  subscription (kept off the torrent delta channel), the playback projection
+  store (`state/playback.svelte.ts`), pure view helpers (`playerView.ts`), the
+  custom M3E `PlaybackOverlay.svelte` over `<video>` with piece-aware "waiting
+  for pieces" buffering and "Open externally" fallback, localized messages,
+  and the mock IPC playback mirror. ADR-0016 records the session ownership and
+  UI data flow.
+- Files: `crates/swarm-core/src/{playback.rs,core.rs,core_tests.rs}`,
+  `crates/swarm-ipc/src/playback.rs`, `apps/app/src-tauri/src/{ipc.rs,lib.rs,state.rs}`,
+  `apps/app/ui/src/lib/features/player/`,
+  `apps/app/ui/src/lib/state/playback.svelte.ts`,
+  `apps/app/ui/src/lib/ipc/{index.ts,mock.ts,bindings.ts,errors.ts}`,
+  `apps/app/ui/src/lib/i18n/messages.ts`,
+  `apps/app/ui/src/lib/format.ts`,
+  `apps/app/ui/src/lib/features/torrents/TorrentDetailsSheet.svelte`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`.
+- Verified: `cargo fmt --all -- --check` exit 0; clippy exit 0 for
+  `swarm-core`, `swarm-ipc`, `swarm-app`; `cargo test -p swarm-core
+  --all-features -j 2` 87 lib + `phase3_e2e` passed; `swarm-ipc` 29 passed;
+  `swarm-app` 8 `ipc_roundtrip` passed on final code; `just bindings-check`
+  exit 0; `pnpm test` app 23 files / 220 tests and `@swarm/ui` 13 files / 169
+  tests passed; `pnpm lint` exit 0; app typecheck 0 errors and 0 warnings;
+  production build `check-production-bundle` `OK (30 files checked, no mock
+  IPC markers)`.
+- Not verified: real-desktop Windows/macOS/Linux WebView2 playback of a legal
+  test video while downloading, track switching in the real WebView, and the
+  manual visual/accessibility design review. Steps are in
+  `docs/reviews/phase-5/README.md`.
+- Sources: `TASK.md` T5.3, `AGENTS.md` §5/§10, `docs/adr/0016-loopback-stream-server-and-players.md`,
+  generated bindings and contract tests.
+- Commit: 3ff8df5 (Rust core/IPC/shell) + 6fa9f89 (UI); evidence in the docs
+  commit that follows.
+- Next: T5.4 tier 2 player backends.
+
+## 2026-12-30 15:53 — T5.4 Tier 2 backends — Needs human verification
+- Last job done: added the `swarm-stream::player` `PlayerBackend` seam and
+  `plugins/player-android`, a Media3 Tauri mobile plugin with typed
+  load/control/track/error snapshots, label sanitization, host-side diff/state
+  tests, and no JavaScript command surface. Wired the optional backend into
+  `swarm-core` and `AppState`; Windows libmpv is deferred by ADR-0018 and the
+  Android plugin is recorded in ADR-0019. The UI renders backend-reported
+  status/availability/tracks for non-Tier 1 sessions through the shared control
+  bar.
+- Files: `crates/swarm-stream/src/player.rs`,
+  `plugins/player-android/{Cargo.toml,build.rs,src/lib.rs,android/}`,
+  `crates/swarm-core/src/playback.rs`, `apps/app/src-tauri/src/state.rs`,
+  `docs/adr/0018-windows-libmpv-deferred.md`,
+  `docs/adr/0019-android-media3-player-plugin.md`.
+- Verified: clippy exit 0 for `swarm-stream`, `swarm-core`, and
+  `tauri-plugin-player-android`; `cargo test -p tauri-plugin-player-android
+  --all-features -j 2` 5 host tests passed; `cargo test -p swarm-stream
+  --all-features -j 2` 19 lib + 5 server tests passed.
+- Not verified: Android Gradle/Kotlin compilation
+  (`just android-init && just android x86_64`) and emulator/device playback;
+  Windows libmpv intentionally deferred pending a local embedding spike.
+- Sources: `TASK.md` T5.4, `docs/adr/0004-playback-capabilities.md`,
+  `docs/adr/0018-windows-libmpv-deferred.md`,
+  `docs/adr/0019-android-media3-player-plugin.md`, Media3/Tauri plugin
+  sources consulted during implementation.
+- Commit: 3ff8df5 (Rust/plugin) + 6fa9f89 (UI).
+- Next: T5.5 playback state and playlists.
+
+## 2026-12-30 15:53 — T5.5 Playback state and playlists — Done
+- Last job done: implemented natural-sort episode playlist construction in
+  `swarm-stream::playlist` (case/number-aware ordering, media filtering,
+  duplicate handling by file index), resume-position clamping and watched
+  (≥ 90%) rules, core persistence of playback positions through the existing
+  store methods with throttling (5 s, 1 s delta, or structural change),
+  playlist snapshots with selected/tracked entries, and autoplay-next on
+  `ended` with a single ended state on the last entry. Added hermetic core and
+  stream tests plus mock IPC parity.
+- Files: `crates/swarm-stream/src/{playlist.rs,lib.rs}`,
+  `crates/swarm-core/src/{playback.rs,core_tests.rs}`, `crates/swarm-ipc/src/playback.rs`,
+  `apps/app/ui/src/lib/features/player/playerView.ts`,
+  `apps/app/ui/src/lib/ipc/mock.ts`, `apps/app/ui/src/lib/ipc/playbackMock.test.ts`.
+- Verified: `cargo test -p swarm-stream --all-features -j 2` 19 lib + 5 server
+  tests passed; `cargo test -p swarm-core --all-features -j 2` 87 lib +
+  `phase3_e2e` passed; clippy clean for `swarm-stream`, `swarm-core`,
+  `swarm-ipc`, `swarm-app`; UI Vitest 220 app tests passed; `pnpm lint`,
+  typecheck, and `just bindings-check` exit 0.
+- Not verified: real-desktop resume/autoplay across process restart; steps are
+  in `docs/reviews/phase-5/README.md`.
+- Sources: `TASK.md` T5.5, `docs/adr/0016-loopback-stream-server-and-players.md`,
+  existing `Store` playback-position schema in `crates/swarm-store`.
+- Commit: 3ff8df5 + 6fa9f89.
+- Next: T5.6 external-player handoff.
+
+## 2026-12-30 15:53 — T5.6 External-player handoff — Needs human verification
+- Last job done: added `swarm-stream::external` validated per-platform command
+  construction (`explorer.exe`, `open`, `xdg-open`) using direct `Command`
+  argument arrays with no shell interpolation, rejecting control characters,
+  leading dashes, relative paths, non-media targets, and paths outside the
+  output root. `swarm-core::external` validates an active loopback stream URL
+  or a complete local file before launch and does not close the active session;
+  `playback_external` returns only a typed handoff DTO (no local path or URL);
+  the overlay shows an "opened externally" status when fallback succeeds.
+  Tests cover command construction, local-target rules, IPC validation
+  ordering (no OS launch on rejection), and the UI fallback path.
+- Files: `crates/swarm-stream/src/{external.rs,lib.rs}`,
+  `crates/swarm-core/src/playback.rs`,
+  `crates/swarm-ipc/src/playback.rs`,
+  `apps/app/src-tauri/src/{ipc.rs,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/src/lib/features/player/PlaybackOverlay.svelte`,
+  `apps/app/ui/src/lib/state/playback.svelte.ts`.
+- Verified: clippy exit 0 for `swarm-stream`, `swarm-core`, `swarm-ipc`,
+  `swarm-app`; `swarm-stream` 19 lib + 5 server tests passed; `swarm-core` 87
+  lib + `phase3_e2e` passed; `swarm-ipc` 29 passed; `swarm-app` 8
+  `ipc_roundtrip` passed on final code; UI 220 app tests passed; `just hygiene`
+  `OK (366 files scanned)`; `just secrets` `OK (485 files scanned)`.
+- Not verified: real OS launch of a local file and loopback stream via
+  Explorer/`open`/`xdg-open`; only rejection paths were exercised in tests so
+  no external process was spawned.
+- Sources: `TASK.md` T5.6, `AGENTS.md` §5.2, `docs/adr/0016-loopback-stream-server-and-players.md`.
+- Commit: 3ff8df5 + 6fa9f89.
+- Next: update architecture/threat model/changelog/Phase 5 review, clean build
+  caches (~42.2 GB reclaimed: `target/debug`, `target/tmp`, `fuzz/target`,
+  `fuzz/Cargo.lock`), and stop at the Phase 5 gate.
+
+## 2026-12-30 19:10 — T5.4 Windows libmpv backend + Phase 5 follow-ups — In progress
+- Last job done: implemented `plugins/player-windows` (runtime-loaded
+  `libmpv-2.dll`, owned hit-test-transparent `SwarmLibmpvSurface` popup,
+  `PlayerBackend` with play/pause/seek, audio/embedded/sidecar switching,
+  track ids, error mapping, snapshot diffing, 10 unit tests), added
+  `playback_surface` (9 playback commands / 57 total), `just libmpv` +
+  `scripts/fetch-libmpv.ps1`, ADR-0020 superseding ADR-0018 and amending
+  ADR-0004; real Windows desktop verification passed (`tier1` 14/14,
+  `libmpv` 33/33, `streaming` 12/12; evidence copied to
+  `docs/reviews/phase-5/real-desktop/`); fixed WebView2 `<track>` loading with
+  exact-origin CORS echo + `<video crossorigin="anonymous">` (ADR-0016
+  amendment); fixed per-torrent rate-limit re-add tearing down streams by
+  moving vendored librqbit `Limits` into `ManagedTorrentShared` with
+  `set_ratelimits` (ADR-0013 Phase 5 amendment, new engine test); Android
+  emulator Media3 verified 24/24 on `Medium_Phone_API_36.1`
+  (`docs/reviews/phase-5/android/`): added loopback network security config,
+  sidecar exclusion/selection, `setZOrderOnTop(true)` surface fix, `FileProvider`
+  and removed temporary debug code; added 21 design-review screenshots and
+  fixed the compact Dialog long-title overflow (2-line clamp + title tooltip,
+  new `overlays.test.ts` case, 16 tests); added `e2e/phase5.spec.ts` (2
+  scenarios with axe) and synthetic fixture `tiny.webm`; added
+  `fuzz/Cargo.lock`, `fuzz/fuzz_targets/subtitle_convert.rs`, and a bounded CI
+  fuzz job (nightly-2026-12-01, cargo-fuzz 0.13.2, `cargo fetch --locked`);
+  rewrote `docs/reviews/phase-5/README.md`; updated architecture, threat
+  model, changelog, ADRs, and TASK.md statuses. Deleted the temporary
+  `crates/swarm-cli/examples/android-seed.rs`.
+- Files: `plugins/player-windows/`, `plugins/player-android/`,
+  `crates/swarm-stream/src/server.rs`, `crates/swarm-ipc/src/playback.rs`,
+  `apps/app/src-tauri/src/{ipc,lib,state}.rs`, `crates/swarm-engine/src/engine.rs`,
+  `vendor/librqbit/`, `apps/app/ui/`, `packages/ui/src/lib/components/Dialog.svelte`,
+  `fuzz/`, `.github/workflows/ci.yml`, `scripts/fetch-libmpv.ps1`, `justfile`,
+  `docs/`, `TASK.md`, `CHANGELOG.md`.
+- Verified: real-desktop `verify5.mjs` scenarios tier1 14/14, libmpv 33/33,
+  streaming 12/12; Android harness 24/24; Playwright `e2e/phase5.spec.ts` 2/2;
+  `PlaybackOverlay.test.ts` 25/25; `overlays.test.ts` 16/16;
+  `tauri-plugin-player-windows` 10/10; Gradle `:app:assembleUniversalDebug`
+  compiled the final Kotlin plugin; final full `just check` pending.
+- Not verified: local `cargo-fuzz`/nightly run (CI job pending); macOS/Linux
+  Tier 1 playback; physical Android device/non-x86_64 ABI/external intents/
+  on-screen subtitle cues (no `SubtitleView`); macOS/Linux/Android external
+  launch; direct popup input pass-through and window move/DPI; release
+  installer bundling/signing with GPLv3 libmpv notices/source offer; manual
+  screen-reader pass.
+- Sources: `TASK.md` T5.1–T5.6, `AGENTS.md` §5/§6/§10, `docs/adr/0004`, `0013`,
+  `0016`, `0017`, `0018`, `0019`, `0020`; libmpv client API headers; Win32
+  docs for `WS_EX_NOACTIVATE`/`WM_NCHITTEST`/`SetWindowPos`; Media3 1.11.2 jars
+  via `javap`; pinned shinchiro archive metadata.
+- Commit: this commit.
+- Next: run final `just check`, clean build caches/processes, commit and push
+  `phase/5-streaming`, monitor PR #6 CI (including the new fuzz job), update
+  gate record, and stop at the Phase 5 gate.
+
+## 2026-12-30 21:45 — Phase 5 CI verification and gate record — Needs human verification
+- Last job done: fixed the ESLint unused `_rect` in `mock.ts` (`void rect;`);
+  final full `just check` exited 0 (fmt, workspace clippy `-D warnings`,
+  workspace tests 370 passed / 0 failed / 0 ignored across 45 binaries,
+  bindings-check, hygiene 379 files, secrets 505 files, cargo deny, cargo audit
+  with the 2 pre-existing allowed warnings, Prettier, tokens check, ESLint,
+  typecheck, vitest 395 tests (`@swarm/ui` 13 files/170, `@swarm/app` 23
+  files/225), production build `production-bundle: OK (30 files checked, no
+  mock IPC markers)`); updated `docs/reviews/phase-5/README.md` with exact
+  counts/CI results; stopped emulator/adb/Vite/seeder processes; deleted
+  `target/debug`, `target/x86_64-linux-android`, `target/tmp`,
+  `apps/app/src-tauri/gen`, plugin Android `build/` dirs, and Phase 5 temp
+  artefacts (`phase5-verify`, `installed-base.apk`, `mpv`, `media3inspect`,
+  `libmpv-crate`, `swarm-t51`, logs; ~21.3 GB reclaimed); committed and pushed
+  `bbe86c5` on `phase/5-streaming`; updated PR #6 body; monitored GitHub
+  Actions to completion and updated TASK.md (T5.2 → Done; Phase 5 gate record).
+- Files: `apps/app/ui/src/lib/ipc/mock.ts`,
+  `docs/reviews/phase-5/README.md`, `TASK.md`, `PROGRESS.md`.
+- Verified: `just check` -> EXIT=0 on final code; `pnpm --dir apps/app/ui
+  test:e2e` Playwright Phase 5 2/2 with axe; GitHub Actions on commit
+  `bbe86c5`: push run `52786782059` and pull_request run `52786790752` both
+  completed `success`, all jobs green (`check (windows-latest)`,
+  `check (macos-latest)`, `check (ubuntu-latest)`, `msrv (1.95.0)`,
+  `gallery (axe + visual)`, `android (x86_64 debug APK)`,
+  `fuzz (subtitle_convert)` — the fuzz job ran nightly-2026-12-01 +
+  cargo-fuzz 0.13.2 `subtitle_convert` for 60 s and passed).
+- Not verified: local `cargo-fuzz`/nightly run (no local install; covered by
+  CI); macOS/Linux Tier 1 playback; physical Android device/non-x86_64
+  ABI/external intents/on-screen subtitle cues (no `SubtitleView`);
+  macOS/Linux/Android external handoff; direct libmpv popup input pass-through
+  and moving the window across monitors/DPI; release installer bundling,
+  signing, and GPLv3 notices/source offer for `libmpv-2.dll`; manual
+  screen-reader/keyboard pass; Phase 4 carry-over live Prowlarr/Torznab and
+  screen-reader checks. Exact human steps are in
+  `docs/reviews/phase-5/README.md` and
+  `docs/reviews/phase-4/README.md`.
+- Sources: `TASK.md` T5.1–T5.6, `AGENTS.md` §5/§6/§10/§12/§16,
+  `docs/reviews/phase-5/README.md`, GitHub Actions REST API for PR #6 runs.
+- Commit: this commit (follow-up docs/status commit after `bbe86c5`).
+- Next: stop at the Phase 5 gate and await explicit human approval; Phase 6 is
+  not started.
+
+## 2026-12-30 21:59 — Phase 5 post-push Playwright correction — Needs human verification
+- Last job done: corrected the Phase 5 review's Playwright claim after
+  re-running `pnpm --dir apps/app/ui test:e2e` on final code: Chromium project
+  50/50 passed (including `phase5.spec.ts` 2/2 with axe), but the local
+  `performance` project's 2,000-row 60 fps scroll test failed on this shared
+  Windows host (20.37 ms avg full run; 18.50 ms avg isolated rerun vs 17.5 ms
+  budget). The CI `gallery (axe + visual)` job runs the same command and passed
+  on Ubuntu on `bbe86c5` (run 52786790752) and `0dd51ba` (run 52789684172);
+  threshold unchanged. Also recorded follow-up CI runs on `0dd51ba` (push
+  52789677093, pull_request 52789684172, all seven jobs green) and cleaned the
+  final 2.6 GB `target/debug` (total Phase 5 cleanup ~23.9 GB).
+- Files: `docs/reviews/phase-5/README.md`, `PROGRESS.md`.
+- Verified: `pnpm --dir apps/app/ui test:e2e` -> Chromium 50 passed,
+  performance scroll test failed locally (metrics above); CI runs
+  `52789677093`/`52789684172` success on all jobs.
+- Not verified: same remaining human items as the 21:45 entry; local
+  performance threshold variance remains an environment observation (CI green).
+- Sources: local Playwright output, GitHub Actions REST API for
+  `0dd51ba`, `apps/app/ui/e2e/performance.spec.ts`.
+- Commit: this commit.
+- Next: stop at the Phase 5 gate and await explicit human approval; Phase 6 is
+  not started.
+
+## 2026-12-30 22:10 — Phase 5 approval and T7.2 acceptance update — In progress
+- Last job done: recorded explicit human approval of Phase 5 (including ADR-0020
+  GPL-3.0-or-later + libmpv notices + source offer; exact pinned `libmpv-2.dll`
+  build obligations to verify before packaging). Added on-screen Android
+  subtitle rendering to T7.2 acceptance criteria in `TASK.md`; noted here that
+  it is NOT implemented yet (no `SubtitleView`/cue overlay exists in
+  `plugins/player-android` or the UI; Android subtitle selection currently
+  relies on Media3 track selection without on-screen cue rendering).
+- Files: `TASK.md`, `PROGRESS.md`.
+- Verified: documentation-only edit (no code changed).
+- Not verified: on-screen Android subtitle rendering remains unimplemented and
+  belongs to T7.2 (Phase 7, not started).
+- Sources: human approval message; `TASK.md` T7.2; `plugins/player-android`.
+- Commit: this commit.
+- Next: merge PR #6 through GitHub, update local `main`, create Phase 6 branch
+  and begin T6.1.

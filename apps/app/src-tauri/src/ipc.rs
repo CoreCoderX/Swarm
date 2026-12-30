@@ -12,8 +12,15 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use specta_typescript::Typescript;
-use swarm_core::{Core, CoreEvent, FileSelection, SpeedLimits};
+use swarm_core::{Core, CoreEvent, ExternalHandoff, FileSelection, SpeedLimits};
 use swarm_domain::{AppError, FileIndex, InfoHash, Rate, Secret};
+use swarm_ipc::playback::{
+    CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, ExternalHandoffDto,
+    MESSAGE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, PlaybackControlDto, PlaybackPlaylistEntryDto,
+    PlaybackReportDto, PlaybackSnapshotDto, PlaybackStreamEvent, PlaybackSurfaceRectDto,
+    control_from_dto, external_handoff_to_dto, parse_external_source, playlist_entry_to_dto,
+    progress_to_dto, report_from_dto, snapshot_to_dto,
+};
 use swarm_ipc::search::{
     ConnectionInfoDto, SearchProviderInfoDto, SearchRequestDto, SearchResponseDto,
     SearchSettingsDto, connection_info_to_dto, parse_provider, search_provider_info_to_dto,
@@ -107,6 +114,15 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             search_clear_torznab_key,
             search_test_prowlarr,
             search_test_torznab,
+            playback_subscribe,
+            playback_playlist,
+            playback_open,
+            playback_close,
+            playback_control,
+            playback_report,
+            playback_state,
+            playback_external,
+            playback_surface,
         ])
         // `AppError` is the error arm of every `Result`, and the default
         // `Throw` error mode does not render error types on its own. Exporting
@@ -114,6 +130,8 @@ pub fn builder<R: Runtime>() -> Builder<R> {
         .typ::<AppError>()
         .typ::<CoreStreamEvent>()
         .typ::<EventEnvelope<CoreStreamEvent>>()
+        .typ::<PlaybackStreamEvent>()
+        .typ::<EventEnvelope<PlaybackStreamEvent>>()
         .constant("IPC_PROTOCOL_VERSION", IPC_PROTOCOL_VERSION)
 }
 
@@ -250,14 +268,33 @@ fn spawn_core_forwarder(
 ) {
     tauri::async_runtime::spawn(async move {
         let mut seq: u64 = 1;
-        loop {
-            match events.recv().await {
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+        'outer: loop {
+            // Playback events only matter to the playback channel; a burst of
+            // them must not trigger a full torrent-list reload here. A lagged
+            // receiver still refreshes because torrent events may have been
+            // dropped from the broadcast ring.
+            let mut refresh = match events.recv().await {
+                Ok(event) => !is_playback_event(&event),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
+            };
             // Coalesce bursts: every write triggers at most one delta computed
             // from the authoritative list after draining queued events.
-            while events.try_recv().is_ok() {}
+            loop {
+                match events.try_recv() {
+                    Ok(event) => {
+                        if !is_playback_event(&event) {
+                            refresh = true;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
+                    Err(tokio::sync::broadcast::error::TryRecvError::Closed) => break 'outer,
+                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => refresh = true,
+                }
+            }
+            if !refresh {
+                continue;
+            }
             let Ok(snapshots) = core.list().await else {
                 continue;
             };
@@ -292,6 +329,13 @@ fn spawn_core_forwarder(
             }
         }
     });
+}
+
+fn is_playback_event(event: &CoreEvent) -> bool {
+    matches!(
+        event,
+        CoreEvent::PlaybackChanged { .. } | CoreEvent::PlaybackProgress { .. }
+    )
 }
 
 /// Returns aggregate session statistics and speed history.
@@ -1199,6 +1243,316 @@ pub async fn search_test_torznab(
         .await
         .map_err(|error| core_error(&error))?;
     Ok(connection_info_to_dto(&info))
+}
+
+/// Subscribes to playback changes and progress: sends an initial snapshot
+/// (seq 1) on the channel and returns it, then forwards core playback events.
+///
+/// # Errors
+///
+/// Returns the core error envelope when state cannot be read, or `internal`
+/// when the snapshot cannot be delivered.
+#[tauri::command]
+pub async fn playback_subscribe(
+    state: State<'_, AppState>,
+    on_event: Channel<EventEnvelope<PlaybackStreamEvent>>,
+) -> Result<Option<PlaybackSnapshotDto>, AppError> {
+    let core = Arc::clone(state.core());
+    // Subscribe before reading state so no change between the snapshot and the
+    // forwarder loop is lost.
+    let receiver = core.subscribe();
+    let snapshot = core
+        .playback_state()
+        .await
+        .map_err(|error| core_error(&error))?;
+    let initial = snapshot.as_ref().map(snapshot_to_dto);
+    let envelope = EventEnvelope::new(
+        1,
+        current_time_ms(),
+        PlaybackStreamEvent::Snapshot {
+            snapshot: initial.clone(),
+        },
+    );
+    on_event
+        .send(envelope)
+        .map_err(|_| AppError::internal("channel_send"))?;
+    spawn_playback_forwarder(core, on_event, receiver);
+    Ok(initial)
+}
+
+fn spawn_playback_forwarder(
+    core: Arc<Core>,
+    channel: Channel<EventEnvelope<PlaybackStreamEvent>>,
+    mut events: tokio::sync::broadcast::Receiver<CoreEvent>,
+) {
+    tauri::async_runtime::spawn(async move {
+        let mut seq: u64 = 1;
+        loop {
+            let payload = match events.recv().await {
+                Ok(event) => playback_stream_event(event),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    // Recover from missed events with an authoritative state
+                    // read rather than replaying stale deltas.
+                    let Ok(snapshot) = core.playback_state().await else {
+                        continue;
+                    };
+                    Some(PlaybackStreamEvent::Changed {
+                        snapshot: snapshot.as_ref().map(snapshot_to_dto),
+                        at_ms: current_time_ms(),
+                    })
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
+            let Some(payload) = payload else {
+                continue;
+            };
+            seq = seq.saturating_add(1);
+            let envelope = EventEnvelope::new(seq, current_time_ms(), payload);
+            if channel.send(envelope).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn playback_stream_event(event: CoreEvent) -> Option<PlaybackStreamEvent> {
+    match event {
+        CoreEvent::PlaybackChanged { snapshot, at_ms } => Some(PlaybackStreamEvent::Changed {
+            snapshot: snapshot.as_deref().map(snapshot_to_dto),
+            at_ms,
+        }),
+        CoreEvent::PlaybackProgress { progress, at_ms } => Some(PlaybackStreamEvent::Progress {
+            progress: progress_to_dto(&progress),
+            at_ms,
+        }),
+        _ => None,
+    }
+}
+
+/// Lists the playable media playlist for a torrent in natural episode order.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or playback error envelopes.
+#[tauri::command]
+pub async fn playback_playlist(
+    state: State<'_, AppState>,
+    info_hash: String,
+) -> Result<Vec<PlaybackPlaylistEntryDto>, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let entries = state
+        .core()
+        .playback_playlist(hash)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(entries.iter().map(playlist_entry_to_dto).collect())
+}
+
+/// Opens a playback session for one file, persisting any previous session.
+///
+/// # Errors
+///
+/// Returns validation, `torrent_not_found`, or playback error envelopes.
+#[tauri::command]
+pub async fn playback_open(
+    state: State<'_, AppState>,
+    info_hash: String,
+    file_index: u32,
+    autoplay: bool,
+) -> Result<PlaybackSnapshotDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let snapshot = state
+        .core()
+        .playback_open(hash, FileIndex::new(file_index), autoplay)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(snapshot_to_dto(&snapshot))
+}
+
+/// Closes the active playback session and persists its position.
+///
+/// # Errors
+///
+/// Returns the playback error envelope when the session cannot be persisted.
+#[tauri::command]
+pub async fn playback_close(state: State<'_, AppState>) -> Result<(), AppError> {
+    state
+        .core()
+        .playback_close()
+        .await
+        .map_err(|error| core_error(&error))
+}
+
+/// Dispatches a playback control intent to the active session.
+///
+/// # Errors
+///
+/// Returns `playback_not_active`, validation, or player error envelopes.
+#[tauri::command]
+pub async fn playback_control(
+    state: State<'_, AppState>,
+    control: PlaybackControlDto,
+) -> Result<PlaybackSnapshotDto, AppError> {
+    let snapshot = state
+        .core()
+        .playback_control(control_from_dto(control))
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(snapshot_to_dto(&snapshot))
+}
+
+/// Applies a Tier 1 UI telemetry report for the active playback session.
+///
+/// # Errors
+///
+/// Returns validation or playback error envelopes.
+#[tauri::command]
+pub async fn playback_report(
+    state: State<'_, AppState>,
+    report: PlaybackReportDto,
+) -> Result<Option<PlaybackSnapshotDto>, AppError> {
+    let report = report_from_dto(report)?;
+    let snapshot = state
+        .core()
+        .playback_report(report)
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(snapshot.as_ref().map(snapshot_to_dto))
+}
+
+/// Returns the active playback snapshot, if any.
+///
+/// # Errors
+///
+/// Returns the core error envelope when the core is shutting down.
+#[tauri::command]
+pub async fn playback_state(
+    state: State<'_, AppState>,
+) -> Result<Option<PlaybackSnapshotDto>, AppError> {
+    let snapshot = state
+        .core()
+        .playback_state()
+        .await
+        .map_err(|error| core_error(&error))?;
+    Ok(snapshot.as_ref().map(snapshot_to_dto))
+}
+
+/// Validates and launches an external-player handoff for one torrent file.
+///
+/// The core validates the target; this command only forwards the validated
+/// target to the platform launcher. The local path or loopback URL is never
+/// returned to the WebView.
+///
+/// # Errors
+///
+/// Returns validation, `playback_external_rejected`, or
+/// `playback_external_launch_failed` error envelopes.
+#[tauri::command]
+pub async fn playback_external(
+    state: State<'_, AppState>,
+    info_hash: String,
+    file_index: u32,
+    source: String,
+) -> Result<ExternalHandoffDto, AppError> {
+    let hash = parse_info_hash(&info_hash)?;
+    let source = parse_external_source(&source)?;
+    let handoff = state
+        .core()
+        .playback_external(hash, FileIndex::new(file_index), source)
+        .await
+        .map_err(|error| core_error(&error))?;
+    launch_external(&state, &handoff).await?;
+    Ok(external_handoff_to_dto(&handoff))
+}
+
+/// Reports the UI placeholder rectangle for the native Windows libmpv surface.
+///
+/// `rect` is in CSS pixels relative to the WebView viewport; `null` hides the
+/// native surface. The command is a no-op when no Windows player was injected
+/// (missing `libmpv-2.dll`, Tier 1 playback, Android, macOS, Linux).
+#[tauri::command]
+// Tauri's command extractor implements `CommandArg` only for owned
+// `State<'_, T>` (tauri 2.13.1 `src/state.rs`), not `&State`; the value is a
+// borrowed guard so pass-by-value is required here.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri CommandArg is implemented for owned State<'_, AppState>, not &State"
+)]
+pub fn playback_surface(state: State<'_, AppState>, rect: Option<PlaybackSurfaceRectDto>) {
+    let Some(player) = state.windows_player() else {
+        return;
+    };
+    player.set_surface(rect.map(|rect| tauri_plugin_player_windows::SurfaceRect {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+    }));
+}
+
+fn external_launch_failed(rule: &str) -> AppError {
+    AppError::new(
+        CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED,
+        MESSAGE_PLAYBACK_EXTERNAL_LAUNCH_FAILED,
+    )
+    .with_detail("rule", rule)
+}
+
+#[cfg(not(target_os = "android"))]
+async fn launch_external(
+    _state: &State<'_, AppState>,
+    handoff: &ExternalHandoff,
+) -> Result<(), AppError> {
+    let command = swarm_stream::build_external_command(&handoff.target)
+        .map_err(|error| external_launch_failed(error.rule()))?;
+    tauri::async_runtime::spawn_blocking(move || run_external_command(command))
+        .await
+        .map_err(|_| external_launch_failed("blocking_failed"))?
+}
+
+#[cfg(not(target_os = "android"))]
+fn run_external_command(mut command: std::process::Command) -> Result<(), AppError> {
+    let child = command
+        .spawn()
+        .map_err(|_| external_launch_failed("spawn_failed"))?;
+    // `explorer.exe` commonly exits with status 1 after handing the target to
+    // the shell broker, so on Windows a successful spawn is the launch result.
+    #[cfg(target_os = "windows")]
+    {
+        drop(child);
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut child = child;
+        let status = child
+            .wait()
+            .map_err(|_| external_launch_failed("wait_failed"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(external_launch_failed("wait_failed"))
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+async fn launch_external(
+    state: &State<'_, AppState>,
+    handoff: &ExternalHandoff,
+) -> Result<(), AppError> {
+    let Some(player) = state.player() else {
+        return Err(external_launch_failed("unsupported_platform"));
+    };
+    let Some(argument) = handoff.target.argument_str() else {
+        return Err(external_launch_failed("invalid_character"));
+    };
+    let result = if handoff.target.is_loopback_url() {
+        player.open_external_url(argument).await
+    } else {
+        player.open_external_path(argument).await
+    };
+    result.map_err(|error| external_launch_failed(&error.code))
 }
 
 fn current_time_ms() -> u64 {

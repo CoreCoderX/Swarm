@@ -16,12 +16,14 @@
     type RadioOption,
   } from "@swarm/ui";
 
+  import PlaybackOverlay from "#lib/features/player/PlaybackOverlay.svelte";
   import ErrorToastHost from "#lib/features/shell/ErrorToastHost.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
   import { getSettings, toAppError } from "#lib/ipc/index.ts";
   import { windowSizeClass } from "#lib/layout/windowSize.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
+  import { playback } from "#lib/state/playback.svelte.ts";
   import { applyPersistedAppearance, persistAppearance } from "#lib/state/uiAppearance.ts";
 
   const { children } = $props();
@@ -47,6 +49,7 @@
 
   onMount(() => {
     let cancelled = false;
+    void playback.start();
     void getSettings()
       .then((settings) => {
         if (!cancelled) {
@@ -60,6 +63,7 @@
       });
     return () => {
       cancelled = true;
+      playback.stop();
     };
   });
 
@@ -251,6 +255,7 @@
     </div>
   </SideSheet>
 
+  <PlaybackOverlay />
   <ErrorToastHost />
 </div>
 

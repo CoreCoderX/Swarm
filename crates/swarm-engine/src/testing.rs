@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bytes::Bytes;
+use librqbit::limits::LimitsConfig;
 use librqbit::spawn_utils::BlockingSpawner;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, ListenerMode,
@@ -39,7 +40,17 @@ use tokio::sync::broadcast;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use crate::{EngineEvent, TorrentEngine, TorrentSummary};
+use crate::{EngineEvent, TorrentEngine, TorrentStream, TorrentSummary};
+
+/// Creates an in-memory [`TorrentStream`] over `bytes` for engine fakes in
+/// unit and integration tests.
+///
+/// The stream supports `AsyncRead` and `AsyncSeek` from byte zero; it performs
+/// no piece waiting and never touches the filesystem.
+#[must_use]
+pub fn memory_stream(bytes: impl Into<Bytes>) -> TorrentStream {
+    TorrentStream::new(std::io::Cursor::new(bytes.into()))
+}
 
 /// One kibibyte in bytes.
 pub const KIB: u64 = 1_024;
@@ -987,6 +998,17 @@ impl TestSeeder {
     /// torrent was created, or the directory holding a single-file torrent's
     /// file).
     pub async fn start(torrent_bytes: Bytes, content_dir: &Path) -> Result<Self, TestingError> {
+        Self::start_with_upload_limit(torrent_bytes, content_dir, None).await
+    }
+
+    /// Starts a loopback-only seeder whose upload rate is capped at
+    /// `upload_bps` bytes per second, emulating a slow swarm for streaming
+    /// prioritization tests.
+    pub async fn start_with_upload_limit(
+        torrent_bytes: Bytes,
+        content_dir: &Path,
+        upload_bps: Option<u32>,
+    ) -> Result<Self, TestingError> {
         std::fs::create_dir_all(content_dir).map_err(|source| TestingError::Io {
             operation: "create seeder content directory",
             source,
@@ -1003,6 +1025,10 @@ impl TestSeeder {
                 max_pending_incoming_handshake_checks: 4_096,
                 ..ListenerOptions::default()
             }),
+            ratelimits: LimitsConfig {
+                upload_bps: upload_bps.and_then(std::num::NonZeroU32::new),
+                download_bps: None,
+            },
             cancellation_token: Some(shutdown.clone()),
             ..SessionOptions::default()
         };

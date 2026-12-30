@@ -92,6 +92,10 @@ dev:
 build:
     pnpm --dir apps/app exec tauri build
 
+# Fetch and verify the pinned libmpv-2.dll into apps/app/src-tauri/resources (Windows).
+libmpv:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-libmpv.ps1
+
 # Regenerate the gitignored Android project under apps/app/src-tauri/gen/android.
 # Run this once after a clean clone (requires ANDROID_HOME, NDK_HOME and JAVA_HOME).
 android-init:

@@ -1,0 +1,338 @@
+{
+  "when": "2026-12-30T14:32:58.367Z",
+  "total": 24,
+  "failures": 0,
+  "results": [
+    {
+      "name": "new torrent added",
+      "ok": true,
+      "detail": "d4a4d539adf540cbb4b05fa00f6a7a7f164a0e17"
+    },
+    {
+      "name": "new torrent downloaded",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "progressBytes": 401930,
+        "totalBytes": 401930
+      }
+    },
+    {
+      "name": "mkv file present",
+      "ok": true,
+      "detail": {
+        "mkv": 2
+      }
+    },
+    {
+      "name": "playback opened with android_media3",
+      "ok": true,
+      "detail": "android_media3"
+    },
+    {
+      "name": "status playing",
+      "ok": true
+    },
+    {
+      "name": "duration ~8003ms",
+      "ok": true,
+      "detail": 8003
+    },
+    {
+      "name": "position advances",
+      "ok": true,
+      "detail": {
+        "from": 3,
+        "to": 1579
+      }
+    },
+    {
+      "name": "pause accepted",
+      "ok": true,
+      "detail": {
+        "backend": "android_media3",
+        "status": "paused",
+        "pos": 2684,
+        "dur": 8003,
+        "error": null,
+        "infoHash": "d4a4d539adf540cbb4b05fa00f6a7a7f164a0e17",
+        "fileIndex": 2,
+        "title": "episode-01.mkv",
+        "subtitles": [
+          {
+            "id": "sidecar-0",
+            "label": "en",
+            "language": "en",
+            "selected": false
+          },
+          {
+            "id": "sidecar-1",
+            "label": "fr",
+            "language": "fr",
+            "selected": false
+          }
+        ],
+        "tracks": [
+          {
+            "id": "video-0-0",
+            "kind": "video",
+            "label": "und",
+            "lang": "und",
+            "selected": true,
+            "supported": true
+          },
+          {
+            "id": "audio-1-0",
+            "kind": "audio",
+            "label": "English 440Hz",
+            "lang": "en",
+            "selected": true,
+            "supported": true
+          },
+          {
+            "id": "audio-2-0",
+            "kind": "audio",
+            "label": "Francais 660Hz",
+            "lang": "fr",
+            "selected": false,
+            "supported": true
+          },
+          {
+            "id": "subtitle-3-0",
+            "kind": "subtitle",
+            "label": "Embedded English",
+            "lang": "en",
+            "selected": true,
+            "supported": true
+          },
+          {
+            "id": "subtitle-4-0",
+            "kind": "subtitle",
+            "label": "Embedded Francais",
+            "lang": "fr",
+            "selected": false,
+            "supported": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "pause holds position",
+      "ok": true,
+      "detail": "paused"
+    },
+    {
+      "name": "paused position frozen",
+      "ok": true,
+      "detail": {
+        "posPaused": 3163,
+        "now": 3163
+      }
+    },
+    {
+      "name": "play resumes from pause",
+      "ok": true,
+      "detail": {
+        "status": "playing",
+        "posPaused": 3163,
+        "now": 3830
+      }
+    },
+    {
+      "name": "seek to 5.2s",
+      "ok": true,
+      "detail": {
+        "status": "playing",
+        "pos": 5661
+      }
+    },
+    {
+      "name": "French audio track reported",
+      "ok": true,
+      "detail": [
+        {
+          "id": "audio-1-0",
+          "kind": "audio",
+          "label": "English 440Hz",
+          "language": "en",
+          "codec": "audio/vorbis",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "audio-2-0",
+          "kind": "audio",
+          "label": "Francais 660Hz",
+          "language": "fr",
+          "codec": "audio/vorbis",
+          "selected": false,
+          "supported": true
+        }
+      ]
+    },
+    {
+      "name": "French audio selected",
+      "ok": true,
+      "detail": ["audio-2-0"]
+    },
+    {
+      "name": "embedded French subtitle reported",
+      "ok": true,
+      "detail": [
+        {
+          "id": "subtitle-3-0",
+          "kind": "subtitle",
+          "label": "Embedded English",
+          "language": "en",
+          "codec": "application/x-subrip",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "subtitle-4-0",
+          "kind": "subtitle",
+          "label": "Embedded Francais",
+          "language": "fr",
+          "codec": "application/x-subrip",
+          "selected": false,
+          "supported": true
+        }
+      ]
+    },
+    {
+      "name": "tracks exclude sidecars and have 5 entries",
+      "ok": true,
+      "detail": [
+        {
+          "id": "video-0-0",
+          "kind": "video",
+          "label": "und",
+          "lang": "und",
+          "codec": "video/x-vnd.on2.vp8"
+        },
+        {
+          "id": "audio-1-0",
+          "kind": "audio",
+          "label": "English 440Hz",
+          "lang": "en",
+          "codec": "audio/vorbis"
+        },
+        {
+          "id": "audio-2-0",
+          "kind": "audio",
+          "label": "Francais 660Hz",
+          "lang": "fr",
+          "codec": "audio/vorbis"
+        },
+        {
+          "id": "subtitle-3-0",
+          "kind": "subtitle",
+          "label": "Embedded English",
+          "lang": "en",
+          "codec": "application/x-subrip"
+        },
+        {
+          "id": "subtitle-4-0",
+          "kind": "subtitle",
+          "label": "Embedded Francais",
+          "lang": "fr",
+          "codec": "application/x-subrip"
+        }
+      ]
+    },
+    {
+      "name": "embedded French subtitle selected",
+      "ok": true,
+      "detail": ["subtitle-4-0"]
+    },
+    {
+      "name": "two sidecar subtitles listed",
+      "ok": true,
+      "detail": [
+        {
+          "id": "sidecar-0",
+          "label": "en",
+          "lang": "en"
+        },
+        {
+          "id": "sidecar-1",
+          "label": "fr",
+          "lang": "fr"
+        }
+      ]
+    },
+    {
+      "name": "sidecar subtitle selected",
+      "ok": true,
+      "detail": [
+        {
+          "id": "sidecar-0",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:46731/subtitle/71059e075a82945af445c3913cb4d83f0599435ea7a25e2fe38f80622b084040",
+          "selected": true
+        },
+        {
+          "id": "sidecar-1",
+          "label": "fr",
+          "language": "fr",
+          "url": "http://127.0.0.1:46731/subtitle/508fdf498e59988d7bb70a3bf4a26696f6cc0f65c32c876c630db32445a86fcd",
+          "selected": false
+        }
+      ]
+    },
+    {
+      "name": "sidecar selection not reported as track",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "subtitles disabled",
+      "ok": true,
+      "detail": {
+        "tracks": [],
+        "subtitles": [
+          {
+            "id": "sidecar-0",
+            "label": "en",
+            "language": "en",
+            "url": "http://127.0.0.1:46731/subtitle/71059e075a82945af445c3913cb4d83f0599435ea7a25e2fe38f80622b084040",
+            "selected": false
+          },
+          {
+            "id": "sidecar-1",
+            "label": "fr",
+            "language": "fr",
+            "url": "http://127.0.0.1:46731/subtitle/508fdf498e59988d7bb70a3bf4a26696f6cc0f65c32c876c630db32445a86fcd",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "ended at duration",
+      "ok": true,
+      "detail": {
+        "status": "ended",
+        "pos": 8003,
+        "dur": 8003
+      }
+    },
+    {
+      "name": "playback closed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "surface view removed after close",
+      "ok": true,
+      "detail": [
+        "RequestedLayerState{dev.swarm.client/dev.swarm.client.MainActivity#223 parentId=222}",
+        "RequestedLayerState{8748ef5 ActivityRecordInputSink dev.swarm.client/.MainActivity#221 parentId=215 z=-2147483648}",
+        "RequestedLayerState{ActivityRecord{61715594 u0 dev.swarm.client/.MainActivity t29}#215 parentId=214}",
+        "RequestedLayerState{7effb4a dev.swarm.client/dev.swarm.client.MainActivity#222 parentId=215}",
+        "RequestedLayerState{Bounds for - dev.swarm.client/dev.swarm.client.MainActivity#229 parentId=223}"
+      ]
+    }
+  ]
+}

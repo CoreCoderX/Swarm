@@ -385,7 +385,7 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 ### Phase 5 — Streaming and playback
 
 **T5.1 Loopback stream server** (P0, 4d) — `swarm-stream`
-- Bind `127.0.0.1` on a random port; per-session unguessable token in the path; strict `Host` check (anti DNS-rebinding); no CORS; correct `Range`/`206`/`416`/`Content-Type`/`Accept-Ranges`; backpressure; cancels on client disconnect.
+- Bind `127.0.0.1` on a random port; per-session unguessable token in the path; strict `Host` check (anti DNS-rebinding); no permissive CORS (missing `Origin` allowed; a single validated loopback/Tauri origin gets an exact `Access-Control-Allow-Origin` echo with `Vary: Origin` for media/track fetches, no wildcard or credentials; duplicate/bad origins rejected); correct `Range`/`206`/`416`/`Content-Type`/`Accept-Ranges`; backpressure; cancels on client disconnect.
 - Engine `open_stream` drives piece prioritization (play cursor + read-ahead window + tail pieces for containers that need an index at the end).
 - Accept: seek-heavy tests against a slow simulated swarm; no stalls on forward seeks into undownloaded regions beyond the expected wait; server rejects requests without a valid token/host.
 
@@ -406,7 +406,7 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 ### Phase 7 — Android
 
 **T7.1 Android platform plugin** (P0, 6d): foreground service + notification actions, Android Keystore-backed `SecretStore`, wake/Wi-Fi locks as justified by T0.3, storage backend (per ADR-0003), runtime permissions, "Wi-Fi only" and battery-aware settings.
-**T7.2 Mobile UX** (P0, 6d): compact layouts, bottom navigation, sheets instead of dialogs, predictive back, share-sheet and `magnet:` intent handling, edge-to-edge, system dynamic color.
+**T7.2 Mobile UX** (P0, 6d): compact layouts, bottom navigation, sheets instead of dialogs, predictive back, share-sheet and `magnet:` intent handling, edge-to-edge, system dynamic color, on-screen Android subtitle rendering (subtitle cues rendered in the app over the Media3 player).
 **T7.3 Mobile hardening** (P0, 4d): process-death recovery, low-storage handling, Doze behavior, emulator smoke tests in CI, APK/AAB size budget.
 **T7.4 Release** (P1, 3d): signed AAB/APK, F-Droid metadata (no proprietary deps), store-listing text that does not promote infringement.
 
@@ -466,12 +466,12 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T4.4 | Done |
 | T4.5 | Done |
 | T4.6 | Not started |
-| T5.1 | Not started |
-| T5.2 | Not started |
-| T5.3 | Not started |
-| T5.4 | Not started |
-| T5.5 | Not started |
-| T5.6 | Not started |
+| T5.1 | Done |
+| T5.2 | Done |
+| T5.3 | Done |
+| T5.4 | Done |
+| T5.5 | Done |
+| T5.6 | Needs human verification |
 | T6.1 | Not started |
 | T6.2 | Not started |
 | T6.3 | Not started |
@@ -492,7 +492,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 2 | Approved (2026-12-29; owner's conditional approval satisfied — real-desktop review defects fixed and verified, CI run 52397634313 green; ADR-0012 flagged for explicit human sign-off) |
 | Phase 3 | Approved (2026-12-29; CI run 52496841471 green on all six jobs on ebe2bf0; real-desktop Windows rerun 75/75 in docs/reviews/phase-3; ADR-0013 and ADR-0012 accepted with no accepted privacy, security, or data-loss risk; manual screen-reader testing remains Needs human verification) |
 | Phase 4 | Approved (2026-12-30; commit 28ada6c CI runs 52587242087/52587252782 green on all six jobs; real-desktop Windows Internet Archive search + peerless web-seed download 31/31 in docs/reviews/phase-4; Search/Settings design review 30 screenshots with fixes; live Prowlarr/Torznab and manual screen-reader testing remain Needs human verification; T4.6 not started) |
-| Phase 5 | Pending |
+| Phase 5 | Approved (2026-12-30; owner confirmed Windows playback works; ADR-0020 GPL-3.0-or-later + libmpv notices + source offer accepted, exact pinned DLL obligations to verify before packaging; CI runs 52786782059/52786790752/52789677093/52789684172 green on all seven jobs including fuzz on bbe86c5/0dd51ba/0fb9669; real-desktop Windows 14/14+33/33+12/12 and Android emulator 24/24 evidence in docs/reviews/phase-5; remaining NHV: macOS/Linux Tier 1, physical Android device/non-x86_64/external intents/on-screen subtitle cues (now required in T7.2), macOS/Linux/Android external handoff, direct libmpv popup input/window move/DPI, release DLL bundling/GPLv3 notices, manual screen-reader pass, Phase 4 carry-over) |
 | Phase 6 | Pending |
 | Phase 7 | Pending |
 | Phase 9 | Pending |

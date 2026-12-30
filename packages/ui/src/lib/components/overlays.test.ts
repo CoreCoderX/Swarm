@@ -188,6 +188,13 @@ describe("Dialog", () => {
     trigger.remove();
   });
 
+  it("keeps very long titles accessible in full while the visual title is clamped", () => {
+    const longTitle = "Series.S01E01." + "very-long-segment-".repeat(8);
+    render(Dialog, { props: { ...dialogProps(), title: longTitle } });
+    const heading = screen.getByRole("heading", { level: 2, name: longTitle });
+    expect(heading).toHaveAttribute("title", longTitle);
+  });
+
   it("supports non-dismissible alert dialogs", async () => {
     const onclose = vi.fn();
     render(Dialog, {

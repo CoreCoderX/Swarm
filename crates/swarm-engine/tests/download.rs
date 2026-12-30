@@ -6,16 +6,17 @@
 mod common;
 
 use std::io::SeekFrom;
+use std::time::Duration;
 
 use common::{SHORT_WAIT, WAIT, loopback_config, start_engine, u32_from};
-use swarm_domain::{Bytes as DomainBytes, FileIndex};
+use swarm_domain::{Bytes as DomainBytes, FileIndex, Rate};
 use swarm_engine::testing::{
-    KIB, TestSeeder, TestServer, TestingError, create_torrent_bytes, file_matches_pattern,
+    KIB, MIB, TestSeeder, TestServer, TestingError, create_torrent_bytes, file_matches_pattern,
     fill_pattern, recv_event, sha256_file, verify_hash, wait_for_completion, wait_for_pattern_file,
     wait_for_summary, write_pattern_file,
 };
 use swarm_engine::{
-    AddOptions, EngineError, EngineEvent, FileSelection, LibrqbitEngine, TorrentEngine,
+    AddOptions, EngineError, EngineEvent, FileSelection, LibrqbitEngine, RateLimits, TorrentEngine,
     TorrentSource, TorrentSummary,
 };
 use tempfile::TempDir;
@@ -522,6 +523,97 @@ async fn set_file_selection_updates_downloads_and_restores_all_files() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_stream_survives_per_torrent_rate_limit_change() -> Result<(), TestingError> {
+    let workspace = TempDir::new().expect("temp workspace");
+    let seed_dir = workspace.path().join("seed");
+    let file_name = "live-stream.bin";
+    let len = 2 * MIB;
+    let seed = 421_u64;
+    write_pattern_file(&seed_dir.join(file_name), len, seed)?;
+
+    let mut server = TestServer::start().await?;
+    let tracker = server.tracker_url("rate-limit-stream");
+    let torrent = create_torrent_bytes(
+        &seed_dir.join(file_name),
+        None,
+        vec![tracker],
+        u32_from(64 * KIB),
+    )
+    .await?;
+    let mut seeder = TestSeeder::start(torrent.bytes.clone(), &torrent.output_folder).await?;
+    server.set_peers(
+        &TestServer::tracker_route("rate-limit-stream"),
+        vec![seeder.listen_addr()],
+    )?;
+
+    let download_root = workspace.path().join("downloads");
+    let engine = start_engine(loopback_config(&download_root)).await;
+    engine
+        .add(
+            TorrentSource::TorrentFile(torrent.bytes.to_vec()),
+            AddOptions {
+                rate_limits: RateLimits::new(Rate::new(64 * KIB), Rate::ZERO),
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .expect("stream add succeeds");
+
+    let expected_len = usize::try_from(len).expect("length fits usize");
+    let mut expected = vec![0_u8; expected_len];
+    fill_pattern(seed, 0, &mut expected);
+
+    let mut stream = engine
+        .open_stream(torrent.info_hash, FileIndex::new(0))
+        .await
+        .expect("open file stream");
+    let mut first = vec![0_u8; usize::try_from(64 * KIB).expect("piece fits usize")];
+    tokio::time::timeout(SHORT_WAIT, stream.read_exact(&mut first))
+        .await
+        .expect("first piece read within deadline")
+        .expect("first piece read succeeds");
+    assert_eq!(
+        first.as_slice(),
+        expected.get(..first.len()).expect("expected prefix")
+    );
+
+    // Raising per-torrent limits must update the live torrent in place so the
+    // open stream keeps receiving pieces instead of holding a stale handle.
+    engine
+        .set_torrent_rate_limits(
+            torrent.info_hash,
+            RateLimits::new(Rate::new(8 * 1024 * KIB), Rate::ZERO),
+        )
+        .await
+        .expect("raise per-torrent limits");
+
+    let mut rest = Vec::new();
+    tokio::time::timeout(SHORT_WAIT, stream.read_to_end(&mut rest))
+        .await
+        .expect("remaining pieces stream within deadline")
+        .expect("remaining stream read succeeds");
+    assert_eq!(first.len() + rest.len(), expected_len);
+    assert_eq!(
+        rest.as_slice(),
+        expected.get(first.len()..).expect("expected suffix")
+    );
+
+    let completed = wait_for_completion(
+        &engine,
+        torrent.info_hash,
+        WAIT,
+        "rate-limit streamed download",
+    )
+    .await?;
+    let output = completed.output_folder.join(file_name);
+    let expected_hash = sha256_file(&seed_dir.join(file_name)).await?;
+    let actual_hash = sha256_file(&output).await?;
+    verify_hash(file_name, &expected_hash, &actual_hash)?;
+
+    stop_all(&engine, &mut seeder, &mut server).await;
+    Ok(())
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn open_stream_reads_seeks_and_rejects_out_of_range_file() -> Result<(), TestingError> {
     let workspace = TempDir::new().expect("temp workspace");
     let seed_dir = workspace.path().join("seed");
@@ -603,6 +695,165 @@ async fn open_stream_reads_seeks_and_rejects_out_of_range_file() -> Result<(), T
     let actual_hash = sha256_file(&output).await?;
     verify_hash(file_name, &expected_hash, &actual_hash)?;
 
+    stop_all(&engine, &mut seeder, &mut server).await;
+    Ok(())
+}
+
+const SLOW_SEED_BPS: u32 = 1024 * 1024;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mp4_stream_reads_tail_index_ahead_of_read_ahead_on_slow_swarm() -> Result<(), TestingError>
+{
+    let workspace = TempDir::new().expect("temp workspace");
+    let seed_dir = workspace.path().join("seed");
+    let file_name = "episode.mp4";
+    // Larger than the 32 MiB read-ahead window so the tail piece is only
+    // reachable early when tail-index prioritization is active.
+    let len = 33 * MIB;
+    let seed = 511_u64;
+    write_pattern_file(&seed_dir.join(file_name), len, seed)?;
+
+    let mut server = TestServer::start().await?;
+    let tracker = server.tracker_url("tail-stream");
+    let torrent = create_torrent_bytes(
+        &seed_dir.join(file_name),
+        None,
+        vec![tracker],
+        u32_from(64 * KIB),
+    )
+    .await?;
+    let mut seeder = TestSeeder::start_with_upload_limit(
+        torrent.bytes.clone(),
+        &torrent.output_folder,
+        Some(SLOW_SEED_BPS),
+    )
+    .await?;
+    server.set_peers(
+        &TestServer::tracker_route("tail-stream"),
+        vec![seeder.listen_addr()],
+    )?;
+
+    let download_root = workspace.path().join("downloads");
+    let engine = start_engine(loopback_config(&download_root)).await;
+    engine
+        .add(
+            TorrentSource::TorrentFile(torrent.bytes.to_vec()),
+            AddOptions::default(),
+        )
+        .await
+        .expect("tail stream add succeeds");
+
+    let mut stream = engine
+        .open_stream(torrent.info_hash, FileIndex::new(0))
+        .await
+        .expect("open mp4 stream");
+
+    let head_len = 4_096;
+    let mut head = vec![0_u8; head_len];
+    tokio::time::timeout(SHORT_WAIT, stream.read_exact(&mut head))
+        .await
+        .expect("head read within deadline")
+        .expect("head read succeeds");
+    let mut expected_head = vec![0_u8; head_len];
+    fill_pattern(seed, 0, &mut expected_head);
+    assert_eq!(head, expected_head);
+
+    let tail_offset = len - head_len as u64;
+    stream
+        .seek(SeekFrom::Start(tail_offset))
+        .await
+        .expect("seek to tail");
+    let mut tail = vec![0_u8; head_len];
+    // Under the 1 MiB/s upload cap, head + 1 MiB tail window takes ~1 s;
+    // downloading the 32 MiB read-ahead first would take over 30 s.
+    tokio::time::timeout(Duration::from_secs(15), stream.read_exact(&mut tail))
+        .await
+        .expect("tail read prioritized within deadline")
+        .expect("tail read succeeds");
+    let mut expected_tail = vec![0_u8; head_len];
+    fill_pattern(seed, tail_offset, &mut expected_tail);
+    assert_eq!(tail, expected_tail);
+
+    let summary = engine.summary(torrent.info_hash).expect("summary");
+    let progress = summary.stats.progress_bytes.get();
+    assert!(
+        progress < len / 2,
+        "tail read downloaded {progress} of {len} bytes; tail index was not prioritized"
+    );
+
+    drop(stream);
+    stop_all(&engine, &mut seeder, &mut server).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seek_heavy_streaming_stays_responsive_on_slow_swarm() -> Result<(), TestingError> {
+    let workspace = TempDir::new().expect("temp workspace");
+    let seed_dir = workspace.path().join("seed");
+    let file_name = "movie.mkv";
+    let len = 24 * MIB;
+    let seed = 733_u64;
+    write_pattern_file(&seed_dir.join(file_name), len, seed)?;
+
+    let mut server = TestServer::start().await?;
+    let tracker = server.tracker_url("seek-stream");
+    let torrent = create_torrent_bytes(
+        &seed_dir.join(file_name),
+        None,
+        vec![tracker],
+        u32_from(64 * KIB),
+    )
+    .await?;
+    let mut seeder = TestSeeder::start_with_upload_limit(
+        torrent.bytes.clone(),
+        &torrent.output_folder,
+        Some(SLOW_SEED_BPS),
+    )
+    .await?;
+    server.set_peers(
+        &TestServer::tracker_route("seek-stream"),
+        vec![seeder.listen_addr()],
+    )?;
+
+    let download_root = workspace.path().join("downloads");
+    let engine = start_engine(loopback_config(&download_root)).await;
+    engine
+        .add(
+            TorrentSource::TorrentFile(torrent.bytes.to_vec()),
+            AddOptions::default(),
+        )
+        .await
+        .expect("seek stream add succeeds");
+
+    let mut stream = engine
+        .open_stream(torrent.info_hash, FileIndex::new(0))
+        .await
+        .expect("open seek stream");
+    let chunk_len = 4_096_usize;
+    let offsets = [
+        20 * MIB,
+        MIB,
+        12 * MIB,
+        23 * MIB + 32 * KIB,
+        4 * MIB,
+        16 * MIB + 48 * KIB,
+    ];
+    for offset in offsets {
+        stream
+            .seek(SeekFrom::Start(offset))
+            .await
+            .expect("seek succeeds");
+        let mut chunk = vec![0_u8; chunk_len];
+        tokio::time::timeout(Duration::from_secs(10), stream.read_exact(&mut chunk))
+            .await
+            .unwrap_or_else(|_| panic!("read at offset {offset} timed out"))
+            .expect("read after seek succeeds");
+        let mut expected = vec![0_u8; chunk_len];
+        fill_pattern(seed, offset, &mut expected);
+        assert_eq!(chunk, expected, "content mismatch at offset {offset}");
+    }
+
+    drop(stream);
     stop_all(&engine, &mut seeder, &mut server).await;
     Ok(())
 }
