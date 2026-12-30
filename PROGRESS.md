@@ -2361,3 +2361,20 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: stop at the Phase 5 gate and await explicit human approval; Phase 6 is
   not started.
+
+## 2026-12-30 22:10 — Phase 5 approval and T7.2 acceptance update — In progress
+- Last job done: recorded explicit human approval of Phase 5 (including ADR-0020
+  GPL-3.0-or-later + libmpv notices + source offer; exact pinned `libmpv-2.dll`
+  build obligations to verify before packaging). Added on-screen Android
+  subtitle rendering to T7.2 acceptance criteria in `TASK.md`; noted here that
+  it is NOT implemented yet (no `SubtitleView`/cue overlay exists in
+  `plugins/player-android` or the UI; Android subtitle selection currently
+  relies on Media3 track selection without on-screen cue rendering).
+- Files: `TASK.md`, `PROGRESS.md`.
+- Verified: documentation-only edit (no code changed).
+- Not verified: on-screen Android subtitle rendering remains unimplemented and
+  belongs to T7.2 (Phase 7, not started).
+- Sources: human approval message; `TASK.md` T7.2; `plugins/player-android`.
+- Commit: this commit.
+- Next: merge PR #6 through GitHub, update local `main`, create Phase 6 branch
+  and begin T6.1.
