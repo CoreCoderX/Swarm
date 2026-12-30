@@ -15,6 +15,7 @@ import {
   playbackOpen,
   playbackPlaylist,
   playbackReport,
+  playbackSurface,
   subscribePlayback,
   toAppError,
   type AppError,
@@ -29,6 +30,7 @@ import {
   type PlaybackSnapshotDto_Serialize,
   type PlaybackSubtitleDto_Serialize,
   type PlaybackSubscription,
+  type PlaybackSurfaceRectDto,
   type PlaybackTrackDto_Serialize,
 } from "#lib/ipc/index.ts";
 import { errorToasts } from "./errors.svelte.ts";
@@ -54,6 +56,7 @@ export interface PlaybackApi {
     fileIndex: number,
     source: PlaybackExternalSource,
   ) => Promise<ExternalHandoffDto>;
+  playbackSurface: (rect: PlaybackSurfaceRectDto | null) => Promise<void>;
 }
 
 /** Construction options for {@link PlaybackStore}. */
@@ -419,6 +422,7 @@ const defaultApi: PlaybackApi = {
   playbackControl,
   playbackReport,
   playbackExternal,
+  playbackSurface,
 };
 
 /** Playback projection and command surface. */
@@ -659,6 +663,19 @@ export class PlaybackStore {
     } catch (error) {
       this.#reportError(toAppError(error));
       return null;
+    }
+  }
+
+  /**
+   * Reports the native video placeholder rectangle (Windows libmpv), or `null`
+   * to hide the surface. Placement is best-effort and polled while playing, so
+   * failures are swallowed rather than raising repeated error toasts.
+   */
+  async surface(rect: PlaybackSurfaceRectDto | null): Promise<void> {
+    try {
+      await this.#api.playbackSurface(rect);
+    } catch {
+      // The backend hides the native surface when a report cannot be applied.
     }
   }
 }

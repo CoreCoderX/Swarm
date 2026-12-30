@@ -478,6 +478,14 @@ export const commands = {
 	 * `playback_external_launch_failed` error envelopes.
 	 */
 	playbackExternal: (infoHash: string, fileIndex: number, source: string, options?: InvokeOptions) => __TAURI_INVOKE<ExternalHandoffDto>("playback_external", { infoHash, fileIndex, source }, options),
+	/**
+	 * Reports the UI placeholder rectangle for the native Windows libmpv surface.
+	 * 
+	 * `rect` is in CSS pixels relative to the WebView viewport; `null` hides the
+	 * native surface. The command is a no-op when no Windows player was injected
+	 * (missing `libmpv-2.dll`, Tier 1 playback, Android, macOS, Linux).
+	 */
+	playbackSurface: (rect: PlaybackSurfaceRectDto | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("playback_surface", { rect }, options),
 };
 
 /** Built-in Tauri events */
@@ -1364,6 +1372,23 @@ export type PlaybackSubtitleDto_Serialize = {
 	url: string,
 	/**  Whether this subtitle is currently selected. */
 	selected: boolean,
+};
+
+/**
+ *  Video placeholder rectangle in CSS pixels relative to the WebView viewport.
+ * 
+ *  The Windows libmpv backend positions its native video surface over this
+ *  rectangle; the shell sanitizes and applies it, and `null` hides it.
+ */
+export type PlaybackSurfaceRectDto = {
+	/**  Left offset in CSS pixels. */
+	left: number,
+	/**  Top offset in CSS pixels. */
+	top: number,
+	/**  Width in CSS pixels. */
+	width: number,
+	/**  Height in CSS pixels. */
+	height: number,
 };
 
 /**  One track reported by the player backend or UI. */

@@ -280,6 +280,27 @@ pub enum PlaybackControlDto {
     },
 }
 
+/// Video placeholder rectangle in CSS pixels relative to the WebView viewport.
+///
+/// The Windows libmpv backend positions its native video surface over this
+/// rectangle; the shell sanitizes and applies it, and `null` hides it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaybackSurfaceRectDto {
+    /// Left offset in CSS pixels.
+    #[specta(type = specta_typescript::Number)]
+    pub left: f64,
+    /// Top offset in CSS pixels.
+    #[specta(type = specta_typescript::Number)]
+    pub top: f64,
+    /// Width in CSS pixels.
+    #[specta(type = specta_typescript::Number)]
+    pub width: f64,
+    /// Height in CSS pixels.
+    #[specta(type = specta_typescript::Number)]
+    pub height: f64,
+}
+
 /// Validated external-player handoff returned to the UI after launch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -672,6 +693,28 @@ mod tests {
                 position_present: true,
             },
         }
+    }
+
+    #[test]
+    fn surface_rect_dto_round_trips_camel_case_and_rejects_unknown_fields() {
+        let dto = PlaybackSurfaceRectDto {
+            left: 12.5,
+            top: 40.0,
+            width: 640.0,
+            height: 360.0,
+        };
+        let value = serde_json::to_value(dto).expect("serialize rect");
+        assert_eq!(
+            value,
+            serde_json::json!({ "left": 12.5, "top": 40.0, "width": 640.0, "height": 360.0 })
+        );
+        let parsed: PlaybackSurfaceRectDto =
+            serde_json::from_value(value).expect("deserialize rect");
+        assert_eq!(parsed, dto);
+        let extra = serde_json::json!({
+            "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0, "scale": 2.0
+        });
+        assert!(serde_json::from_value::<PlaybackSurfaceRectDto>(extra).is_err());
     }
 
     #[test]

@@ -152,6 +152,20 @@ run, but they are compiled into every build and exercised through
   to whole bytes (for example 97 pieces occupy a 104-bit `BitBox`), so the
   count iterates only the first `total_pieces` bits instead of requiring an
   exact bit-length match.
+- **In-place per-torrent rate limits (Phase 5 amendment, `session.rs`,
+  `torrent_state/mod.rs`, `torrent_state/live/mod.rs`,
+  `torrent_state/live/web_seed.rs`):** the per-torrent `Limits` object moved
+  from `TorrentStateLive` into `ManagedTorrentShared.ratelimits` so a live
+  torrent can be re-limited without re-adding it. `ManagedTorrent` gains
+  `set_ratelimits(&self, limits: LimitsConfig)`; `Session::add` seeds the
+  shared limits from the add options. Previously `torrent_set_rate_limits`
+  called `Engine::readd`, which tore down the active stream and stalled
+  streaming playback. `swarm-engine` now stores `TorrentRecord.rate_limits` as
+  a `RwLock<RateLimits>` and applies changes in place, while a real re-add
+  (tracker edit) still seeds the remounted torrent with the current limits.
+  Verified by `swarm-engine` integration test
+  `open_stream_survives_per_torrent_rate_limit_change` in
+  `crates/swarm-engine/tests/download.rs`.
 - **Create-torrent private flag and trailing-piece fix
   (`create_torrent_file.rs`, `http_api/handlers/torrents.rs`):**
   `CreateTorrentOptions::private` is written to the BEP 27 `private` info key
@@ -345,8 +359,9 @@ Upstream references (checked for ADR-0002 on 2026-12-27):
 - **Positive:** every deferred Phase 3 item is implemented or explicitly
   disabled fail-closed, the info hash of created torrents honours BEP 27,
   tracker edits and per-torrent limit changes still preserve progress/tiers,
-  and the proxy/interface controls have executable proofs rather than
-  documentation-only caveats.
+  per-torrent limit changes apply in place without interrupting active streams
+  (Phase 5 amendment), and the proxy/interface controls have executable proofs
+  rather than documentation-only caveats.
 
 ## Evidence and sources
 

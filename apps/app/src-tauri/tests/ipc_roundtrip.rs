@@ -659,6 +659,31 @@ fn playback_empty_session_round_trips_subscribe_state_report_and_close() {
     .expect("playback subscription starts");
     assert_eq!(subscribed, Value::Null);
 
+    // Native surface reports are accepted and ignored when this shell injected
+    // no Windows libmpv backend; malformed rectangles are rejected by the DTO.
+    let hidden = invoke(&window, "playback_surface", json!({ "rect": null }))
+        .expect("null surface rectangle is a no-op");
+    assert_eq!(hidden, Value::Null);
+    let shown = invoke(
+        &window,
+        "playback_surface",
+        json!({ "rect": { "left": 12.5, "top": 40.0, "width": 640.0, "height": 360.0 } }),
+    )
+    .expect("surface rectangle is a no-op without a native player");
+    assert_eq!(shown, Value::Null);
+    // Command arguments are deserialized by Tauri before the body runs, so a
+    // DTO `deny_unknown_fields` rejection arrives as a framework error (the UI
+    // wrapper normalizes it to `ipc_unavailable`); assert the rejection only.
+    assert!(
+        invoke(
+            &window,
+            "playback_surface",
+            json!({ "rect": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0, "extra": true } }),
+        )
+        .is_err(),
+        "unknown rectangle fields are rejected"
+    );
+
     let captured = captured.lock().expect("channel capture lock");
     let (callback_id, index, envelope) = captured.first().expect("snapshot captured");
     assert_eq!((*callback_id, *index), (61, 0));

@@ -82,6 +82,7 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var player: ExoPlayer? = null
   private var surfaceView: SurfaceView? = null
+  private var sidecarConfigs: List<SidecarConfig> = emptyList()
 
   @Command
   fun load(invoke: Invoke) {
@@ -90,15 +91,16 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
       if (!args.url.startsWith("http://127.0.0.1:")) {
         fail("invalid_argument", "stream URL must be a loopback HTTP URL")
       }
+      val parsed = parseSubtitles(args.subtitlesJson)
       val itemBuilder = MediaItem.Builder().setUri(Uri.parse(args.url))
-      val configs = parseSubtitles(args.subtitlesJson)
-      if (configs.isNotEmpty()) {
-        itemBuilder.setSubtitleConfigurations(configs)
+      if (parsed.configs.isNotEmpty()) {
+        itemBuilder.setSubtitleConfigurations(parsed.configs)
       }
       val item = itemBuilder.build()
       val start = maxOf(0L, args.startPositionMs)
       onMain {
         player?.release()
+        sidecarConfigs = parsed.sidecars
         val exo = ExoPlayer.Builder(activity).build()
         exo.setVideoSurfaceView(ensureSurface())
         player = exo
@@ -256,13 +258,25 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  private fun parseSubtitles(raw: String): List<MediaItem.SubtitleConfiguration> {
+  private data class SidecarConfig(val id: String, val label: String, val language: String)
+  private data class ParsedSubtitles(
+    val configs: List<MediaItem.SubtitleConfiguration>,
+    val sidecars: List<SidecarConfig>,
+  )
+  private data class SidecarTrack(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val id: String,
+  )
+
+  private fun parseSubtitles(raw: String): ParsedSubtitles {
     val parsed = try {
       JSONArray(raw.ifBlank { "[]" })
     } catch (error: Exception) {
       fail("invalid_argument", "subtitles payload is not valid JSON")
     }
     val configs = ArrayList<MediaItem.SubtitleConfiguration>()
+    val sidecars = ArrayList<SidecarConfig>()
     val limit = minOf(parsed.length(), MAX_SUBTITLES)
     for (index in 0 until limit) {
       val entry = parsed.optJSONObject(index) ?: continue
@@ -283,8 +297,126 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
         builder.setLanguage(language)
       }
       configs.add(builder.build())
+      sidecars.add(SidecarConfig(id, label, language))
     }
-    return configs
+    return ParsedSubtitles(configs, sidecars)
+  }
+
+  /**
+   * Maps Media3 external text track groups back to Swarm sidecar ids.
+   *
+   * Sidecars travel separately in the playback snapshot, so they are excluded
+   * from backend-reported tracks (as libmpv does) but must still resolve for
+   * `select_subtitle`. Configuration ids are preserved as `Format.id`; label
+   * and language matching is a defensive fallback when a renderer reports a
+   * format that lost its id.
+   */
+  private fun resolveSidecars(groups: List<Tracks.Group>): List<SidecarTrack> {
+    if (sidecarConfigs.isEmpty()) {
+      return emptyList()
+    }
+    val used = HashSet<String>()
+    val resolved = ArrayList<SidecarTrack>()
+    for (groupIndex in groups.indices) {
+      val group = groups[groupIndex]
+      if (group.getType() != C.TRACK_TYPE_TEXT) {
+        continue
+      }
+      for (trackIndex in 0 until group.length) {
+        val format = group.getTrackFormat(trackIndex)
+        val explicit = format.id
+        val id = if (explicit != null && sidecarConfigs.any { it.id == explicit } && used.add(explicit)) {
+          explicit
+        } else {
+          val label = format.label ?: ""
+          val language = format.language ?: ""
+          val match = sidecarConfigs.firstOrNull { config ->
+            config.id !in used &&
+              config.label == label &&
+              config.language == language &&
+              (label.isNotEmpty() || language.isNotEmpty() || format.sampleMimeType == MimeTypes.TEXT_VTT)
+          }
+          if (match == null) {
+            continue
+          }
+          used.add(match.id)
+          match.id
+        }
+        resolved.add(SidecarTrack(groupIndex, trackIndex, id))
+      }
+    }
+    return resolved
+  }
+
+  private fun tracksJson(exo: Player): JSONArray {
+    val out = JSONArray()
+    val groups = exo.getCurrentTracks().getGroups()
+    val sidecars = resolveSidecars(groups).associateBy { it.groupIndex to it.trackIndex }
+    for (groupIndex in groups.indices) {
+      val group = groups[groupIndex]
+      val kind = kindName(group.getType()) ?: continue
+      for (trackIndex in 0 until group.length) {
+        if (sidecars.containsKey(groupIndex to trackIndex)) {
+          continue
+        }
+        val format = group.getTrackFormat(trackIndex)
+        val item = JSONObject()
+        item.put("id", backendTrackId(kind, groupIndex, trackIndex))
+        item.put("kind", kind)
+        item.put("label", labelOf(format, kind, groupIndex))
+        item.put("language", format.language?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+        val codec = format.codecs?.takeIf { it.isNotEmpty() }
+          ?: format.sampleMimeType?.takeIf { it.isNotEmpty() }
+        item.put("codec", codec ?: JSONObject.NULL)
+        item.put("selected", group.isTrackSelected(trackIndex))
+        item.put("supported", group.isTrackSupported(trackIndex))
+        out.put(item)
+      }
+    }
+    return out
+  }
+
+  private fun selectTrack(exo: Player, type: Int, kind: String, trackId: String) {
+    val groups = exo.getCurrentTracks().getGroups()
+    if (type == C.TRACK_TYPE_TEXT) {
+      val sidecar = resolveSidecars(groups).find { it.id == trackId }
+      if (sidecar != null) {
+        val group = groups[sidecar.groupIndex]
+        if (!group.isTrackSupported(sidecar.trackIndex)) {
+          fail("unsupported_track", "this device cannot decode the selected track")
+        }
+        val override = TrackSelectionOverride(group.getMediaTrackGroup(), sidecar.trackIndex)
+        val params = exo.getTrackSelectionParameters().buildUpon()
+          .setTrackTypeDisabled(type, false)
+          .setOverrideForType(override)
+          .build()
+        exo.setTrackSelectionParameters(params)
+        return
+      }
+    }
+    for (groupIndex in groups.indices) {
+      val group = groups[groupIndex]
+      if (group.getType() != type) {
+        continue
+      }
+      for (trackIndex in 0 until group.length) {
+        val format = group.getTrackFormat(trackIndex)
+        if (backendTrackId(kind, groupIndex, trackIndex) != trackId) {
+          continue
+        }
+        if (!group.isTrackSupported(trackIndex)) {
+          fail("unsupported_track", "this device cannot decode the selected track")
+        }
+        val override = TrackSelectionOverride(group.getMediaTrackGroup(), trackIndex)
+        val params = exo.getTrackSelectionParameters().buildUpon()
+          .setTrackTypeDisabled(type, false)
+          .setOverrideForType(override)
+          .build()
+        exo.setTrackSelectionParameters(params)
+        return
+      }
+    }
+    fail("track_not_found", "the player did not report this track id")
   }
 
   private fun ensureSurface(): SurfaceView {
@@ -292,6 +424,10 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     val content = activity.findViewById<ViewGroup>(android.R.id.content)
     val view = SurfaceView(activity)
     view.setBackgroundColor(Color.BLACK)
+    // Keep the video surface above the WebView window: the opaque activity
+    // window would otherwise cover a behind-the-window SurfaceView unless the
+    // WebView punches a transparent hole, which it does not do reliably.
+    view.setZOrderOnTop(true)
     val height = (activity.resources.displayMetrics.heightPixels * SURFACE_HEIGHT_FRACTION).toInt()
     val params = FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT,
@@ -345,57 +481,6 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     return result
   }
 
-  private fun tracksJson(exo: Player): JSONArray {
-    val out = JSONArray()
-    val groups = exo.getCurrentTracks().getGroups()
-    for (groupIndex in groups.indices) {
-      val group = groups[groupIndex]
-      val kind = kindName(group.getType()) ?: continue
-      for (trackIndex in 0 until group.length) {
-        val format = group.getTrackFormat(trackIndex)
-        val item = JSONObject()
-        item.put("id", trackId(kind, groupIndex, trackIndex, format))
-        item.put("kind", kind)
-        item.put("label", labelOf(format, kind, groupIndex))
-        item.put("language", format.language?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
-        val codec = format.codecs?.takeIf { it.isNotEmpty() }
-          ?: format.sampleMimeType?.takeIf { it.isNotEmpty() }
-        item.put("codec", codec ?: JSONObject.NULL)
-        item.put("selected", group.isTrackSelected(trackIndex))
-        item.put("supported", group.isTrackSupported(trackIndex))
-        out.put(item)
-      }
-    }
-    return out
-  }
-
-  private fun selectTrack(exo: Player, type: Int, kind: String, trackId: String) {
-    val groups = exo.getCurrentTracks().getGroups()
-    for (groupIndex in groups.indices) {
-      val group = groups[groupIndex]
-      if (group.getType() != type) {
-        continue
-      }
-      for (trackIndex in 0 until group.length) {
-        val format = group.getTrackFormat(trackIndex)
-        if (trackId(kind, groupIndex, trackIndex, format) != trackId) {
-          continue
-        }
-        if (!group.isTrackSupported(trackIndex)) {
-          fail("unsupported_track", "this device cannot decode the selected track")
-        }
-        val override = TrackSelectionOverride(group.getMediaTrackGroup(), trackIndex)
-        val params = exo.getTrackSelectionParameters().buildUpon()
-          .setTrackTypeDisabled(type, false)
-          .setOverrideForType(override)
-          .build()
-        exo.setTrackSelectionParameters(params)
-        return
-      }
-    }
-    fail("track_not_found", "the player did not report this track id")
-  }
-
   private fun kindName(type: Int): String? = when (type) {
     C.TRACK_TYPE_VIDEO -> "video"
     C.TRACK_TYPE_AUDIO -> "audio"
@@ -403,16 +488,8 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     else -> null
   }
 
-  private fun trackId(kind: String, groupIndex: Int, trackIndex: Int, format: Format): String {
-    if (kind == "subtitle") {
-      // External sidecar WebVTT tracks carry their Swarm sidecar id in Format.id.
-      val id = format.id
-      if (id != null && id.startsWith("sidecar-")) {
-        return id
-      }
-    }
-    return "$kind-$groupIndex-$trackIndex"
-  }
+  private fun backendTrackId(kind: String, groupIndex: Int, trackIndex: Int): String =
+    "$kind-$groupIndex-$trackIndex"
 
   private fun labelOf(format: Format, kind: String, groupIndex: Int): String {
     val label = format.label

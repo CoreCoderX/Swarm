@@ -1,0 +1,1568 @@
+{
+  "scenario": "libmpv",
+  "date": "2026-12-30T13:28:39.374Z",
+  "checks": [
+    {
+      "name": "show torrent added",
+      "ok": true,
+      "detail": {
+        "infoHash": "bcf0b6de7b9ffd6f1895443a4da652bb8cd31c62"
+      }
+    },
+    {
+      "name": "show torrent complete from pre-populated files",
+      "ok": true,
+      "detail": {
+        "state": "seeding",
+        "progress": 100,
+        "progressBytes": 5308673,
+        "totalBytes": 5308673
+      }
+    },
+    {
+      "name": "windows_libmpv backend selected with DLL",
+      "ok": true,
+      "detail": {
+        "backend": "windows_libmpv"
+      }
+    },
+    {
+      "name": "playlist is natural-sorted (E01, E02, E10)",
+      "ok": true,
+      "detail": {
+        "playlist": [
+          {
+            "fileIndex": 0,
+            "title": "S01E01.mkv"
+          },
+          {
+            "fileIndex": 3,
+            "title": "S01E02.mkv"
+          },
+          {
+            "fileIndex": 4,
+            "title": "S01E10.mkv"
+          }
+        ]
+      }
+    },
+    {
+      "name": "libmpv reports 3 audio + 2 embedded subtitle tracks and 2 sidecars",
+      "ok": true,
+      "detail": {
+        "tracks": [
+          {
+            "id": "video-1",
+            "kind": "video",
+            "label": "",
+            "language": null,
+            "selected": true
+          },
+          {
+            "id": "audio-1",
+            "kind": "audio",
+            "label": "English AAC stereo",
+            "language": "eng",
+            "selected": true
+          },
+          {
+            "id": "audio-2",
+            "kind": "audio",
+            "label": "Spanish AC-3",
+            "language": "spa",
+            "selected": false
+          },
+          {
+            "id": "audio-3",
+            "kind": "audio",
+            "label": "Japanese Opus",
+            "language": "jpn",
+            "selected": false
+          },
+          {
+            "id": "subtitle-1",
+            "kind": "subtitle",
+            "label": "English embedded SRT",
+            "language": "eng",
+            "selected": false
+          },
+          {
+            "id": "subtitle-2",
+            "kind": "subtitle",
+            "label": "Spanish embedded ASS",
+            "language": "spa",
+            "selected": false
+          }
+        ],
+        "subtitles": [
+          {
+            "id": "sidecar-1",
+            "label": "en",
+            "language": "en",
+            "selected": false
+          },
+          {
+            "id": "sidecar-2",
+            "label": "es",
+            "language": "es",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "audio tracks carry embedded titles and languages",
+      "ok": true,
+      "detail": [
+        {
+          "label": "English AAC stereo",
+          "language": "eng",
+          "codec": "aac"
+        },
+        {
+          "label": "Spanish AC-3",
+          "language": "spa",
+          "codec": "ac3"
+        },
+        {
+          "label": "Japanese Opus",
+          "language": "jpn",
+          "codec": "opus"
+        }
+      ]
+    },
+    {
+      "name": "embedded subtitle tracks are SRT and ASS",
+      "ok": true,
+      "detail": [
+        {
+          "id": "subtitle-1",
+          "kind": "subtitle",
+          "label": "English embedded SRT",
+          "language": "eng",
+          "codec": "subrip",
+          "selected": false,
+          "supported": true
+        },
+        {
+          "id": "subtitle-2",
+          "kind": "subtitle",
+          "label": "Spanish embedded ASS",
+          "language": "spa",
+          "codec": "ass",
+          "selected": false,
+          "supported": true
+        }
+      ]
+    },
+    {
+      "name": "UI renders native placeholder and track list, not <video>",
+      "ok": true,
+      "detail": {
+        "backend": "windows_libmpv",
+        "hasNativeSurface": true,
+        "hasVideo": false,
+        "trackRows": [
+          "Video Video 1 h264 Selected",
+          "Audio English AAC stereo eng · aac Selected",
+          "Audio Spanish AC-3 spa · ac3",
+          "Audio Japanese Opus jpn · opus",
+          "Subtitles English embedded SRT eng · subrip",
+          "Subtitles Spanish embedded ASS spa · ass"
+        ]
+      }
+    },
+    {
+      "name": "SwarmLibmpvSurface popup exists and is visible",
+      "ok": true,
+      "detail": {
+        "hwnd": 3212752,
+        "class": "SwarmLibmpvSurface",
+        "title": "Swarm playback surface",
+        "owner": 2228856,
+        "pid": 37408,
+        "visible": true,
+        "rect": {
+          "left": 255,
+          "top": 301,
+          "width": 1121,
+          "height": 540
+        },
+        "style": 2516582400,
+        "exstyle": 134217856,
+        "dpi": 120,
+        "awareness": 2,
+        "children": [
+          {
+            "hwnd": 1376878,
+            "class": "mpv",
+            "visible": true,
+            "enabled": false,
+            "rect": {
+              "left": 255,
+              "top": 301,
+              "width": 1121,
+              "height": 540
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "popup geometry matches placeholder (screen px, DPI scaled)",
+      "ok": true,
+      "detail": {
+        "actual": {
+          "left": 255,
+          "top": 301,
+          "width": 1121,
+          "height": 540
+        },
+        "expected": {
+          "left": 255,
+          "top": 301,
+          "width": 1121,
+          "height": 540
+        }
+      }
+    },
+    {
+      "name": "popup is an owned, non-activating tool window with an mpv child",
+      "ok": true,
+      "detail": {
+        "owner": 2228856,
+        "mainHwnd": 2228856,
+        "style": 2516582400,
+        "exstyle": 134217856,
+        "children": [
+          {
+            "hwnd": 1376878,
+            "class": "mpv",
+            "visible": true,
+            "enabled": false,
+            "rect": {
+              "left": 255,
+              "top": 301,
+              "width": 1121,
+              "height": 540
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "mpv video child fills the popup",
+      "ok": true,
+      "detail": [
+        {
+          "hwnd": 1376878,
+          "class": "mpv",
+          "visible": true,
+          "enabled": false,
+          "rect": {
+            "left": 255,
+            "top": 301,
+            "width": 1121,
+            "height": 540
+          }
+        }
+      ]
+    },
+    {
+      "name": "libmpv plays and position advances",
+      "ok": true,
+      "detail": {
+        "from": 708,
+        "to": 2042,
+        "status": "playing"
+      }
+    },
+    {
+      "name": "libmpv pause holds position",
+      "ok": true,
+      "detail": {
+        "pausedAt": 4333,
+        "laterAt": 4375,
+        "status": "paused"
+      }
+    },
+    {
+      "name": "libmpv resumes after pause",
+      "ok": true,
+      "detail": {
+        "positionMs": 4750
+      }
+    },
+    {
+      "name": "libmpv seek jumps to requested position and keeps playing",
+      "ok": true,
+      "detail": {
+        "positionMs": 3000,
+        "durationMs": 24021
+      }
+    },
+    {
+      "name": "audio switch to Spanish AC-3 reflected by libmpv probe",
+      "ok": true,
+      "detail": {
+        "selectedAudio": [
+          {
+            "id": "audio-1",
+            "label": "English AAC stereo",
+            "selected": false
+          },
+          {
+            "id": "audio-2",
+            "label": "Spanish AC-3",
+            "selected": true
+          },
+          {
+            "id": "audio-3",
+            "label": "Japanese Opus",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "audio switch to Japanese Opus reflected by libmpv probe",
+      "ok": true,
+      "detail": {
+        "selectedAudio": [
+          {
+            "id": "audio-1",
+            "label": "English AAC stereo",
+            "selected": false
+          },
+          {
+            "id": "audio-2",
+            "label": "Spanish AC-3",
+            "selected": false
+          },
+          {
+            "id": "audio-3",
+            "label": "Japanese Opus",
+            "selected": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "embedded SRT subtitle selected through UI",
+      "ok": true,
+      "detail": {
+        "subtitleTracks": [
+          {
+            "id": "subtitle-1",
+            "label": "English embedded SRT",
+            "selected": true
+          },
+          {
+            "id": "subtitle-2",
+            "label": "Spanish embedded ASS",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "embedded ASS subtitle selected through UI",
+      "ok": true,
+      "detail": {
+        "subtitleTracks": [
+          {
+            "id": "subtitle-1",
+            "label": "English embedded SRT",
+            "selected": false
+          },
+          {
+            "id": "subtitle-2",
+            "label": "Spanish embedded ASS",
+            "selected": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "sidecar subtitle switch clears embedded selection",
+      "ok": true,
+      "detail": {
+        "subtitles": [
+          {
+            "id": "sidecar-1",
+            "selected": true
+          },
+          {
+            "id": "sidecar-2",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "subtitle Off clears both embedded and sidecar selection",
+      "ok": true,
+      "detail": {
+        "subtitles": [
+          {
+            "id": "sidecar-1",
+            "selected": false
+          },
+          {
+            "id": "sidecar-2",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "popup surface destroyed after close",
+      "ok": true,
+      "detail": {
+        "popups": []
+      }
+    },
+    {
+      "name": "dialog dismissed after close",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "resume position persisted across close/reopen and applied to libmpv",
+      "ok": true,
+      "detail": {
+        "resumePositionMs": 10917,
+        "positionMs": 10917,
+        "storedBeforeClose": 10917
+      }
+    },
+    {
+      "name": "libmpv started at the resume position",
+      "ok": true,
+      "detail": {
+        "positionMs": 10917
+      }
+    },
+    {
+      "name": "libmpv plays from the resumed position",
+      "ok": true,
+      "detail": {
+        "positionMs": 11375,
+        "from": 10917
+      }
+    },
+    {
+      "name": "playlist has next entry",
+      "ok": true,
+      "detail": {
+        "fileIndex": 0,
+        "playlist": [
+          {
+            "fileIndex": 0,
+            "title": "S01E01.mkv"
+          },
+          {
+            "fileIndex": 3,
+            "title": "S01E02.mkv"
+          },
+          {
+            "fileIndex": 4,
+            "title": "S01E10.mkv"
+          }
+        ]
+      }
+    },
+    {
+      "name": "autoplay-next advances to S01E02 (not S01E10) and keeps playing",
+      "ok": true,
+      "detail": {
+        "fileIndex": 3,
+        "title": "S01E02.mkv",
+        "status": "playing",
+        "transitions": [
+          {
+            "at": 1798637345903,
+            "status": "playing",
+            "positionMs": 23000,
+            "durationMs": 24021,
+            "tracks": 6,
+            "error": null
+          },
+          {
+            "at": 1798637347042,
+            "status": "loading",
+            "positionMs": 0,
+            "durationMs": 0,
+            "tracks": 0,
+            "error": null
+          },
+          {
+            "at": 1798637347735,
+            "status": "buffering",
+            "positionMs": 0,
+            "durationMs": 14000,
+            "tracks": 4,
+            "error": null
+          },
+          {
+            "at": 1798637347882,
+            "status": "playing",
+            "positionMs": 167,
+            "durationMs": 14000,
+            "tracks": 4,
+            "error": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "popup surface recreated/visible for the next episode",
+      "ok": true,
+      "detail": {
+        "hwnd": 1835384,
+        "class": "SwarmLibmpvSurface",
+        "title": "Swarm playback surface",
+        "owner": 2228856,
+        "pid": 37408,
+        "visible": true,
+        "rect": {
+          "left": 255,
+          "top": 166,
+          "width": 1121,
+          "height": 328
+        },
+        "style": 2516582400,
+        "exstyle": 134217856,
+        "dpi": 120,
+        "awareness": 2,
+        "children": [
+          {
+            "hwnd": 2229348,
+            "class": "mpv",
+            "visible": true,
+            "enabled": false,
+            "rect": {
+              "left": 255,
+              "top": 166,
+              "width": 1121,
+              "height": 328
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "UI shows external handoff confirmation",
+      "ok": true,
+      "detail": {
+        "note": 1
+      }
+    },
+    {
+      "name": "external handoff launched an OS handler process",
+      "ok": true,
+      "detail": [
+        "36012|ApplicationFrameHost|Media Player",
+        "5900|explorer|",
+        "28232|Microsoft.Media.Player|"
+      ]
+    },
+    {
+      "name": "stream handoff returns loopback_url DTO",
+      "ok": true,
+      "detail": {
+        "infoHash": "bcf0b6de7b9ffd6f1895443a4da652bb8cd31c62",
+        "fileIndex": 3,
+        "title": "S01E02.mkv",
+        "targetKind": "loopback_url"
+      }
+    }
+  ],
+  "shots": [
+    "libmpv-paused-ui.png",
+    "libmpv-desktop-paused.png",
+    "libmpv-desktop-playing.png",
+    "libmpv-playing-ui.png",
+    "libmpv-subtitle-embedded-en.png",
+    "libmpv-subtitle-embedded-es.png",
+    "libmpv-subtitle-sidecar-en.png",
+    "libmpv-desktop-autoplay-next.png",
+    "libmpv-autoplay-next-ui.png"
+  ],
+  "observations": {
+    "app_pid": 37408,
+    "libmpv_opened": {
+      "backend": "windows_libmpv",
+      "status": "loading",
+      "positionMs": 0,
+      "durationMs": 0,
+      "title": "S01E01.mkv",
+      "fileIndex": 0,
+      "tracks": [],
+      "subtitles": [
+        {
+          "id": "sidecar-1",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:59543/subtitle/eadcac346237aabaa45b91bd73af9ae829ba63857bc8d2428af13c6623f14dd3",
+          "selected": false
+        },
+        {
+          "id": "sidecar-2",
+          "label": "es",
+          "language": "es",
+          "url": "http://127.0.0.1:59543/subtitle/463382d40c9049898439fbfe5f3f828f1756b279eb94c23ea2a083b844758c20",
+          "selected": false
+        }
+      ],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "S01E01.mkv"
+        },
+        {
+          "fileIndex": 3,
+          "title": "S01E02.mkv"
+        },
+        {
+          "fileIndex": 4,
+          "title": "S01E10.mkv"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 3410857,
+        "presentBytes": 3410857,
+        "complete": true,
+        "pieceLengthBytes": 32768,
+        "positionByte": 0,
+        "positionPresent": true
+      }
+    },
+    "libmpv_loaded_paused": {
+      "backend": "windows_libmpv",
+      "status": "paused",
+      "positionMs": 0,
+      "durationMs": 24021,
+      "title": "S01E01.mkv",
+      "fileIndex": 0,
+      "tracks": [
+        {
+          "id": "video-1",
+          "kind": "video",
+          "label": "",
+          "language": null,
+          "codec": "h264",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "audio-1",
+          "kind": "audio",
+          "label": "English AAC stereo",
+          "language": "eng",
+          "codec": "aac",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "audio-2",
+          "kind": "audio",
+          "label": "Spanish AC-3",
+          "language": "spa",
+          "codec": "ac3",
+          "selected": false,
+          "supported": true
+        },
+        {
+          "id": "audio-3",
+          "kind": "audio",
+          "label": "Japanese Opus",
+          "language": "jpn",
+          "codec": "opus",
+          "selected": false,
+          "supported": true
+        },
+        {
+          "id": "subtitle-1",
+          "kind": "subtitle",
+          "label": "English embedded SRT",
+          "language": "eng",
+          "codec": "subrip",
+          "selected": false,
+          "supported": true
+        },
+        {
+          "id": "subtitle-2",
+          "kind": "subtitle",
+          "label": "Spanish embedded ASS",
+          "language": "spa",
+          "codec": "ass",
+          "selected": false,
+          "supported": true
+        }
+      ],
+      "subtitles": [
+        {
+          "id": "sidecar-1",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:59543/subtitle/eadcac346237aabaa45b91bd73af9ae829ba63857bc8d2428af13c6623f14dd3",
+          "selected": false
+        },
+        {
+          "id": "sidecar-2",
+          "label": "es",
+          "language": "es",
+          "url": "http://127.0.0.1:59543/subtitle/463382d40c9049898439fbfe5f3f828f1756b279eb94c23ea2a083b844758c20",
+          "selected": false
+        }
+      ],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "S01E01.mkv"
+        },
+        {
+          "fileIndex": 3,
+          "title": "S01E02.mkv"
+        },
+        {
+          "fileIndex": 4,
+          "title": "S01E10.mkv"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 3410857,
+        "presentBytes": 3410857,
+        "complete": true,
+        "pieceLengthBytes": 32768,
+        "positionByte": 0,
+        "positionPresent": true
+      }
+    },
+    "libmpv_dom": {
+      "backend": "windows_libmpv",
+      "hasVideo": false,
+      "hasNativeSurface": true,
+      "surfaceRect": {
+        "left": 94,
+        "top": 108,
+        "width": 896.7999877929688,
+        "height": 432
+      },
+      "trackRows": [
+        "Video Video 1 h264 Selected",
+        "Audio English AAC stereo eng · aac Selected",
+        "Audio Spanish AC-3 spa · ac3",
+        "Audio Japanese Opus jpn · opus",
+        "Subtitles English embedded SRT eng · subrip",
+        "Subtitles Spanish embedded ASS spa · ass"
+      ],
+      "statusText": "Paused",
+      "notice": "Playback is handled by the system player backend."
+    },
+    "popup_probe": {
+      "expected": {
+        "left": 255,
+        "top": 301,
+        "width": 1121,
+        "height": 540
+      },
+      "placeholder": {
+        "left": 94,
+        "top": 108,
+        "width": 896.7999877929688,
+        "height": 432
+      },
+      "scale": 1.25,
+      "dpi": 120,
+      "clientOrigin": {
+        "y": 166,
+        "x": 137
+      },
+      "clientSize": {
+        "height": 900,
+        "width": 1375
+      },
+      "main": {
+        "hwnd": 2228856,
+        "class": "Tauri Window",
+        "title": "Swarm",
+        "owner": 0,
+        "pid": 37408,
+        "visible": true,
+        "rect": {
+          "left": 128,
+          "top": 128,
+          "width": 1393,
+          "height": 947
+        },
+        "style": 349110272,
+        "exstyle": 262416,
+        "dpi": 120,
+        "awareness": 2,
+        "children": [
+          {
+            "hwnd": 1245542,
+            "class": "WRY_WEBVIEW",
+            "visible": true,
+            "enabled": true,
+            "rect": {
+              "left": 137,
+              "top": 166,
+              "width": 1375,
+              "height": 900
+            }
+          },
+          {
+            "hwnd": 2098228,
+            "class": "Chrome_WidgetWin_0",
+            "visible": true,
+            "enabled": true,
+            "rect": {
+              "left": 137,
+              "top": 166,
+              "width": 1375,
+              "height": 900
+            }
+          },
+          {
+            "hwnd": 3736722,
+            "class": "Chrome_WidgetWin_1",
+            "visible": true,
+            "enabled": true,
+            "rect": {
+              "left": 137,
+              "top": 166,
+              "width": 1375,
+              "height": 900
+            }
+          },
+          {
+            "hwnd": 7997458,
+            "class": "Chrome_RenderWidgetHostHWND",
+            "visible": true,
+            "enabled": true,
+            "rect": {
+              "left": 137,
+              "top": 166,
+              "width": 1375,
+              "height": 900
+            }
+          },
+          {
+            "hwnd": 3671758,
+            "class": "Intermediate D3D Window",
+            "visible": true,
+            "enabled": false,
+            "rect": {
+              "left": 137,
+              "top": 166,
+              "width": 1375,
+              "height": 900
+            }
+          }
+        ]
+      },
+      "pageMetrics": {
+        "innerWidth": 1100,
+        "innerHeight": 720,
+        "devicePixelRatio": 1.25
+      },
+      "popup": {
+        "hwnd": 3212752,
+        "class": "SwarmLibmpvSurface",
+        "title": "Swarm playback surface",
+        "owner": 2228856,
+        "pid": 37408,
+        "visible": true,
+        "rect": {
+          "left": 255,
+          "top": 301,
+          "width": 1121,
+          "height": 540
+        },
+        "style": 2516582400,
+        "exstyle": 134217856,
+        "dpi": 120,
+        "awareness": 2,
+        "children": [
+          {
+            "hwnd": 1376878,
+            "class": "mpv",
+            "visible": true,
+            "enabled": false,
+            "rect": {
+              "left": 255,
+              "top": 301,
+              "width": 1121,
+              "height": 540
+            }
+          }
+        ]
+      }
+    },
+    "libmpv_playing": {
+      "first": 708,
+      "later": 2042,
+      "status": "playing",
+      "transitions": [
+        {
+          "at": 1798637326158,
+          "status": "playing",
+          "positionMs": 0,
+          "durationMs": 24021,
+          "tracks": 6,
+          "error": null
+        }
+      ]
+    },
+    "libmpv_seek": {
+      "positionMs": 3000,
+      "durationMs": 24021,
+      "seekGeneration": 1
+    },
+    "sidecar_labels": [
+      {
+        "id": "sidecar-1",
+        "label": "en",
+        "language": "en"
+      },
+      {
+        "id": "sidecar-2",
+        "label": "es",
+        "language": "es"
+      }
+    ],
+    "libmpv_sidecar_selected": {
+      "subtitles": [
+        {
+          "id": "sidecar-1",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:59543/subtitle/eadcac346237aabaa45b91bd73af9ae829ba63857bc8d2428af13c6623f14dd3",
+          "selected": true
+        },
+        {
+          "id": "sidecar-2",
+          "label": "es",
+          "language": "es",
+          "url": "http://127.0.0.1:59543/subtitle/463382d40c9049898439fbfe5f3f828f1756b279eb94c23ea2a083b844758c20",
+          "selected": false
+        }
+      ],
+      "embedded": [
+        {
+          "id": "subtitle-1",
+          "label": "English embedded SRT",
+          "selected": false
+        },
+        {
+          "id": "subtitle-2",
+          "label": "Spanish embedded ASS",
+          "selected": false
+        }
+      ]
+    },
+    "libmpv_before_close": {
+      "positionMs": 10917,
+      "status": "playing"
+    },
+    "libmpv_reopened_resume": {
+      "backend": "windows_libmpv",
+      "status": "loading",
+      "positionMs": 10917,
+      "durationMs": 24021,
+      "title": "S01E01.mkv",
+      "fileIndex": 0,
+      "tracks": [],
+      "subtitles": [
+        {
+          "id": "sidecar-1",
+          "label": "en",
+          "language": "en",
+          "url": "http://127.0.0.1:59543/subtitle/1340068b7282c9ae91f9736fbbc5c475331064e2bcae4ce6a206da52ee7106da",
+          "selected": false
+        },
+        {
+          "id": "sidecar-2",
+          "label": "es",
+          "language": "es",
+          "url": "http://127.0.0.1:59543/subtitle/8d1ed8c6022a8f12c76be8dcb5dcc1066184521091088c32ad0828b1e7567123",
+          "selected": false
+        }
+      ],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "S01E01.mkv"
+        },
+        {
+          "fileIndex": 3,
+          "title": "S01E02.mkv"
+        },
+        {
+          "fileIndex": 4,
+          "title": "S01E10.mkv"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 3410857,
+        "presentBytes": 3410857,
+        "complete": true,
+        "pieceLengthBytes": 32768,
+        "positionByte": 1550157,
+        "positionPresent": true
+      }
+    },
+    "libmpv_resume_loaded": {
+      "positionMs": 10917,
+      "resumePositionMs": 10917,
+      "status": "paused"
+    },
+    "libmpv_autoplay_next": {
+      "backend": "windows_libmpv",
+      "status": "playing",
+      "positionMs": 292,
+      "durationMs": 14000,
+      "title": "S01E02.mkv",
+      "fileIndex": 3,
+      "tracks": [
+        {
+          "id": "video-1",
+          "kind": "video",
+          "label": "",
+          "language": null,
+          "codec": "h264",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "audio-1",
+          "kind": "audio",
+          "label": "English AAC",
+          "language": "eng",
+          "codec": "aac",
+          "selected": true,
+          "supported": true
+        },
+        {
+          "id": "audio-2",
+          "kind": "audio",
+          "label": "Spanish AC-3",
+          "language": "spa",
+          "codec": "ac3",
+          "selected": false,
+          "supported": true
+        },
+        {
+          "id": "subtitle-1",
+          "kind": "subtitle",
+          "label": "English embedded",
+          "language": "eng",
+          "codec": "subrip",
+          "selected": false,
+          "supported": true
+        }
+      ],
+      "subtitles": [],
+      "playlist": [
+        {
+          "fileIndex": 0,
+          "title": "S01E01.mkv"
+        },
+        {
+          "fileIndex": 3,
+          "title": "S01E02.mkv"
+        },
+        {
+          "fileIndex": 4,
+          "title": "S01E10.mkv"
+        }
+      ],
+      "error": null,
+      "availability": {
+        "fileBytes": 1234708,
+        "presentBytes": 1234708,
+        "complete": true,
+        "pieceLengthBytes": 32768,
+        "positionByte": 25752,
+        "positionPresent": true
+      }
+    },
+    "autoplay_surface_log": {
+      "surface": [],
+      "stage": [
+        {
+          "t": 1798637322233,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": 108,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": 108,
+            "right": 990.7999877929688,
+            "bottom": 540,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332207,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332283,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332287,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332495,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332535,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332539,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332736,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332775,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637332780,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637333058,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637333099,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637333102,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637335635,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637335676,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637335681,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637338279,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637338325,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637338330,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637341046,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637341084,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637341374,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637341622,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -249.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -249.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 182.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637342771,
+          "present": false,
+          "connected": false,
+          "rect": null
+        },
+        {
+          "t": 1798637344660,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": 108,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": 108,
+            "right": 990.7999877929688,
+            "bottom": 540,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637344820,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": 108,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": 108,
+            "right": 990.7999877929688,
+            "bottom": 540,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637345380,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": 108,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": 108,
+            "right": 990.7999877929688,
+            "bottom": 540,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637347035,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -37.60000228881836,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -37.60000228881836,
+            "right": 990.7999877929688,
+            "bottom": 394.39999771118164,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637347657,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -221.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -221.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 210.39999389648438,
+            "left": 94
+          }
+        },
+        {
+          "t": 1798637347873,
+          "present": true,
+          "connected": true,
+          "rect": {
+            "x": 94,
+            "y": -169.60000610351562,
+            "width": 896.7999877929688,
+            "height": 432,
+            "top": -169.60000610351562,
+            "right": 990.7999877929688,
+            "bottom": 262.3999938964844,
+            "left": 94
+          }
+        }
+      ],
+      "nativeElement": {
+        "x": 94,
+        "y": -169.60000610351562,
+        "width": 896.7999877929688,
+        "height": 432,
+        "top": -169.60000610351562,
+        "right": 990.7999877929688,
+        "bottom": 262.3999938964844,
+        "left": 94
+      }
+    },
+    "external_launched_processes": [
+      "36012|ApplicationFrameHost|Media Player",
+      "5900|explorer|",
+      "28232|Microsoft.Media.Player|"
+    ],
+    "external_stream_handoff_dto": {
+      "infoHash": "bcf0b6de7b9ffd6f1895443a4da652bb8cd31c62",
+      "fileIndex": 3,
+      "title": "S01E02.mkv",
+      "targetKind": "loopback_url"
+    }
+  },
+  "console": [],
+  "pageErrors": [],
+  "network": [],
+  "failures": []
+}

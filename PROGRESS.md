@@ -2244,3 +2244,55 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: update architecture/threat model/changelog/Phase 5 review, clean build
   caches (~42.2 GB reclaimed: `target/debug`, `target/tmp`, `fuzz/target`,
   `fuzz/Cargo.lock`), and stop at the Phase 5 gate.
+
+## 2026-12-30 19:10 — T5.4 Windows libmpv backend + Phase 5 follow-ups — In progress
+- Last job done: implemented `plugins/player-windows` (runtime-loaded
+  `libmpv-2.dll`, owned hit-test-transparent `SwarmLibmpvSurface` popup,
+  `PlayerBackend` with play/pause/seek, audio/embedded/sidecar switching,
+  track ids, error mapping, snapshot diffing, 10 unit tests), added
+  `playback_surface` (9 playback commands / 57 total), `just libmpv` +
+  `scripts/fetch-libmpv.ps1`, ADR-0020 superseding ADR-0018 and amending
+  ADR-0004; real Windows desktop verification passed (`tier1` 14/14,
+  `libmpv` 33/33, `streaming` 12/12; evidence copied to
+  `docs/reviews/phase-5/real-desktop/`); fixed WebView2 `<track>` loading with
+  exact-origin CORS echo + `<video crossorigin="anonymous">` (ADR-0016
+  amendment); fixed per-torrent rate-limit re-add tearing down streams by
+  moving vendored librqbit `Limits` into `ManagedTorrentShared` with
+  `set_ratelimits` (ADR-0013 Phase 5 amendment, new engine test); Android
+  emulator Media3 verified 24/24 on `Medium_Phone_API_36.1`
+  (`docs/reviews/phase-5/android/`): added loopback network security config,
+  sidecar exclusion/selection, `setZOrderOnTop(true)` surface fix, `FileProvider`
+  and removed temporary debug code; added 21 design-review screenshots and
+  fixed the compact Dialog long-title overflow (2-line clamp + title tooltip,
+  new `overlays.test.ts` case, 16 tests); added `e2e/phase5.spec.ts` (2
+  scenarios with axe) and synthetic fixture `tiny.webm`; added
+  `fuzz/Cargo.lock`, `fuzz/fuzz_targets/subtitle_convert.rs`, and a bounded CI
+  fuzz job (nightly-2026-12-01, cargo-fuzz 0.13.2, `cargo fetch --locked`);
+  rewrote `docs/reviews/phase-5/README.md`; updated architecture, threat
+  model, changelog, ADRs, and TASK.md statuses. Deleted the temporary
+  `crates/swarm-cli/examples/android-seed.rs`.
+- Files: `plugins/player-windows/`, `plugins/player-android/`,
+  `crates/swarm-stream/src/server.rs`, `crates/swarm-ipc/src/playback.rs`,
+  `apps/app/src-tauri/src/{ipc,lib,state}.rs`, `crates/swarm-engine/src/engine.rs`,
+  `vendor/librqbit/`, `apps/app/ui/`, `packages/ui/src/lib/components/Dialog.svelte`,
+  `fuzz/`, `.github/workflows/ci.yml`, `scripts/fetch-libmpv.ps1`, `justfile`,
+  `docs/`, `TASK.md`, `CHANGELOG.md`.
+- Verified: real-desktop `verify5.mjs` scenarios tier1 14/14, libmpv 33/33,
+  streaming 12/12; Android harness 24/24; Playwright `e2e/phase5.spec.ts` 2/2;
+  `PlaybackOverlay.test.ts` 25/25; `overlays.test.ts` 16/16;
+  `tauri-plugin-player-windows` 10/10; Gradle `:app:assembleUniversalDebug`
+  compiled the final Kotlin plugin; final full `just check` pending.
+- Not verified: local `cargo-fuzz`/nightly run (CI job pending); macOS/Linux
+  Tier 1 playback; physical Android device/non-x86_64 ABI/external intents/
+  on-screen subtitle cues (no `SubtitleView`); macOS/Linux/Android external
+  launch; direct popup input pass-through and window move/DPI; release
+  installer bundling/signing with GPLv3 libmpv notices/source offer; manual
+  screen-reader pass.
+- Sources: `TASK.md` T5.1–T5.6, `AGENTS.md` §5/§6/§10, `docs/adr/0004`, `0013`,
+  `0016`, `0017`, `0018`, `0019`, `0020`; libmpv client API headers; Win32
+  docs for `WS_EX_NOACTIVATE`/`WM_NCHITTEST`/`SetWindowPos`; Media3 1.11.2 jars
+  via `javap`; pinned shinchiro archive metadata.
+- Commit: this commit.
+- Next: run final `just check`, clean build caches/processes, commit and push
+  `phase/5-streaming`, monitor PR #6 CI (including the new fuzz job), update
+  gate record, and stop at the Phase 5 gate.

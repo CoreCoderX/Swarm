@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Swarm's Media3 bridge streams from the app's loopback server only. Keep
+  cleartext blocked everywhere else so release builds (where the generated
+  Tauri manifest sets android:usesCleartextTraffic="false") can still reach
+  http://127.0.0.1:<port>/stream/... without weakening the app's network
+  policy. Android 17+ also treats loopback as localhost for matching.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

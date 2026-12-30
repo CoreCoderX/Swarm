@@ -4723,6 +4723,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-platform-android",
  "tauri-plugin-player-android",
+ "tauri-plugin-player-windows",
  "tauri-specta",
  "tempfile",
  "tokio",
@@ -5162,6 +5163,18 @@ dependencies = [
  "tauri-plugin",
  "thiserror 2.0.24",
  "tokio",
+]
+
+[[package]]
+name = "tauri-plugin-player-windows"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "libloading",
+ "swarm-stream",
+ "tokio",
+ "tracing",
+ "windows",
 ]
 
 [[package]]

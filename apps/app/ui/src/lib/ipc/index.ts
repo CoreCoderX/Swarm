@@ -29,6 +29,7 @@ import {
   type PlaybackReportDto_Deserialize,
   type PlaybackSnapshotDto_Serialize,
   type PlaybackStreamEvent_Serialize,
+  type PlaybackSurfaceRectDto,
   type PreviewRequest_Deserialize,
   type QueueLimitsDto,
   type SampleRequest,
@@ -90,6 +91,7 @@ export type {
   PlaybackSnapshotDto_Serialize,
   PlaybackStreamEvent_Serialize,
   PlaybackSubtitleDto_Serialize,
+  PlaybackSurfaceRectDto,
   PlaybackTrackDto_Deserialize,
   PlaybackTrackDto_Serialize,
   PreviewRequest_Deserialize,
@@ -644,4 +646,9 @@ export function playbackExternal(
   source: PlaybackExternalSource,
 ): Promise<ExternalHandoffDto> {
   return normalized(() => commands.playbackExternal(infoHash, fileIndex, source));
+}
+
+/** Reports the native video placeholder rectangle (CSS px); `null` hides the surface. */
+export function playbackSurface(rect: PlaybackSurfaceRectDto | null): Promise<void> {
+  return normalized(() => commands.playbackSurface(rect)).then(() => undefined);
 }

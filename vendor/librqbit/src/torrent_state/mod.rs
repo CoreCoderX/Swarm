@@ -41,7 +41,7 @@ use tracing::warn;
 use crate::Session;
 use crate::chunk_tracker::ChunkTracker;
 use crate::file_info::FileInfo;
-use crate::limits::LimitsConfig;
+use crate::limits::{Limits, LimitsConfig};
 use crate::session::TorrentId;
 use crate::spawn_utils::BlockingSpawner;
 use crate::storage::BoxStorageFactory;
@@ -148,7 +148,6 @@ pub(crate) struct ManagedTorrentOptions {
     pub peer_max_request_window: Option<usize>,
     pub allow_overwrite: bool,
     pub output_folder: PathBuf,
-    pub ratelimits: LimitsConfig,
     pub initial_peers: Vec<SocketAddr>,
     pub peer_limit: Option<usize>,
     #[cfg(feature = "disable-upload")]
@@ -220,6 +219,9 @@ pub struct ManagedTorrentShared {
     pub peer_id: Id20,
     pub span: tracing::Span,
     pub(crate) options: ManagedTorrentOptions,
+    /// Per-torrent transfer limits, shared by paused and live states so limits can be
+    /// updated in place without disturbing active streams.
+    pub(crate) ratelimits: Limits,
     pub(crate) connector: Arc<StreamConnector>,
     pub(crate) storage_factory: BoxStorageFactory,
     pub(crate) session: Weak<Session>,
@@ -268,6 +270,15 @@ impl ManagedTorrent {
 
     pub fn shared(&self) -> &ManagedTorrentShared {
         &self.shared
+    }
+
+    /// Replaces this torrent's transfer limits in place.
+    ///
+    /// Active streams, peer connections, and the current live state keep their
+    /// handles; subsequent rate-limit acquisitions observe the new limits.
+    pub fn set_ratelimits(&self, limits: LimitsConfig) {
+        self.shared.ratelimits.set_download_bps(limits.download_bps);
+        self.shared.ratelimits.set_upload_bps(limits.upload_bps);
     }
 
     /// The resolved on-disk folder this torrent's files are written under.

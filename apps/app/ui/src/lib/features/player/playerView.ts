@@ -71,8 +71,11 @@ export function playbackErrorKey(error: PlaybackErrorDto | null): MessageKey | n
   }
   switch (error.code) {
     case "unsupported":
+    case "unsupported_media":
+    case "unsupported_track":
       return "player.error.unsupported";
     case "decode":
+    case "decoder_failed":
       return "player.error.decode";
     case "network":
       return "player.error.network";
@@ -118,6 +121,11 @@ export function externalSourceFor(
 /** True for the built-in HTML video backend rendered by this UI. */
 export function isTier1Backend(backend: string): boolean {
   return backend === "tier1";
+}
+
+/** True when the native backend renders video inside a reported DOM placeholder. */
+export function isNativeSurfaceBackend(backend: string): boolean {
+  return backend === "windows_libmpv";
 }
 
 /** Catalog key naming a player backend token. */

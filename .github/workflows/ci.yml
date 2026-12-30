@@ -224,3 +224,37 @@ jobs:
           path: apps/app/ui/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  # Bounded nightly libFuzzer smoke run for the subtitle pipeline (§5.3, §6).
+  # `fuzz/` is an independent workspace (excluded from the root workspace); it
+  # pins its own toolchain here because cargo-fuzz requires nightly flags.
+  fuzz:
+    name: fuzz (subtitle_convert)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install nightly Rust toolchain for cargo-fuzz
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "nightly-2026-12-01"
+
+      - name: Install cargo-fuzz
+        env:
+          # Overrides rust-toolchain.toml (1.99.0) for this job only.
+          RUSTUP_TOOLCHAIN: "nightly-2026-12-01"
+        run: cargo install cargo-fuzz --version =0.13.2 --locked
+
+      - name: Fetch pinned fuzz dependencies
+        env:
+          # Overrides rust-toolchain.toml (1.99.0) for this job only.
+          RUSTUP_TOOLCHAIN: "nightly-2026-12-01"
+        run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
+
+      - name: Run subtitle_convert fuzz target (60 s)
+        working-directory: fuzz
+        env:
+          RUSTUP_TOOLCHAIN: "nightly-2026-12-01"
+        run: cargo fuzz run subtitle_convert -- -max_total_time=60 -rss_limit_mb=2048 -timeout=10

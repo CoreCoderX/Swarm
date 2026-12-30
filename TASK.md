@@ -385,7 +385,7 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 ### Phase 5 — Streaming and playback
 
 **T5.1 Loopback stream server** (P0, 4d) — `swarm-stream`
-- Bind `127.0.0.1` on a random port; per-session unguessable token in the path; strict `Host` check (anti DNS-rebinding); no CORS; correct `Range`/`206`/`416`/`Content-Type`/`Accept-Ranges`; backpressure; cancels on client disconnect.
+- Bind `127.0.0.1` on a random port; per-session unguessable token in the path; strict `Host` check (anti DNS-rebinding); no permissive CORS (missing `Origin` allowed; a single validated loopback/Tauri origin gets an exact `Access-Control-Allow-Origin` echo with `Vary: Origin` for media/track fetches, no wildcard or credentials; duplicate/bad origins rejected); correct `Range`/`206`/`416`/`Content-Type`/`Accept-Ranges`; backpressure; cancels on client disconnect.
 - Engine `open_stream` drives piece prioritization (play cursor + read-ahead window + tail pieces for containers that need an index at the end).
 - Accept: seek-heavy tests against a slow simulated swarm; no stalls on forward seeks into undownloaded regions beyond the expected wait; server rejects requests without a valid token/host.
 
@@ -468,8 +468,8 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T4.6 | Not started |
 | T5.1 | Done |
 | T5.2 | Needs human verification |
-| T5.3 | Needs human verification |
-| T5.4 | Needs human verification |
+| T5.3 | Done |
+| T5.4 | Done |
 | T5.5 | Done |
 | T5.6 | Needs human verification |
 | T6.1 | Not started |

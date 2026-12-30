@@ -8,8 +8,13 @@
 //! - missing `Origin` is allowed; a present `Origin` must be the loopback
 //!   origin or a known Tauri application origin;
 //! - `Sec-Fetch-*` headers, when present, must look like a media subresource
-//!   fetch (`no-cors` and a media/empty destination);
-//! - no CORS headers are ever emitted;
+//!   fetch (`no-cors` with a media/empty destination, or `cors` with a
+//!   media/track destination and a validated `Origin`); the CORS mode exists
+//!   because WebView2 loads `<video crossorigin="anonymous">` and its
+//!   `<track>` siblings in CORS mode;
+//! - responses echo `Access-Control-Allow-Origin` (plus `Vary: Origin`) only
+//!   for an allowed `Origin` validated above, never for a wildcard or
+//!   rejected request;
 //! - only `GET`/`HEAD` and a single `bytes=` range are accepted, with strict
 //!   `416` responses for invalid, multi, or unsatisfiable ranges;
 //! - bodies stream with a bounded 64 KiB read buffer so a slow client applies
@@ -29,8 +34,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, HOST, ORIGIN, RANGE,
-    X_CONTENT_TYPE_OPTIONS,
+    ACCEPT_RANGES, ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE,
+    CONTENT_TYPE, HOST, ORIGIN, RANGE, VARY, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -163,7 +168,9 @@ impl ServerState {
             .len()
     }
 
-    fn request_allowed(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
+    /// Validates request headers and returns the validated `Origin` when one
+    /// was present.
+    fn request_allowed(&self, headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
         // Exact Host match (single header value) blocks DNS rebinding.
         let hosts: Vec<&HeaderValue> = headers.get_all(HOST).iter().collect();
         if hosts.len() != 1 {
@@ -180,8 +187,8 @@ impl ServerState {
         // `Origin`: absent is allowed (same-origin navigation / media element
         // without CORS), present must match the exact loopback or Tauri origin.
         let origins: Vec<&HeaderValue> = headers.get_all(ORIGIN).iter().collect();
-        match origins.as_slice() {
-            [] => {}
+        let origin = match origins.as_slice() {
+            [] => None,
             [origin] => {
                 let Some(origin) = origin.to_str().ok() else {
                     return Err(StatusCode::FORBIDDEN);
@@ -191,9 +198,10 @@ impl ServerState {
                 {
                     return Err(StatusCode::FORBIDDEN);
                 }
+                Some(origin.to_owned())
             }
             _ => return Err(StatusCode::FORBIDDEN),
-        }
+        };
 
         // Fetch metadata: when any Sec-Fetch-* header is present, require a
         // media-like subresource fetch. Absent (non-browser clients) is fine.
@@ -202,19 +210,34 @@ impl ServerState {
             .any(|name| name.as_str().starts_with("sec-fetch-"));
         if has_fetch_meta {
             let modes: Vec<&HeaderValue> = headers.get_all("sec-fetch-mode").iter().collect();
-            if modes.len() != 1 || modes.first().and_then(|v| v.to_str().ok()) != Some("no-cors") {
+            if modes.len() != 1 {
                 return Err(StatusCode::FORBIDDEN);
             }
+            let mode = modes.first().and_then(|v| v.to_str().ok());
             let dests: Vec<&HeaderValue> = headers.get_all("sec-fetch-dest").iter().collect();
             if dests.len() != 1 {
                 return Err(StatusCode::FORBIDDEN);
             }
             let dest = dests.first().and_then(|v| v.to_str().ok());
-            if !matches!(dest, Some("video" | "audio" | "track" | "empty")) {
-                return Err(StatusCode::FORBIDDEN);
+            match mode {
+                Some("no-cors") => {
+                    if !matches!(dest, Some("video" | "audio" | "track" | "empty")) {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                }
+                // Anonymous CORS mode is reserved for media elements fetching
+                // their video/audio source or text tracks. `fetch()` from a
+                // page (destination `empty`) and script destinations stay
+                // rejected even for an allowed origin.
+                Some("cors") if origin.is_some() => {
+                    if !matches!(dest, Some("video" | "audio" | "track")) {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                }
+                _ => return Err(StatusCode::FORBIDDEN),
             }
         }
-        Ok(())
+        Ok(origin)
     }
 }
 
@@ -292,7 +315,7 @@ impl StreamServer {
         });
         let router = Router::new()
             .route("/stream/{token}", get(serve_session))
-            .route("/subtitle/{token}", get(serve_session))
+            .route("/subtitle/{token}", get(serve_subtitle))
             .with_state(Arc::clone(&state));
         let (shutdown, mut receiver) = watch::channel(false);
         let task = tokio::spawn(async move {
@@ -568,38 +591,57 @@ impl AsyncSeek for BytesReader {
     }
 }
 
-fn deny_headers(headers: &HeaderMap, state: &ServerState) -> Option<StatusCode> {
-    state.request_allowed(headers).err()
-}
-
 async fn serve_session(
     State(state): State<Arc<ServerState>>,
     Path(token): Path<String>,
     method: Method,
     headers: HeaderMap,
 ) -> Response {
+    serve_route(state, token, method, headers).await
+}
+
+async fn serve_subtitle(
+    State(state): State<Arc<ServerState>>,
+    Path(token): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    serve_route(state, token, method, headers).await
+}
+
+async fn serve_route(
+    state: Arc<ServerState>,
+    token: String,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    if let Some(status) = deny_headers(&headers, &state) {
-        return plain_status(status);
-    }
+    let origin = match state.request_allowed(&headers) {
+        Ok(origin) => origin,
+        Err(status) => return plain_status(status),
+    };
+    // Only an `Origin` validated above is echoed back as a CORS grant.
+    let cors_origin = origin.as_deref();
     let is_head = method == Method::HEAD;
     // `compact_token` is checked inside `get`; unknown or malformed tokens are
     // indistinguishable 404 responses.
     let Some(session) = state.get(&token) else {
-        return plain_status(StatusCode::NOT_FOUND);
+        return with_cors(plain_status(StatusCode::NOT_FOUND), cors_origin);
     };
     let len = session.len();
     let range_header = match headers.get(RANGE) {
         Some(value) => match value.to_str() {
             Ok(text) => Some(text),
-            Err(_) => return range_not_satisfiable(&session, len),
+            Err(_) => {
+                return with_cors(range_not_satisfiable(&session, len), cors_origin);
+            }
         },
         None => None,
     };
     let Some(range) = parse_range(range_header, len) else {
-        return range_not_satisfiable(&session, len);
+        return with_cors(range_not_satisfiable(&session, len), cors_origin);
     };
     let (status, start, end) = match range {
         ByteRange::Full => (StatusCode::OK, 0_u64, len.saturating_sub(1)),
@@ -624,7 +666,7 @@ async fn serve_session(
         return plain_status(StatusCode::INTERNAL_SERVER_ERROR);
     };
     if is_head || take == 0 {
-        return response;
+        return with_cors(response, cors_origin);
     }
 
     let body = match open_reader(&session, start).await {
@@ -634,9 +676,30 @@ async fn serve_session(
                 .map_err(std::io::Error::other);
             Body::from_stream(stream)
         }
-        Err(()) => return plain_status(StatusCode::SERVICE_UNAVAILABLE),
+        Err(()) => {
+            return with_cors(plain_status(StatusCode::SERVICE_UNAVAILABLE), cors_origin);
+        }
     };
     *response.body_mut() = body;
+    with_cors(response, cors_origin)
+}
+
+/// Adds `Access-Control-Allow-Origin` (echoing the validated origin) and
+/// `Vary: Origin` to a response. Requests without a validated `Origin` never
+/// receive CORS headers.
+fn with_cors(mut response: Response, cors_origin: Option<&str>) -> Response {
+    let Some(origin) = cors_origin else {
+        return response;
+    };
+    let Ok(value) = HeaderValue::from_str(origin) else {
+        return response;
+    };
+    response
+        .headers_mut()
+        .insert(ACCESS_CONTROL_ALLOW_ORIGIN, value);
+    response
+        .headers_mut()
+        .insert(VARY, HeaderValue::from_static("Origin"));
     response
 }
 

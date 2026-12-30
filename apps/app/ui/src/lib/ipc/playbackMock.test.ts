@@ -19,6 +19,7 @@ import {
   playbackPlaylist,
   playbackReport,
   playbackState,
+  playbackSurface,
   removeTorrent,
   subscribePlayback,
   type PlaybackSubscription,
@@ -860,6 +861,13 @@ describe("mock playback external handoff", () => {
       title: "Episode 2.mp4",
       targetKind: "loopback_url",
     });
+  });
+
+  test("accepts native surface rectangles and hides as no-ops in the mock", async () => {
+    await expect(playbackSurface({ left: 0, top: 0, width: 640, height: 360 })).resolves.toBe(
+      undefined,
+    );
+    await expect(playbackSurface(null)).resolves.toBeUndefined();
   });
 
   test("handles local files once their own pieces are complete and rejects zero-byte files", async () => {

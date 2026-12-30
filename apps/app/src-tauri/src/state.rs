@@ -16,12 +16,14 @@ use swarm_ipc::torrent::core_error;
 use swarm_store::DesktopSecretStore;
 use swarm_store::{SecretStore, SqliteStore, Store};
 use tauri_plugin_player_android::Player;
+use tauri_plugin_player_windows::WindowsPlayer;
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
     core: Arc<Core>,
     data_dir: PathBuf,
     player: Option<Arc<Player<tauri::Wry>>>,
+    windows_player: Option<Arc<WindowsPlayer>>,
 }
 
 impl AppState {
@@ -33,7 +35,7 @@ impl AppState {
     /// Returns an [`AppError`] envelope when a directory cannot be created,
     /// the store or engine cannot start, or core startup reconciliation fails.
     pub async fn start(data_dir: impl AsRef<Path>) -> Result<Self, AppError> {
-        Self::start_with_player(data_dir, None).await
+        Self::start_inner(data_dir.as_ref(), None, None).await
     }
 
     /// Opens the store, starts the engine with persisted settings, and starts
@@ -50,7 +52,32 @@ impl AppState {
         data_dir: impl AsRef<Path>,
         player: Option<Arc<Player<tauri::Wry>>>,
     ) -> Result<Self, AppError> {
-        let data_dir = data_dir.as_ref().to_path_buf();
+        Self::start_inner(data_dir.as_ref(), player, None).await
+    }
+
+    /// Opens the store, starts the engine with persisted settings, and starts
+    /// the core actor under `data_dir` with an optional Windows libmpv backend.
+    ///
+    /// The Windows shell passes `None` when `libmpv-2.dll` is unavailable so
+    /// playback falls back to the Tier 1 UI player.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AppError`] envelope when a directory cannot be created,
+    /// the store or engine cannot start, or core startup reconciliation fails.
+    pub async fn start_with_windows_player(
+        data_dir: impl AsRef<Path>,
+        windows_player: Option<Arc<WindowsPlayer>>,
+    ) -> Result<Self, AppError> {
+        Self::start_inner(data_dir.as_ref(), None, windows_player).await
+    }
+
+    async fn start_inner(
+        data_dir: &Path,
+        player: Option<Arc<Player<tauri::Wry>>>,
+        windows_player: Option<Arc<WindowsPlayer>>,
+    ) -> Result<Self, AppError> {
+        let data_dir = data_dir.to_path_buf();
         let downloads_default = default_download_root();
         std::fs::create_dir_all(&data_dir).map_err(|_| AppError::internal("create_data_dir"))?;
         let db_path = data_dir.join("swarm.sqlite3");
@@ -86,7 +113,10 @@ impl AppState {
         let secrets: Option<Arc<dyn SecretStore>> = Some(Arc::new(DesktopSecretStore::new()));
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let secrets: Option<Arc<dyn SecretStore>> = None;
-        let backend = player.as_ref().map(Player::backend);
+        let backend = player
+            .as_ref()
+            .map(Player::backend)
+            .or_else(|| windows_player.as_ref().map(WindowsPlayer::backend));
         match Core::start_with_services(
             engine.clone(),
             store,
@@ -101,6 +131,7 @@ impl AppState {
                 core: Arc::new(core),
                 data_dir,
                 player,
+                windows_player,
             }),
             Err(error) => {
                 drop(engine.shutdown().await);
@@ -116,6 +147,7 @@ impl AppState {
             core,
             data_dir,
             player: None,
+            windows_player: None,
         }
     }
 
@@ -129,6 +161,12 @@ impl AppState {
     #[must_use]
     pub fn player(&self) -> Option<&Arc<Player<tauri::Wry>>> {
         self.player.as_ref()
+    }
+
+    /// Returns the Windows libmpv player handle when the runtime DLL loaded.
+    #[must_use]
+    pub fn windows_player(&self) -> Option<&Arc<WindowsPlayer>> {
+        self.windows_player.as_ref()
     }
 
     /// Returns the application data folder in use.

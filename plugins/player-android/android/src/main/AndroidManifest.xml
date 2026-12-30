@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/swarm_player_network_security_config">
         <!--
           Per-URI read grants for external playback of fully downloaded local
           files. The provider is not exported; only the specific content URI

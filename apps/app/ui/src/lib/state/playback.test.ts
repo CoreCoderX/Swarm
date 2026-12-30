@@ -131,6 +131,7 @@ function api(overrides: Partial<PlaybackApi> = {}): PlaybackApi {
         targetKind: "loopback_url",
       } satisfies ExternalHandoffDto),
     ),
+    playbackSurface: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
 }
@@ -611,5 +612,21 @@ describe("PlaybackStore commands", () => {
     await expect(store.external(HASH, 0, "local_file")).resolves.toBeNull();
     expect(reportError).toHaveBeenCalledWith(typedError);
     expect(store.snapshot).toEqual(active);
+  });
+
+  test("surface forwards rectangles and hides without raising error toasts", async () => {
+    const rect = { left: 12.5, top: 40, width: 640, height: 360 };
+    const apiMock = api({
+      playbackSurface: vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(typedError),
+    });
+    const reportError = vi.fn();
+    const store = new PlaybackStore({ api: apiMock, reportError });
+
+    await store.surface(rect);
+    expect(apiMock.playbackSurface).toHaveBeenCalledWith(rect);
+
+    await store.surface(null);
+    expect(apiMock.playbackSurface).toHaveBeenLastCalledWith(null);
+    expect(reportError).not.toHaveBeenCalled();
   });
 });

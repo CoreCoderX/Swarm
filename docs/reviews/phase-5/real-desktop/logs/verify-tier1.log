@@ -1,0 +1,30 @@
+2026-12-30T13:28:20.400Z SCENARIO tier1 run=C:\Users\sivap\AppData\Local\Temp\opencode\phase5-verify\run\tier1
+2026-12-30T13:28:20.439Z LAUNCH tier1 pid=15088 env={"SWARM_LIBMPV_PATH":"C:\\Users\\sivap\\AppData\\Local\\Temp\\opencode\\phase5-verify\\does-not-exist\\libmpv-2.dll"}
+2026-12-30T13:28:21.275Z NOTE app_pid :: 15088
+2026-12-30T13:28:21.338Z PASS tier1 torrent added :: {"infoHash":"f95d26e2abb1254bf3d6383485d8867752290d28"}
+2026-12-30T13:28:21.854Z PASS tier1 pre-populated torrent verified complete :: {"state":"seeding","progress":100,"progressBytes":1922343,"totalBytes":1922343}
+2026-12-30T13:28:21.879Z NOTE tier1_opened :: {"backend":"tier1","status":"loading","positionMs":0,"durationMs":0,"title":"TierOne Movie (2026).mp4","fileIndex":0,"tracks":[],"subtitles":[{"id":"sidecar-1","label":"en","language":"en","url":"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31","selected":false},{"id":"sidecar-2","label":"es","language":"es","url":"http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60","selected":false}],"playlist":[{"fileIndex":0,"title":"TierOne Movie (2026).mp4"}],"error":null,"availability":{"fileBytes":1922163,"presentBytes":1922163,"complete":true,"pieceLengthBytes":32768,"positionByte":0,"positionPresent":true}}
+2026-12-30T13:28:21.880Z PASS tier1 backend selected without DLL :: {"backend":"tier1"}
+2026-12-30T13:28:21.881Z PASS tier1 sidecar subtitles detected :: {"subtitles":[{"id":"sidecar-1","label":"en","language":"en"},{"id":"sidecar-2","label":"es","language":"es"}]}
+2026-12-30T13:28:21.898Z NOTE tier1_dom :: {"title":"TierOne Movie (2026).mp4","backend":"tier1","tracks":[{"src":"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31","label":"en","srclang":"en"},{"src":"http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60","label":"es","srclang":"es"}],"sourceSrc":"http://127.0.0.1:62299/stream/ac3db7ce746404ed8929576dbb46496058c4eb5131e9dab5355ee5cf8a0f516c","hasNativeSurface":false,"statusText":"Loading"}
+2026-12-30T13:28:21.898Z PASS tier1 renders <video> and no native surface :: {"backend":"tier1","hasNativeSurface":false}
+2026-12-30T13:28:21.899Z PASS tier1 source and tracks wired :: {"sourceSrc":"http://127.0.0.1:62299/stream/ac3db7ce746404ed8929576dbb46496058c4eb5131e9dab5355ee5cf8a0f516c","tracks":[{"src":"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31","label":"en","srclang":"en"},{"src":"http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60","label":"es","srclang":"es"}]}
+2026-12-30T13:28:22.112Z NOTE tier1_metadata :: {"readyState":1,"duration":20,"videoWidth":640,"videoHeight":360,"error":null}
+2026-12-30T13:28:22.112Z PASS tier1 loaded MP4 metadata in WebView2 :: {"readyState":1,"duration":20,"videoWidth":640,"videoHeight":360,"error":null}
+2026-12-30T13:28:23.289Z NOTE tier1_ui_play :: {"snapshotStatus":"playing","positionMs":444,"paused":false,"currentTime":0.454307,"readyState":4,"totalVideoFrames":15,"audioBytes":null}
+2026-12-30T13:28:23.289Z PASS tier1 plays in WebView2 after clicking Play :: {"paused":false,"currentTime":0.454307,"readyState":4,"totalVideoFrames":15,"audioBytes":null}
+2026-12-30T13:28:23.483Z SHOT tier1-playing.png
+2026-12-30T13:28:23.707Z NOTE tier1_sidecar_track :: {"selected":[{"id":"sidecar-1","label":"en","language":"en","url":"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31","selected":true},{"id":"sidecar-2","label":"es","language":"es","url":"http://127.0.0.1:62299/subtitle/28c79b852ac3b0aadc94da917b1d32d63425caabfd63fd4b789c1b4004f05b60","selected":false}],"readyState":2,"src":"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31","crossOrigin":null,"outerHTML":"<track kind=\"subtitles\" src=\"http://127.0.0.1:62299/subtitle/075d7bf53b64716a24b316cff311dd92e7b66a2e91a17ea3048ea604afd90d31\" srclang=\"en\" label=\"en\">","currentTime":0.871511,"textTracks":[{"label":"en","language":"en","mode":"showing","cues":2},{"label":"es","language":"es","mode":"disabled","cues":0}]}
+2026-12-30T13:28:23.708Z PASS tier1 sidecar WebVTT loads and shows via UI switch :: [{"label":"en","language":"en","mode":"showing","cues":2},{"label":"es","language":"es","mode":"disabled","cues":0}]
+2026-12-30T13:28:24.338Z NOTE tier1_seek :: {"snapshotPosition":9000,"seekGeneration":1,"currentTime":9.482024,"paused":false}
+2026-12-30T13:28:24.339Z PASS tier1 seek moves element position :: {"currentTime":9.482024,"paused":false}
+2026-12-30T13:28:25.315Z PASS tier1 pause holds position :: {"pausedAt":9504,"laterAt":9504}
+2026-12-30T13:28:25.757Z PASS tier1 resumes after pause :: {"positionMs":9755}
+2026-12-30T13:28:28.040Z NOTE tier1_ended :: {"positionMs":20000,"durationMs":20000,"ended":true,"currentTime":20,"statusText":"Ended"}
+2026-12-30T13:28:28.041Z PASS tier1 reports ended at EOF :: {"positionMs":20000,"durationMs":20000}
+2026-12-30T13:28:29.261Z SHOT tier1-ended.png
+2026-12-30T13:28:29.401Z PASS tier1 close button dismisses player and clears session :: {"dialogs":0}
+2026-12-30T13:28:29.401Z CLOSE CloseMainWindow tier1 pid=15088
+2026-12-30T13:28:31.191Z APP EXITED tier1 pid=15088 code=0 signal=null
+2026-12-30T13:28:31.383Z CLOSE tier1 graceful exit {"code":0,"signal":null}
+2026-12-30T13:28:31.902Z DONE tier1 checks=14 failures=0

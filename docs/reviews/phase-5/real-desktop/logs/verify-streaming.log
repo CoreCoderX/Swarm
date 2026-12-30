@@ -1,0 +1,32 @@
+2026-12-30T13:34:47.370Z SCENARIO streaming run=C:\Users\sivap\AppData\Local\Temp\opencode\phase5-verify\run\streaming
+2026-12-30T13:34:47.388Z LAUNCH streaming pid=28360 env={"SWARM_LIBMPV_PATH":"C:/Users/sivap/AppData/Local/Temp/opencode/mpv/extracted/libmpv-2.dll"}
+2026-12-30T13:34:48.162Z NOTE app_pid :: 28360
+2026-12-30T13:34:48.198Z NOTE streaming_torrent_added :: {"infoHash":"f390f9c3d27e527a22b69fa8fd20815fe3c2705b","name":"big-buck-bunny-trailer","state":"checking"}
+2026-12-30T13:34:48.198Z PASS archive.org trailer torrent added :: {"infoHash":"f390f9c3d27e527a22b69fa8fd20815fe3c2705b"}
+2026-12-30T13:34:48.234Z NOTE streaming_torrent_details :: {"files":[{"index":0,"path":"Big-buck-bunny_trailer.mp4","length":2931940},{"index":1,"path":"Big-buck-bunny_trailer.webm","length":2165175},{"index":2,"path":"__ia_thumb.jpg","length":2661},{"index":3,"path":"big-buck-bunny-trailer_meta.sqlite","length":20480},{"index":4,"path":"big-buck-bunny-trailer_meta.xml","length":683}],"webSeeds":[{"url":"https://archive.org/download/","state":"downloading","downloadedBytes":0},{"url":"http://ia601606.us.archive.org/15/items/","state":"downloading","downloadedBytes":0}]}
+2026-12-30T13:34:59.101Z NOTE streaming_before_open :: {"state":"downloading","progressBytes":524288,"totalBytes":5120939,"progress":10.23812234435911,"downloadSpeedBps":89572}
+2026-12-30T13:34:59.101Z PASS torrent is actively downloading when playback opens :: {"progressBytes":524288,"totalBytes":5120939}
+2026-12-30T13:34:59.252Z NOTE streaming_opened :: {"backend":"windows_libmpv","status":"loading","positionMs":0,"durationMs":0,"title":"Big-buck-bunny_trailer.mp4","fileIndex":0,"tracks":[],"subtitles":[],"playlist":[{"fileIndex":0,"title":"Big-buck-bunny_trailer.mp4"},{"fileIndex":1,"title":"Big-buck-bunny_trailer.webm"}],"error":null,"availability":{"fileBytes":2931940,"presentBytes":524288,"complete":false,"pieceLengthBytes":524288,"positionByte":0,"positionPresent":true}}
+2026-12-30T13:34:59.253Z PASS streaming session uses windows_libmpv :: {"backend":"windows_libmpv"}
+2026-12-30T13:34:59.253Z PASS streaming session availability reports missing pieces at open :: {"availability":{"fileBytes":2931940,"presentBytes":524288,"complete":false,"pieceLengthBytes":524288,"positionByte":0,"positionPresent":true}}
+2026-12-30T13:35:01.185Z NOTE streaming_first_play :: {"elapsedMs":2083,"positionMs":640,"torrent":{"finished":false,"progress":10.23812234435911,"progressBytes":524288,"totalBytes":5120939}}
+2026-12-30T13:35:01.186Z PASS playback starts before the torrent has finished downloading :: {"elapsedMs":2083,"finished":false,"progressBytes":524288,"totalBytes":5120939,"positionMs":640}
+2026-12-30T13:35:01.187Z PASS session status playing and availability incomplete while downloading :: {"status":"playing","availability":{"fileBytes":2931940,"presentBytes":524288,"complete":false,"pieceLengthBytes":524288,"positionByte":57724,"positionPresent":true}}
+2026-12-30T13:35:01.494Z SHOT streaming-playing-while-downloading-ui.png
+2026-12-30T13:35:03.418Z DESKTOP_SHOT streaming-desktop-playing-while-downloading.png :: captured 1393x947 at (192,133) -> C:\Users\sivap\AppData\Local\Temp\opencode\phase5-verify\run\streaming\shots\streaming-desktop-playing-while-downloading.png
+2026-12-30T13:35:03.742Z NOTE streaming_buffering_ui :: {"snapshotStatus":"buffering","positionMs":29000,"statusAttr":"buffering","statusText":"Waiting for pieces...","availabilityText":"Streaming from peers"}
+2026-12-30T13:35:03.743Z PASS seek into missing pieces shows buffering and waiting UI :: {"status":"buffering","positionPresent":false,"seekTarget":28507,"uiStatus":"Waiting for pieces...","uiAttr":"buffering","uiAvailability":"Streaming from peers"}
+2026-12-30T13:35:03.984Z SHOT streaming-waiting-for-pieces-ui.png
+2026-12-30T13:35:05.832Z DESKTOP_SHOT streaming-desktop-waiting-for-pieces.png :: captured 1393x947 at (192,133) -> C:\Users\sivap\AppData\Local\Temp\opencode\phase5-verify\run\streaming\shots\streaming-desktop-waiting-for-pieces.png
+2026-12-30T13:35:10.079Z PASS playback resumes at the seek target after pieces arrive :: {"positionMs":29040,"seekTarget":28507,"durationMs":32507}
+2026-12-30T13:35:10.952Z PASS playback keeps advancing after pieces arrive :: {"startMs":29040,"endMs":29640,"advancedBy":600,"startStatus":"playing","endStatus":"playing"}
+2026-12-30T13:35:12.822Z DESKTOP_SHOT streaming-desktop-resumed-after-pieces.png :: captured 1393x947 at (192,133) -> C:\Users\sivap\AppData\Local\Temp\opencode\phase5-verify\run\streaming\shots\streaming-desktop-resumed-after-pieces.png
+2026-12-30T13:35:35.099Z PASS archive torrent reaches 100% after playback :: {"state":"seeding","progress":100,"progressBytes":5120939,"totalBytes":5120939}
+2026-12-30T13:35:35.108Z NOTE streaming_final_snapshot :: {"backend":"windows_libmpv","status":"playing","positionMs":12120,"durationMs":32480,"title":"Big-buck-bunny_trailer.webm","fileIndex":1,"tracks":[{"id":"video-1","kind":"video","label":"","language":"eng","codec":"vp8","selected":true,"supported":true},{"id":"audio-1","kind":"audio","label":"","language":"eng","codec":"vorbis","selected":true,"supported":true}],"subtitles":[],"playlist":[{"fileIndex":0,"title":"Big-buck-bunny_trailer.mp4"},{"fileIndex":1,"title":"Big-buck-bunny_trailer.webm"}],"error":null,"availability":{"fileBytes":2165175,"presentBytes":2165175,"complete":true,"pieceLengthBytes":524288,"positionByte":807940,"positionPresent":true}}
+2026-12-30T13:35:35.109Z PASS availability reports complete after download finishes :: {"fileBytes":2165175,"presentBytes":2165175,"complete":true,"pieceLengthBytes":524288,"positionByte":807940,"positionPresent":true}
+2026-12-30T13:35:55.685Z NOTE streaming_end_snapshot :: {"status":"ended","positionMs":32480,"durationMs":32480}
+2026-12-30T13:35:55.686Z PASS streaming trailer reaches EOF :: {"status":"ended","positionMs":32480,"durationMs":32480}
+2026-12-30T13:35:55.813Z CLOSE CloseMainWindow streaming pid=28360
+2026-12-30T13:35:57.695Z APP EXITED streaming pid=28360 code=0 signal=null
+2026-12-30T13:35:57.816Z CLOSE streaming graceful exit {"code":0,"signal":null}
+2026-12-30T13:35:58.330Z DONE streaming checks=12 failures=0

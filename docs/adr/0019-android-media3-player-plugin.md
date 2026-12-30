@@ -1,10 +1,10 @@
 # ADR-0019: Android Media3 player plugin
 
-- **Status:** Accepted (on-device verification pending)
+- **Status:** Accepted (Android emulator verified; physical device pending)
 - **Date:** 2026-12-30
 - **Deciders:** Engineering agent (Phase 5 implementation)
 - **Related tasks:** T5.4, T5.6
-- **Related ADRs:** ADR-0004, ADR-0016
+- **Related ADRs:** ADR-0004, ADR-0016, ADR-0020
 
 ## Context
 
@@ -46,8 +46,14 @@ JavaScript, so the Tauri capability surface does not grow.
   `Media3Backend<R>` (`PlayerBackend` implementation), native payload structs,
   and `UNSUPPORTED_PLATFORM`.
 - `android/`: Gradle library module (`compileSdk = 37`, `minSdk = 24`,
-  namespace `dev.swarm.player`), `Media3Plugin.kt`, the `FileProvider` manifest
-  entry, and `res/xml/swarm_player_file_paths.xml`.
+  namespace `dev.swarm.player`), `Media3Plugin.kt`, `SwarmFileProvider.kt`,
+  the manifest entries attaching the `FileProvider` and
+  `android:networkSecurityConfig="@xml/swarm_player_network_security_config"`,
+  `res/xml/swarm_player_file_paths.xml`, and
+  `res/xml/swarm_player_network_security_config.xml` (base cleartext disabled;
+  cleartext permitted only for exact `127.0.0.1` and `localhost` so loopback
+  Media3 requests work even when the release manifest sets
+  `android:usesCleartextTraffic="false"`).
 
 `Player::init()` registers plugin id `dev.swarm.player`, class `Media3Plugin`,
 and manages `Arc<Player<R>>`. On desktop the plugin still registers and manages
@@ -64,12 +70,18 @@ Kotlin commands (Rust-only, never exposed to JS): `load`, `play`, `pause`,
   `subtitlesJson` (a JSON array of `{id,label,language,url}`). Only
   `http://127.0.0.1:` stream/subtitle URLs are accepted. At most 32 sidecar
   WebVTT tracks are attached as `MediaItem.SubtitleConfiguration` entries.
-- Track ids are `video-<group>-<index>`, `audio-<group>-<index>`, and
-  `subtitle-<group>-<index>`; external sidecar text tracks use their sidecar id
-  (prefix `sidecar-`) from `Format.id`. Selection maps the id back to the
-  current `Tracks.Group` and applies `TrackSelectionOverride` /
-  `setTrackTypeDisabled`; unknown ids reject with `track_not_found`, and
-  `isTrackSupported == false` rejects with `unsupported_track`.
+- Embedded track ids are `video-<group>-<index>`, `audio-<group>-<index>`, and
+  `subtitle-<group>-<index>`. External sidecar text tracks are configured with
+  Media3 and matched back through `SubtitleConfiguration` `Format.id` (stored
+  in `sidecarConfigs` as `SidecarConfig` and resolved by
+  `resolveSidecars(groups)` with label/language fallback), but they are
+  **excluded from the reported `tracks` JSON** (as libmpv does): sidecars are
+  reported separately in `subtitles` with ids `sidecar-<n>` and are selectable
+  through those ids. Selection maps both embedded ids and `sidecar-<n>` back to
+  the current `Tracks.Group` and applies `TrackSelectionOverride` /
+  `setTrackTypeDisabled` without adding a sidecar entry to `tracks`; unknown
+  ids reject with `track_not_found`, and `isTrackSupported == false` rejects
+  with `unsupported_track`.
 - All ExoPlayer access happens on the main looper through a `FutureTask` posted
   to the main `Handler` with a 10-second timeout. Rust rejects map to
   `PlayerError` with lowercase stable codes; `unsupported_media`,
@@ -91,9 +103,14 @@ IPC budget.
 
 `Media3Plugin` adds a `SurfaceView` to `android.R.id.content` as a top-aligned
 black overlay covering 45% of the display height, leaving the bottom part of the
-WebView interactive. Polished mobile player controls and layout are T7.2 scope;
-this phase provides functional native video/audio with the WebView controls
-below. The surface is removed on `stop`.
+WebView interactive. `ensureSurface()` calls `view.setZOrderOnTop(true)`
+because the opaque activity window otherwise covers a behind-window
+`SurfaceView` (found during emulator verification when audio/position advanced
+but the video rectangle stayed black). Polished mobile player controls and
+layout are T7.2 scope; this phase provides functional native video/audio with
+the WebView controls below, and it does not attach a `SubtitleView` (subtitle
+selection and Media3 track/cue state are verified; on-screen cue rendering is
+not implemented in this phase). The surface is removed on `stop`.
 
 ### External handoff
 
@@ -138,12 +155,26 @@ offers "Open externally" when `unsupported` is true or the player errors.
   The temporary surface overlay is not a finished mobile layout (T7.2).
 - **Verification status:** Media3 1.11.2 APIs were verified against the local
   Gradle cache jars with `javap`. The desktop Rust build, clippy, and unit tests
-  were run locally. The Kotlin compile, Gradle integration, and on-device
-  runtime (codec matrix, track switching, intent handoff, resume) could not be
-  executed in this environment because `apps/app/src-tauri/gen/android` is not
-  initialized and no emulator/device run was performed. This is recorded as
-  **Needs human verification** in `TASK.md`, `PROGRESS.md`, and
-  `docs/reviews/phase-5/README.md`; the exact commands are listed there.
+  were run locally. `just android-init` generated the Android project;
+  `:app:assembleUniversalDebug` compiled the Kotlin plugin sources and produced
+  an APK (the local verification build skipped the Rust Gradle task and
+  packaged only the already-built x86_64 `.so` for the emulator). On the
+  `Medium_Phone_API_36.1` x86_64 emulator (Android 16, API 36), the end-to-end
+  harness passed **24/24 checks** (`docs/reviews/phase-5/android/full-results.json`,
+  `logcat-full.txt`, `full-01..06.png`): torrent add/download from a local
+  seeder via `adb reverse`; `android_media3` backend selected; MKV playback
+  reached `playing` with duration 8003 ms and advancing position; pause/resume;
+  seek; exactly five reported tracks (video, two audio, two embedded
+  subtitles, no sidecars); French audio and embedded French subtitle selection;
+  two sidecars listed and `sidecar-0` selectable without adding a `tracks`
+  entry; subtitles disabled; ended at 8003 ms; close cleared state and removed
+  the `SurfaceView`; video visibly rendered in the top overlay (SurfaceFlinger
+  frames and screenshots). Remaining gaps, recorded as **Needs human
+  verification** in `TASK.md`, `PROGRESS.md`, and
+  `docs/reviews/phase-5/README.md`: a physical Android device, non-x86_64 ABI
+  builds in the local run, external-player intent handoff, Media3 codec/track
+  matrix on a real device, and on-screen subtitle cue rendering (no
+  `SubtitleView` in this phase).
 
 ## Evidence and sources
 
@@ -157,3 +188,7 @@ offers "Open externally" when `unsupported` is true or the player errors.
   and `androidx.media3.exoplayer.ExoPlayer`.
 - Local spike `spikes/playback/android/app/src/main/java/dev/swarm/playbackspike/Media3Activity.java`
   for ExoPlayer surface/track/error usage.
+- `plugins/player-android/android/src/main/java/dev/swarm/player/{Media3Plugin.kt,SwarmFileProvider.kt}`,
+  `plugins/player-android/android/src/main/{AndroidManifest.xml,res/xml/*.xml}`.
+- Emulator evidence: `docs/reviews/phase-5/android/` (24/24 checks, logcat,
+  screenshots).

@@ -50,7 +50,13 @@ Svelte). Android Media3 consumes WebVTT via `SubtitleConfiguration`.
   and fixed regression tests covering malformed, oversized, and hostile input.
 
 Converted tracks are registered as token-protected subtitle sessions on the
-same loopback server and exposed in playback state.
+same loopback server (`/subtitle/{token}`) and exposed in playback state.
+Tier 1 loads them as `<track>` children of a `<video crossorigin="anonymous">`
+element so WebView2 fetches both the media source and its text tracks in
+anonymous CORS mode; the loopback routes serve them with an exact-origin
+`Access-Control-Allow-Origin` echo for validated application origins (see
+ADR-0016). libmpv and Android Media3 fetch the same URLs server-side without
+an `Origin` header.
 
 ## Consequences
 

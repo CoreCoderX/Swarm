@@ -24,6 +24,7 @@ import {
   playbackPlaylist,
   playbackReport,
   playbackState,
+  playbackSurface,
   runSampleRoundtrip,
   subscribePlayback,
   toAppError,
@@ -271,6 +272,7 @@ describe("playback IPC wrappers", () => {
         case "playback_state":
           return snapshot;
         case "playback_close":
+        case "playback_surface":
           return null;
         case "playback_external":
           return handoff;
@@ -286,6 +288,9 @@ describe("playback IPC wrappers", () => {
     await expect(playbackReport(report)).resolves.toBe(snapshot);
     await expect(playbackState()).resolves.toBe(snapshot);
     await expect(playbackExternal(hash, 2, "local_file")).resolves.toEqual(handoff);
+    const rect = { left: 12.5, top: 40, width: 640, height: 360 };
+    await expect(playbackSurface(rect)).resolves.toBeUndefined();
+    await expect(playbackSurface(null)).resolves.toBeUndefined();
 
     expect(calls.find((call) => call.cmd === "playback_playlist")?.payload).toEqual({
       infoHash: hash,
@@ -304,6 +309,9 @@ describe("playback IPC wrappers", () => {
       fileIndex: 2,
       source: "local_file",
     });
+    expect(
+      calls.filter((call) => call.cmd === "playback_surface").map((call) => call.payload),
+    ).toEqual([{ rect }, { rect: null }]);
 
     mockIPC((cmd) => {
       if (cmd === "playback_report" || cmd === "playback_state") {

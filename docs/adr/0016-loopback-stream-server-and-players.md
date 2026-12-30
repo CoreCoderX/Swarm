@@ -4,7 +4,7 @@
 - **Date:** 2026-12-30
 - **Deciders:** Engineering agent (Phase 5 implementation)
 - **Related tasks:** T5.1, T5.3, T5.4, T5.5, T5.6
-- **Related ADRs:** ADR-0004, ADR-0013
+- **Related ADRs:** ADR-0004, ADR-0013, ADR-0017, ADR-0019, ADR-0020
 
 ## Context
 
@@ -23,7 +23,9 @@ shuffle the first piece across streams, delaying the play cursor.
 
 Tier 1 playback is the WebView `<video>` element on Windows, macOS, and Linux.
 Tier 2 playback per ADR-0004 is Android Media3; Windows libmpv is conditional on
-embedding verification (see ADR-0018). The Rust side still needs one seam for
+embedding verification; it is now implemented in `plugins/player-windows` when
+its runtime DLL is available (ADR-0020 supersedes ADR-0018). The Rust side
+still needs one seam for
 native players so `swarm-core` owns session state, resume logic, and playlist
 order without depending on Kotlin/Tauri types.
 
@@ -79,10 +81,29 @@ folder; control characters, leading dashes, and relative paths are rejected.
 - `crates/swarm-stream` owns the loopback server, subtitle pipeline, playback
   pure logic, `PlayerBackend` seam, and external launch construction.
 - The HTTP server binds `127.0.0.1:0`, uses 64-hex CSPRNG path tokens, caps
-  active sessions at 32, validates exact `Host`, rejects missing/invalid
-  `Origin` and `Sec-Fetch-*` values, sends no CORS headers, and supports only
-  single byte ranges (`200`/`206`/`416`, `HEAD`, `Accept-Ranges: bytes`,
+  active sessions at 32, validates exact `Host`, accepts requests without an
+  `Origin` header, accepts a single present `Origin` only when it equals the
+  loopback origin or a known Tauri application origin, rejects hostile or
+  duplicate `Origin` values with `403`, validates `Sec-Fetch-*` only when any
+  such header is present, rejects methods other than `GET`/`HEAD` with `405`
+  (so `OPTIONS` is never granted), and supports only single byte ranges
+  (`200`/`206`/`416`, `HEAD`, `Accept-Ranges: bytes`,
   `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`).
+- When `Sec-Fetch-*` metadata is present it must describe a media subresource
+  fetch: `Sec-Fetch-Mode: no-cors` with `Sec-Fetch-Dest`
+  `video`/`audio`/`track`/`empty`, or `Sec-Fetch-Mode: cors` with
+  `Sec-Fetch-Dest` `video`/`audio`/`track` and a validated `Origin`. The
+  `cors` path exists because HTML requires the CORS opt-in on the parent media
+  element for cross-origin `<track>` children: a validated origin is echoed in
+  `Access-Control-Allow-Origin` with `Vary: Origin` (no wildcard and no
+  credentials header). Requests with an unvalidated origin, `fetch()`
+  (`Sec-Fetch-Dest: empty` in CORS mode), script destinations, duplicate
+  origins, or a non-`GET`/`HEAD` method receive no grant (`403`/`405`). The
+  Tier 1 player renders `<video crossorigin="anonymous">` so WebView2 loads
+  both the loopback media source and its `<track>` children; the `<track>`
+  element itself has no `crossorigin` attribute in HTML. (Amended 2026-12-30
+  after real-desktop verification found cross-origin `<track>` loads were
+  blocked with `blockedReason: origin`.)
 - Bodies stream from the session reader with backpressure (64 KiB
   `ReaderStream`) and are dropped on disconnect, dropping the engine stream.
 - `swarm-engine::open_stream` detects index-at-end extensions
@@ -103,8 +124,10 @@ folder; control characters, leading dashes, and relative paths are rejected.
   carried across upgrades (documented in ADR-0013/0015 follow-ups). Loopback
   playback depends on WebView codec support per ADR-0004; unsupported files
   fall back to external players.
-- **Follow-ups:** T9.1 security review audits the server handler and CSP;
-  nightly fuzzing covers subtitle conversion and range parsing.
+- **Follow-ups:** T9.1 security review audits the server handler and CSP; CI
+  runs a bounded 60 s `cargo-fuzz` smoke run for `subtitle_convert`
+  (`fuzz/fuzz_targets/subtitle_convert.rs`), while dedicated fuzz targets for
+  Range/header parsing remain planned.
 
 ## Evidence and sources
 

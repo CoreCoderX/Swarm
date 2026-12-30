@@ -9,14 +9,14 @@ use std::io::SeekFrom;
 use std::time::Duration;
 
 use common::{SHORT_WAIT, WAIT, loopback_config, start_engine, u32_from};
-use swarm_domain::{Bytes as DomainBytes, FileIndex};
+use swarm_domain::{Bytes as DomainBytes, FileIndex, Rate};
 use swarm_engine::testing::{
     KIB, MIB, TestSeeder, TestServer, TestingError, create_torrent_bytes, file_matches_pattern,
     fill_pattern, recv_event, sha256_file, verify_hash, wait_for_completion, wait_for_pattern_file,
     wait_for_summary, write_pattern_file,
 };
 use swarm_engine::{
-    AddOptions, EngineError, EngineEvent, FileSelection, LibrqbitEngine, TorrentEngine,
+    AddOptions, EngineError, EngineEvent, FileSelection, LibrqbitEngine, RateLimits, TorrentEngine,
     TorrentSource, TorrentSummary,
 };
 use tempfile::TempDir;
@@ -522,6 +522,97 @@ async fn set_file_selection_updates_downloads_and_restores_all_files() -> Result
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_stream_survives_per_torrent_rate_limit_change() -> Result<(), TestingError> {
+    let workspace = TempDir::new().expect("temp workspace");
+    let seed_dir = workspace.path().join("seed");
+    let file_name = "live-stream.bin";
+    let len = 2 * MIB;
+    let seed = 421_u64;
+    write_pattern_file(&seed_dir.join(file_name), len, seed)?;
+
+    let mut server = TestServer::start().await?;
+    let tracker = server.tracker_url("rate-limit-stream");
+    let torrent = create_torrent_bytes(
+        &seed_dir.join(file_name),
+        None,
+        vec![tracker],
+        u32_from(64 * KIB),
+    )
+    .await?;
+    let mut seeder = TestSeeder::start(torrent.bytes.clone(), &torrent.output_folder).await?;
+    server.set_peers(
+        &TestServer::tracker_route("rate-limit-stream"),
+        vec![seeder.listen_addr()],
+    )?;
+
+    let download_root = workspace.path().join("downloads");
+    let engine = start_engine(loopback_config(&download_root)).await;
+    engine
+        .add(
+            TorrentSource::TorrentFile(torrent.bytes.to_vec()),
+            AddOptions {
+                rate_limits: RateLimits::new(Rate::new(64 * KIB), Rate::ZERO),
+                ..AddOptions::default()
+            },
+        )
+        .await
+        .expect("stream add succeeds");
+
+    let expected_len = usize::try_from(len).expect("length fits usize");
+    let mut expected = vec![0_u8; expected_len];
+    fill_pattern(seed, 0, &mut expected);
+
+    let mut stream = engine
+        .open_stream(torrent.info_hash, FileIndex::new(0))
+        .await
+        .expect("open file stream");
+    let mut first = vec![0_u8; usize::try_from(64 * KIB).expect("piece fits usize")];
+    tokio::time::timeout(SHORT_WAIT, stream.read_exact(&mut first))
+        .await
+        .expect("first piece read within deadline")
+        .expect("first piece read succeeds");
+    assert_eq!(
+        first.as_slice(),
+        expected.get(..first.len()).expect("expected prefix")
+    );
+
+    // Raising per-torrent limits must update the live torrent in place so the
+    // open stream keeps receiving pieces instead of holding a stale handle.
+    engine
+        .set_torrent_rate_limits(
+            torrent.info_hash,
+            RateLimits::new(Rate::new(8 * 1024 * KIB), Rate::ZERO),
+        )
+        .await
+        .expect("raise per-torrent limits");
+
+    let mut rest = Vec::new();
+    tokio::time::timeout(SHORT_WAIT, stream.read_to_end(&mut rest))
+        .await
+        .expect("remaining pieces stream within deadline")
+        .expect("remaining stream read succeeds");
+    assert_eq!(first.len() + rest.len(), expected_len);
+    assert_eq!(
+        rest.as_slice(),
+        expected.get(first.len()..).expect("expected suffix")
+    );
+
+    let completed = wait_for_completion(
+        &engine,
+        torrent.info_hash,
+        WAIT,
+        "rate-limit streamed download",
+    )
+    .await?;
+    let output = completed.output_folder.join(file_name);
+    let expected_hash = sha256_file(&seed_dir.join(file_name)).await?;
+    let actual_hash = sha256_file(&output).await?;
+    verify_hash(file_name, &expected_hash, &actual_hash)?;
+
+    stop_all(&engine, &mut seeder, &mut server).await;
+    Ok(())
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn open_stream_reads_seeks_and_rejects_out_of_range_file() -> Result<(), TestingError> {
     let workspace = TempDir::new().expect("temp workspace");

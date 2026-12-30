@@ -215,8 +215,8 @@ struct TorrentRecord {
     piece_length: u32,
     /// Total piece count from the torrent metadata.
     total_pieces: u32,
-    /// Per-torrent transfer limits applied when the torrent was (re)added.
-    rate_limits: RateLimits,
+    /// Current per-torrent transfer limits; updated in place on the live backend.
+    rate_limits: RwLock<RateLimits>,
     /// Uploaded bytes committed by completed live sessions. The backend only
     /// reports `uploaded_bytes` while a torrent is live and resets it to zero
     /// on pause, so Swarm banks the live counter before leaving that state.
@@ -716,7 +716,7 @@ impl LibrqbitEngine {
             torrent_bytes,
             piece_length: record.piece_length,
             total_pieces: record.total_pieces,
-            rate_limits,
+            rate_limits: RwLock::new(rate_limits),
             uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
             session_harvested: AtomicU64::new(0),
             downloaded_base: AtomicU64::new(record.downloaded_base.load(Ordering::Acquire)),
@@ -766,13 +766,17 @@ impl LibrqbitEngine {
         {
             Ok(new_record) => Ok(new_record),
             Err(error) => {
+                let restore_limits = *record
+                    .rate_limits
+                    .read()
+                    .map_err(|_| EngineError::Backend { operation })?;
                 if let Ok(restored) = self
                     .add_after_readd(
                         record,
                         &snapshot,
                         snapshot.old_trackers.clone(),
                         record.torrent_bytes.clone(),
-                        record.rate_limits,
+                        restore_limits,
                         operation,
                     )
                     .await
@@ -870,7 +874,7 @@ impl LibrqbitEngine {
             torrent_bytes,
             piece_length,
             total_pieces,
-            rate_limits,
+            rate_limits: RwLock::new(rate_limits),
             uploaded_base: AtomicU64::new(0),
             session_harvested: AtomicU64::new(0),
             downloaded_base: AtomicU64::new(0),
@@ -1192,6 +1196,10 @@ impl TorrentEngine for LibrqbitEngine {
                 rule: "invalid_root",
             })?
             .to_owned();
+        let current_limits = *record
+            .rate_limits
+            .read()
+            .map_err(|_| EngineError::Backend { operation })?;
 
         let session = Arc::clone(&self.session);
         let delete_session = Arc::clone(&self.session);
@@ -1216,6 +1224,7 @@ impl TorrentEngine for LibrqbitEngine {
             only_files,
             overwrite: true,
             output_folder: Some(output_folder_string),
+            ratelimits: current_limits.to_backend(),
             ..Default::default()
         };
         if !file_priorities.is_empty() {
@@ -1252,7 +1261,7 @@ impl TorrentEngine for LibrqbitEngine {
             torrent_bytes,
             piece_length: record.piece_length,
             total_pieces: record.total_pieces,
-            rate_limits: record.rate_limits,
+            rate_limits: RwLock::new(current_limits),
             uploaded_base: AtomicU64::new(record.uploaded_base.load(Ordering::Acquire)),
             session_harvested: AtomicU64::new(0),
             downloaded_base: AtomicU64::new(record.downloaded_base.load(Ordering::Acquire)),
@@ -1468,7 +1477,10 @@ impl TorrentEngine for LibrqbitEngine {
         if existing == wanted {
             return Ok(());
         }
-        let limits = record.rate_limits;
+        let limits = *record
+            .rate_limits
+            .read()
+            .map_err(|_| EngineError::Backend { operation })?;
         let rewritten = crate::tracker_edit::rewrite_trackers(&record.torrent_bytes, &normalized)
             .map_err(|()| EngineError::Backend { operation })?;
         self.readd(
@@ -1541,10 +1553,15 @@ impl TorrentEngine for LibrqbitEngine {
         self.ensure_running(operation)?;
         limits.validate()?;
         let record = self.record(info_hash, operation)?;
-        if record.rate_limits == limits {
+        let mut stored = record
+            .rate_limits
+            .write()
+            .map_err(|_| EngineError::Backend { operation })?;
+        if *stored == limits {
             return Ok(());
         }
-        self.readd(&record, operation, None, None, limits).await?;
+        record.handle.set_ratelimits(limits.to_backend());
+        *stored = limits;
         Ok(())
     }
 
@@ -1859,7 +1876,7 @@ fn restore_records(
                 torrent_bytes,
                 piece_length,
                 total_pieces,
-                rate_limits: RateLimits::UNLIMITED,
+                rate_limits: RwLock::new(RateLimits::UNLIMITED),
                 uploaded_base: AtomicU64::new(0),
                 session_harvested: AtomicU64::new(0),
                 downloaded_base: AtomicU64::new(0),

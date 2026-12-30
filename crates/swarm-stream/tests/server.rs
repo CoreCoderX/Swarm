@@ -280,6 +280,12 @@ async fn serves_full_partial_head_and_rejects_bad_requests() {
         )
         .await;
         assert_eq!(response.status, 200, "origin {origin}");
+        assert_eq!(
+            response.header("access-control-allow-origin"),
+            Some(origin.as_str()),
+            "origin {origin}"
+        );
+        assert_eq!(response.header("vary"), Some("Origin"), "origin {origin}");
     }
 
     // Fetch metadata checks.
@@ -370,6 +376,249 @@ async fn serves_full_partial_head_and_rejects_bad_requests() {
     assert_eq!(sub.status, 200);
     assert_eq!(sub.header("content-type"), Some("text/vtt; charset=utf-8"));
     assert!(sub.body.starts_with(b"WEBVTT"));
+
+    server.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn routes_allow_anonymous_cors_media_fetches_only() {
+    let server = StreamServer::start().await.expect("server starts");
+    let addr = server.addr();
+    let host = host_header(addr);
+    let subtitle = server
+        .register_subtitle(Bytes::from_static(
+            b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi\n",
+        ))
+        .expect("register subtitle");
+    let media = server
+        .register_media_bytes("video/mp4", Bytes::from(pattern(64)))
+        .expect("register media");
+    let sub_path = format!("/subtitle/{}", subtitle.token);
+    let media_path = format!("/stream/{}", media.token);
+
+    // WebView2 `<video crossorigin="anonymous">` fetches its media source and
+    // its `<track>` children in CORS mode with the application origin. Both
+    // routes accept that for every configured application origin and echo only
+    // the validated origin back.
+    for origin in [
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+        "tauri://localhost",
+        "http://localhost:1420",
+    ] {
+        let sub = send_raw(
+            addr,
+            &get_request(
+                addr,
+                &sub_path,
+                &format!(
+                    "Origin: {origin}\r\nRange: bytes=0-\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: track\r\nSec-Fetch-Site: cross-site\r\n"
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(sub.status, 206, "subtitle origin {origin}");
+        assert_eq!(
+            sub.header("access-control-allow-origin"),
+            Some(origin),
+            "subtitle origin {origin}"
+        );
+        assert_eq!(
+            sub.header("vary"),
+            Some("Origin"),
+            "subtitle origin {origin}"
+        );
+        assert_eq!(
+            sub.header("content-type"),
+            Some("text/vtt; charset=utf-8"),
+            "subtitle origin {origin}"
+        );
+        assert!(sub.body.starts_with(b"WEBVTT"), "subtitle origin {origin}");
+        assert!(
+            !sub.has_header("access-control-allow-credentials"),
+            "subtitle origin {origin}"
+        );
+
+        let video = send_raw(
+            addr,
+            &get_request(
+                addr,
+                &media_path,
+                &format!(
+                    "Origin: {origin}\r\nRange: bytes=0-\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: video\r\nSec-Fetch-Site: cross-site\r\n"
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(video.status, 206, "media origin {origin}");
+        assert_eq!(
+            video.header("access-control-allow-origin"),
+            Some(origin),
+            "media origin {origin}"
+        );
+        assert_eq!(
+            video.header("vary"),
+            Some("Origin"),
+            "media origin {origin}"
+        );
+        assert_eq!(
+            video.header("content-type"),
+            Some("video/mp4"),
+            "media origin {origin}"
+        );
+        assert_eq!(video.body, pattern(64), "media origin {origin}");
+        assert!(
+            !video.has_header("access-control-allow-credentials"),
+            "media origin {origin}"
+        );
+    }
+
+    // Audio and track destinations are accepted in CORS mode on both routes;
+    // a validated Origin without fetch metadata still gets the exact grant,
+    // and a request without Origin gets no CORS headers.
+    for (path, dest) in [
+        (&media_path, "audio"),
+        (&media_path, "track"),
+        (&sub_path, "video"),
+    ] {
+        let allowed = send_raw(
+            addr,
+            &get_request(
+                addr,
+                path,
+                &format!(
+                    "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: {dest}\r\n"
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(allowed.status, 200, "cors {dest} on {path}");
+        assert_eq!(
+            allowed.header("access-control-allow-origin"),
+            Some("http://tauri.localhost"),
+            "cors {dest} on {path}"
+        );
+    }
+    for path in [&sub_path, &media_path] {
+        let plain = send_raw(
+            addr,
+            &get_request(addr, path, "Origin: http://tauri.localhost\r\n"),
+        )
+        .await;
+        assert_eq!(plain.status, 200, "plain origin on {path}");
+        assert_eq!(
+            plain.header("access-control-allow-origin"),
+            Some("http://tauri.localhost"),
+            "plain origin on {path}"
+        );
+        assert_eq!(
+            plain.header("vary"),
+            Some("Origin"),
+            "plain origin on {path}"
+        );
+        let bare = send_raw(addr, &get_request(addr, path, "")).await;
+        assert_eq!(bare.status, 200, "bare on {path}");
+        assert!(
+            !bare.has_header("access-control-allow-origin"),
+            "bare on {path}"
+        );
+        assert!(!bare.has_header("vary"), "bare on {path}");
+    }
+
+    // CORS mode is restricted to anonymous media/track destinations with
+    // exactly one validated Origin; fetch(), script, and non-media modes stay
+    // rejected on both routes with no CORS grant.
+    for path in [&sub_path, &media_path] {
+        for (extra, label) in [
+            (
+                "Sec-Fetch-Mode: cors\r\nSec-Fetch-Dest: track\r\n",
+                "cors without Origin",
+            ),
+            (
+                "Origin: http://evil.example\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: track\r\n",
+                "hostile Origin",
+            ),
+            (
+                "Origin: null\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: video\r\n",
+                "null Origin",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n",
+                "cors empty dest",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: script\r\n",
+                "cors script dest",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: cors\r\n",
+                "cors missing dest",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: script\r\n",
+                "no-cors script",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: same-origin\r\nSec-Fetch-Dest: track\r\n",
+                "same-origin mode",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: document\r\n",
+                "navigate mode",
+            ),
+            (
+                "Origin: http://tauri.localhost\r\nOrigin: http://tauri.localhost\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: track\r\n",
+                "duplicate Origin",
+            ),
+        ] {
+            let response = send_raw(addr, &get_request(addr, path, extra)).await;
+            assert_eq!(response.status, 403, "{label} on {path}");
+            assert!(
+                !response.has_header("access-control-allow-origin"),
+                "{label} on {path}"
+            );
+        }
+    }
+
+    // Unknown tokens stay indistinguishable 404s on both routes; a validated
+    // grant carries no session bytes.
+    for (path, dest) in [
+        ("/subtitle/".to_owned() + &"0".repeat(64), "track"),
+        ("/stream/".to_owned() + &"0".repeat(64), "video"),
+    ] {
+        let unknown = send_raw(
+            addr,
+            &get_request(
+                addr,
+                &path,
+                &format!(
+                    "Origin: http://tauri.localhost\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: {dest}\r\n"
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(unknown.status, 404, "{path}");
+        assert_eq!(
+            unknown.header("access-control-allow-origin"),
+            Some("http://tauri.localhost"),
+            "{path}"
+        );
+        assert!(unknown.body.is_empty(), "{path}");
+    }
+
+    // OPTIONS is still rejected; browsers do not preflight a simple range GET.
+    for path in [&sub_path, &media_path] {
+        let options = send_raw(
+            addr,
+            &format!(
+                "OPTIONS {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://tauri.localhost\r\nAccess-Control-Request-Method: GET\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert_eq!(options.status, 405, "{path}");
+        assert!(!options.has_header("access-control-allow-origin"), "{path}");
+    }
 
     server.shutdown().await.expect("shutdown");
 }

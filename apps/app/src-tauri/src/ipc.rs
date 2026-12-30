@@ -17,9 +17,9 @@ use swarm_domain::{AppError, FileIndex, InfoHash, Rate, Secret};
 use swarm_ipc::playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, ExternalHandoffDto,
     MESSAGE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, PlaybackControlDto, PlaybackPlaylistEntryDto,
-    PlaybackReportDto, PlaybackSnapshotDto, PlaybackStreamEvent, control_from_dto,
-    external_handoff_to_dto, parse_external_source, playlist_entry_to_dto, progress_to_dto,
-    report_from_dto, snapshot_to_dto,
+    PlaybackReportDto, PlaybackSnapshotDto, PlaybackStreamEvent, PlaybackSurfaceRectDto,
+    control_from_dto, external_handoff_to_dto, parse_external_source, playlist_entry_to_dto,
+    progress_to_dto, report_from_dto, snapshot_to_dto,
 };
 use swarm_ipc::search::{
     ConnectionInfoDto, SearchProviderInfoDto, SearchRequestDto, SearchResponseDto,
@@ -122,6 +122,7 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             playback_report,
             playback_state,
             playback_external,
+            playback_surface,
         ])
         // `AppError` is the error arm of every `Result`, and the default
         // `Throw` error mode does not render error types on its own. Exporting
@@ -1462,6 +1463,31 @@ pub async fn playback_external(
         .map_err(|error| core_error(&error))?;
     launch_external(&state, &handoff).await?;
     Ok(external_handoff_to_dto(&handoff))
+}
+
+/// Reports the UI placeholder rectangle for the native Windows libmpv surface.
+///
+/// `rect` is in CSS pixels relative to the WebView viewport; `null` hides the
+/// native surface. The command is a no-op when no Windows player was injected
+/// (missing `libmpv-2.dll`, Tier 1 playback, Android, macOS, Linux).
+#[tauri::command]
+// Tauri's command extractor implements `CommandArg` only for owned
+// `State<'_, T>` (tauri 2.13.1 `src/state.rs`), not `&State`; the value is a
+// borrowed guard so pass-by-value is required here.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri CommandArg is implemented for owned State<'_, AppState>, not &State"
+)]
+pub fn playback_surface(state: State<'_, AppState>, rect: Option<PlaybackSurfaceRectDto>) {
+    let Some(player) = state.windows_player() else {
+        return;
+    };
+    player.set_surface(rect.map(|rect| tauri_plugin_player_windows::SurfaceRect {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+    }));
 }
 
 fn external_launch_failed(rule: &str) -> AppError {

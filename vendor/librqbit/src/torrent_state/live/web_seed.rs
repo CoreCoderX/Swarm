@@ -1,4 +1,4 @@
-﻿//! What the web seed workers ([`crate::webseed`]) need from the live state: they reserve pieces
+//! What the web seed workers ([`crate::webseed`]) need from the live state: they reserve pieces
 //! through the same piece tracker and picker the peers use, under a handle of their own.
 
 use std::{num::NonZeroU32, time::Duration};
@@ -146,7 +146,7 @@ impl TorrentStateLive {
         let Some(len) = NonZeroU32::new(len) else {
             return Ok(());
         };
-        self.ratelimits.prepare_for_download(len).await?;
+        self.shared.ratelimits.prepare_for_download(len).await?;
         if let Some(session) = self.shared.session.upgrade() {
             session.ratelimits.prepare_for_download(len).await?;
         }

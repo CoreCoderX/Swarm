@@ -14,6 +14,7 @@
   import type {
     PlaybackErrorDto,
     PlaybackPlaylistEntryDto,
+    PlaybackSurfaceRectDto,
     PlaybackTrackDto_Deserialize,
   } from "#lib/ipc/index.ts";
   import { playback, type PlaybackStore } from "#lib/state/playback.svelte.ts";
@@ -24,6 +25,7 @@
     backendLabelKey,
     externalSourceFor,
     hasPlaybackError,
+    isNativeSurfaceBackend,
     isTier1Backend,
     playbackErrorKey,
     playbackStatusSummaryKey,
@@ -33,6 +35,11 @@
     trackMenuItems,
     type PlaylistNeighbors,
   } from "./playerView.ts";
+
+  // Poll cadence for the native video placeholder rectangle. The interval keeps
+  // the Windows libmpv popup glued to the stage while the app window moves,
+  // which DOM resize observers alone do not report.
+  const NATIVE_SURFACE_POLL_MS = 150;
 
   interface Props {
     /** Store override used by component tests; defaults to the app singleton. */
@@ -54,6 +61,7 @@
   }
 
   let videoEl: HTMLVideoElement | undefined = $state();
+  let surfaceEl: HTMLDivElement | undefined = $state();
   let audioMenuOwner: HTMLSpanElement | undefined = $state();
   let subtitleMenuOwner: HTMLSpanElement | undefined = $state();
   let audioMenuOpen = $state(false);
@@ -73,6 +81,8 @@
     snapshot === null ? "" : `${snapshot.infoHash}:${snapshot.fileIndex}:${snapshot.streamUrl}`,
   );
   const tier1 = $derived(snapshot !== null && isTier1Backend(snapshot.backend));
+  const nativeSurface = $derived(snapshot !== null && isNativeSurfaceBackend(snapshot.backend));
+  const overlayOpen = $derived(snapshot !== null);
   const neighbors = $derived.by((): PlaylistNeighbors =>
     snapshot === null
       ? { index: -1, previous: null, next: null }
@@ -127,6 +137,56 @@
     audioMenuOpen = false;
     subtitleMenuOpen = false;
   });
+
+  $effect(() => {
+    // Report the native video placeholder rectangle to the Windows libmpv
+    // shell so its popup surface tracks the stage, and hide it on close.
+    const open = overlayOpen;
+    const native = nativeSurface;
+    const element = surfaceEl;
+    if (!open || !native || element === undefined) {
+      return;
+    }
+    const sendRect = (): void => {
+      const rect = element.getBoundingClientRect();
+      // The native surface cannot be clipped by the scrolled DOM, so report
+      // only the part of the placeholder inside the WebView viewport. When it
+      // is fully scrolled out, report null to hide the surface.
+      const left = Math.max(0, rect.left);
+      const top = Math.max(0, rect.top);
+      const right = Math.min(window.innerWidth, rect.left + rect.width);
+      const bottom = Math.min(window.innerHeight, rect.top + rect.height);
+      let next: PlaybackSurfaceRectDto | null = null;
+      if (right - left >= 1 && bottom - top >= 1) {
+        next = {
+          left: roundRect(left),
+          top: roundRect(top),
+          width: roundRect(right - left),
+          height: roundRect(bottom - top),
+        };
+      }
+      // Sent on every poll (not only when the CSS rectangle changes): the
+      // viewport-relative rectangle is identical after the user moves the app
+      // window, but the native surface must be repositioned in screen space.
+      void store.surface(next);
+    };
+    sendRect();
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => sendRect());
+    observer?.observe(element);
+    const timer = setInterval(sendRect, NATIVE_SURFACE_POLL_MS);
+    window.addEventListener("resize", sendRect);
+    return () => {
+      observer?.disconnect();
+      clearInterval(timer);
+      window.removeEventListener("resize", sendRect);
+      void store.surface(null);
+    };
+  });
+
+  function roundRect(value: number): number {
+    return Math.round(value * 100) / 100;
+  }
 
   $effect(() => {
     // Apply resume/seek targets once metadata is known and whenever core bumps
@@ -483,6 +543,22 @@
     reportTelemetry("error", errorFromMedia(video.error));
   }
 
+  function handleSourceError(event: Event): void {
+    const source = event.currentTarget;
+    const video = videoEl;
+    if (!(source instanceof HTMLSourceElement) || video === undefined) {
+      return;
+    }
+    // `<source>` failures do not bubble to the `<video>` element, so forward
+    // them explicitly and treat a missing MediaError as an unsupported source.
+    reportTelemetry(
+      "error",
+      video.error === null
+        ? { code: "unsupported", unsupported: true }
+        : errorFromMedia(video.error),
+    );
+  }
+
   function togglePlayback(): void {
     const current = snapshot;
     if (current === null) {
@@ -605,6 +681,7 @@
               class="player__video"
               preload="metadata"
               playsinline
+              crossorigin="anonymous"
               onloadedmetadata={handleLoadedMetadata}
               oncanplay={handleCanPlay}
               onplaying={handlePlaying}
@@ -616,7 +693,11 @@
               onended={handleEnded}
               onerror={handleError}
             >
-              <source src={snapshot.streamUrl} type={snapshot.contentType} />
+              <source
+                src={snapshot.streamUrl}
+                type={snapshot.contentType}
+                onerror={handleSourceError}
+              />
               {#each snapshot.subtitles as subtitle (subtitle.id)}
                 <track
                   kind="subtitles"
@@ -629,6 +710,13 @@
           {/key}
         </div>
       {:else}
+        {#if nativeSurface}
+          <div
+            bind:this={surfaceEl}
+            class="player__stage player__stage--native"
+            data-native-surface
+          ></div>
+        {/if}
         <div class="player__native" data-native-player>
           <p class="player__native-title md-typescale-title-medium">
             {t(backendLabelKey(snapshot.backend))}
@@ -835,6 +923,13 @@
     overflow: hidden;
     border-radius: var(--md-sys-shape-corner-medium);
     background: var(--md-sys-color-surface-container-lowest);
+  }
+
+  .player__stage--native {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 60vh;
+    background: var(--md-sys-color-scrim);
   }
 
   .player__video {

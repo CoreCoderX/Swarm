@@ -9,22 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Streaming and playback (Phase 5, T5.1–T5.6; ADR-0016–ADR-0019): a
+- Streaming and playback (Phase 5, T5.1–T5.6; ADR-0016–ADR-0020): a
   loopback-only HTTP Range stream server with per-session unguessable tokens,
-  strict `Host`/`Origin`/`Sec-Fetch-*` validation, no CORS, backpressure, and
+  strict `Host`/`Origin`/`Sec-Fetch-*` validation, exact-origin CORS echo for
+  validated application origins on media/track fetches, backpressure, and
   disconnect cancellation; engine piece prioritization with read-ahead and a
-  tail-index window for MP4/MOV/MKV/WebM containers; sidecar subtitle
-  detection (`.srt`/`.vtt`/`.ass`) with encoding detection, bounded SRT/ASS to
-  WebVTT conversion, and a `cargo-fuzz` target; a custom M3E Tier 1 player
-  overlay over `<video>` with piece-aware "waiting for pieces" buffering,
-  audio/embedded/sidecar track menus, and unsupported-error fallback to "Open
-  externally"; the `PlayerBackend` seam with an Android Media3 plugin (Windows
-  libmpv deferred); playback state with resume position, watched flag,
-  natural-sort episode playlists, and autoplay-next; validated per-platform
-  external-player handoff using direct argument arrays with no shell
-  interpolation; and new playback IPC commands, DTO validation, mock IPC,
-  and unit/roundtrip tests. Real-desktop Tier 1 playback, the fuzz run, and
-  native Android/device verification remain Needs human verification.
+  tail-index window for MP4/MOV/MKV/WebM containers, plus in-place per-torrent
+  rate-limit changes on live streams; sidecar subtitle detection
+  (`.srt`/`.vtt`/`.ass`) with encoding detection, bounded SRT/ASS to WebVTT
+  conversion, and a `subtitle_convert` `cargo-fuzz` target (bounded CI smoke
+  job; lockfile committed); a custom M3E Tier 1 player overlay over `<video>`
+  with piece-aware "waiting for pieces" buffering, audio/embedded/sidecar
+  track menus, and unsupported-error fallback to "Open externally"; the
+  `PlayerBackend` seam with an Android Media3 plugin and a Windows libmpv Tier
+  2 plugin (ADR-0020 supersedes ADR-0018: runtime-loaded `libmpv-2.dll` in a
+  hit-test-transparent popup surface, in-app audio/embedded/sidecar track
+  switching, automatic Tier 1 fallback when the DLL is absent or incompatible);
+  playback state with resume position, watched flag, natural-sort episode
+  playlists, and autoplay-next; validated per-platform external-player handoff
+  using direct argument arrays with no shell interpolation; and new playback
+  IPC commands (9, 57 total, including `playback_surface` for native surface
+  geometry), DTO validation, mock IPC, and unit/roundtrip tests.
+  Agent verification: real Windows desktop Tier 1 14/14, libmpv 33/33,
+  streaming 12/12 checks; Android emulator Media3 24/24 checks; Playwright
+  Phase 5 2/2; 21 design-review screenshots. macOS/Linux Tier 1, physical
+  Android devices, local/CI fuzz results, and release installer GPLv3
+  bundling remain Needs human verification (`docs/reviews/phase-5/README.md`).
 - Search (Phase 4, T4.1–T4.5; ADR-0014, ADR-0015): the Search screen
   (`/search`) searches enabled providers with a debounced query, in-flight
   cancellation, provider/category filters, seeders/size/age sorting,
@@ -68,8 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   creation (validated name, trackers, piece length 16 KiB–16 MiB, and BEP 27
   private flag), have-bitfield piece maps with per-piece peer availability,
   tracker editing through a top-level bencode rewrite and tracker-preserving
-  re-add (info hash byte-identical), per-torrent rate limits via the same
-  re-add path, per-file priority tiers (`skip`/`low`/`normal`/`high`) at add
+  re-add (info hash byte-identical), per-torrent rate limits applied in place on
+  the live torrent without re-adding, per-file priority tiers (`skip`/`low`/`normal`/`high`) at add
   and runtime with session persistence, tracker announce status/errors
   (`disabled`/`announcing`/`working`/`error` with sanitized tokens), peer
   flags/pieces/derived per-peer rates, cumulative upload/download banking
@@ -213,6 +223,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Phase 5 streaming and playback fixes found during real-desktop and emulator
+  verification: per-torrent rate-limit changes now apply in place through a
+  shared librqbit `Limits` object instead of re-adding the torrent, so active
+  stream downloads no longer stall; WebView2 cross-origin `<track>` loads are
+  served by the loopback server's exact-origin CORS echo with
+  `<video crossorigin="anonymous">`; Android loopback playback works under a
+  release manifest that disables general cleartext traffic via a network
+  security config allowing only `127.0.0.1`/`localhost`; Media3 sidecars are
+  excluded from reported tracks while remaining selectable by `sidecar-<n>`;
+  the Media3 `SurfaceView` uses `setZOrderOnTop(true)` so video renders above
+  the opaque activity window; and `Dialog` headings clamp to two lines with a
+  full-title tooltip so hostile long torrent titles no longer push compact
+  dialog controls off screen.
 - Phase 4 Search and Settings Search design review fixes: compact layouts no
   longer overflow horizontally (constrained grid tracks and `min-width: 0` in
   the Search screen and Settings sections, wrapping horizontal `RadioGroup`

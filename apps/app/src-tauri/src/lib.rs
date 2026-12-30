@@ -11,14 +11,32 @@ pub mod ipc;
 pub mod state;
 
 use std::path::PathBuf;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "windows"))]
 use std::sync::Arc;
 
 use tauri::Manager;
 use tauri_plugin_platform_android::Platform;
 use tauri_plugin_player_android::Player;
+#[cfg(target_os = "windows")]
+use tauri_plugin_player_windows::{MainThreadDispatch, WindowsPlayer};
 
 use crate::state::AppState;
+
+/// Builds the Windows libmpv backend when `libmpv-2.dll` can be loaded.
+///
+/// `None` when the runtime DLL is missing or incompatible (or the main window
+/// handle is unavailable); the core then keeps Tier 1 `<video>` playback.
+#[cfg(target_os = "windows")]
+fn windows_player(app: &tauri::App) -> Option<Arc<WindowsPlayer>> {
+    let handle = app.handle().clone();
+    let dispatch: MainThreadDispatch =
+        Arc::new(move |task| handle.run_on_main_thread(task).is_ok());
+    let main_hwnd = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map_or(0, |hwnd| hwnd.0 as isize);
+    WindowsPlayer::try_available(main_hwnd, dispatch)
+}
 
 /// Resolves the data folder: `SWARM_DATA_DIR` when set (isolated verification
 /// and tests), otherwise the platform app-data folder for this app.
@@ -53,7 +71,15 @@ pub fn run() -> tauri::Result<()> {
                 let player = Arc::clone(&app.state::<Arc<Player<tauri::Wry>>>());
                 tauri::async_runtime::block_on(AppState::start_with_player(&data_dir, Some(player)))
             };
-            #[cfg(not(target_os = "android"))]
+            #[cfg(target_os = "windows")]
+            let state = {
+                let windows_player = windows_player(app);
+                tauri::async_runtime::block_on(AppState::start_with_windows_player(
+                    &data_dir,
+                    windows_player,
+                ))
+            };
+            #[cfg(not(any(target_os = "android", target_os = "windows")))]
             let state = tauri::async_runtime::block_on(AppState::start(&data_dir));
             let state = state.map_err(|error| format!("core startup failed: {}", error.code))?;
             app.manage(state);

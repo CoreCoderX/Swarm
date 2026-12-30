@@ -1,10 +1,14 @@
 # ADR-0018: Windows libmpv Tier 2 deferred; Tier 1 plus external fallback
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0020
 - **Date:** 2026-12-30
 - **Deciders:** Engineering agent (Phase 5 implementation)
 - **Related tasks:** T5.4, T5.6
-- **Related ADRs:** ADR-0004, ADR-0016
+- **Related ADRs:** ADR-0004, ADR-0016, ADR-0020
+
+> **Superseded:** the embedding spike, pinned DLL, and license review were
+> completed in the same phase; Windows libmpv Tier 2 is now implemented in
+> `plugins/player-windows` (see ADR-0020). This record is kept for history.
 
 ## Context
 

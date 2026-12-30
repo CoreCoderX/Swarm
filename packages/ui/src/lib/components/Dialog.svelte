@@ -60,7 +60,9 @@
       {@attach modalAttachment}
     >
       <div class="dialog__header">
-        <h2 id={titleId} class="md-typescale-headline-small dialog__title">{title}</h2>
+        <h2 id={titleId} class="md-typescale-headline-small dialog__title" {title}>
+          {title}
+        </h2>
         {#if dismissible}
           <IconButton icon="close" label={closeLabel} onclick={onclose} />
         {/if}
@@ -119,6 +121,11 @@
   .dialog__title {
     margin: 0;
     overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 
   .dialog__body {

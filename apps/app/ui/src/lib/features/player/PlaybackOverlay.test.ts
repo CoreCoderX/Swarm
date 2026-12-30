@@ -154,6 +154,7 @@ function makeHarness(
     playbackControl: vi.fn(() => Promise.resolve(initial === null ? snapshot() : initial)),
     playbackReport: vi.fn(() => Promise.resolve(null)),
     playbackExternal: vi.fn(() => Promise.resolve(handoff)),
+    playbackSurface: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
   const reportError = vi.fn();
@@ -311,6 +312,106 @@ describe("PlaybackOverlay rendering", () => {
     const view = render(PlaybackOverlay, { props: { store } });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(view.container.querySelector("video")).toBeNull();
+  });
+
+  test("reports the native placeholder rectangle for windows_libmpv and hides it on unmount", async () => {
+    const initial = snapshot({ backend: "windows_libmpv", status: "playing", autoplay: true });
+    const playbackSurface = vi.fn(() => Promise.resolve());
+    const { store } = makeHarness(initial, { playbackSurface });
+    const zero = {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+      right: 0,
+      bottom: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (!this.hasAttribute("data-native-surface")) {
+        return zero;
+      }
+      return {
+        ...zero,
+        left: 10.126,
+        top: 20,
+        width: 640,
+        height: 360,
+        right: 650.126,
+        bottom: 380,
+        x: 10.126,
+        y: 20,
+      } as DOMRect;
+    });
+
+    const view = render(PlaybackOverlay, { props: { store } });
+    expect(view.container.querySelector("[data-native-surface]")).not.toBeNull();
+    expect(view.container.querySelector("video")).toBeNull();
+    expect(screen.queryByText(/HTML/i)).toBeNull();
+
+    await waitFor(() =>
+      expect(playbackSurface).toHaveBeenCalledWith({
+        left: 10.13,
+        top: 20,
+        width: 640,
+        height: 360,
+      }),
+    );
+
+    view.unmount();
+    expect(playbackSurface).toHaveBeenLastCalledWith(null);
+  });
+
+  test("clips the native placeholder rectangle to the viewport and hides it when scrolled out", async () => {
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(800);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(600);
+    const initial = snapshot({ backend: "windows_libmpv", status: "playing", autoplay: true });
+    const playbackSurface = vi.fn(() => Promise.resolve());
+    const { store } = makeHarness(initial, { playbackSurface });
+    let rect = {
+      left: -50,
+      top: -100,
+      width: 500,
+      height: 300,
+      right: 450,
+      bottom: 200,
+      x: -50,
+      y: -100,
+      toJSON: () => ({}),
+    } as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.hasAttribute("data-native-surface") ? rect : ({} as DOMRect);
+    });
+
+    const view = render(PlaybackOverlay, { props: { store } });
+    await waitFor(() =>
+      expect(playbackSurface).toHaveBeenCalledWith({
+        left: 0,
+        top: 0,
+        width: 450,
+        height: 200,
+      }),
+    );
+
+    rect = {
+      ...rect,
+      left: 0,
+      top: -400,
+      right: 500,
+      bottom: -100,
+      x: 0,
+      y: -400,
+    };
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => expect(playbackSurface).toHaveBeenLastCalledWith(null));
+
+    view.unmount();
   });
 
   test("renders a custom Tier 1 video, applies resume, reports ready once, and autoplays once", async () => {
@@ -472,6 +573,12 @@ describe("PlaybackOverlay rendering", () => {
     if (trackElement === null) {
       throw new Error("missing track element");
     }
+    // Loopback media and subtitle sessions are cross-origin to the Tauri page;
+    // WebView2 only loads cross-origin `<track>` sources when the parent
+    // `<video>` opts into anonymous CORS (the track element has no crossorigin
+    // content attribute in HTML).
+    expect(video.getAttribute("crossorigin")).toBe("anonymous");
+    expect(trackElement.hasAttribute("crossorigin")).toBe(false);
     overrideTrackElement(trackElement, sidecarTrack);
     const controller = installVideo(video, {
       duration: 60,
@@ -637,6 +744,27 @@ describe("PlaybackOverlay telemetry", () => {
     expect(lastReport(api)).toMatchObject({
       status: "error",
       error: { code: "unknown", unsupported: false },
+    });
+  });
+
+  test("forwards source load failures as unsupported playback errors", async () => {
+    const initial = snapshot({ status: "loading", durationMs: 0 });
+    const { store, api } = makeHarness(initial);
+    const view = render(PlaybackOverlay, { props: { store } });
+    const video = view.container.querySelector("video");
+    if (video === null) {
+      throw new Error("missing video element");
+    }
+    const source = video.querySelector("source");
+    if (source === null) {
+      throw new Error("missing source element");
+    }
+    installVideo(video, { duration: 0, paused: true, readyState: 0 });
+    await fireEvent(source, new Event("error"));
+    expect(lastReport(api)).toMatchObject({
+      status: "error",
+      positionMs: 0,
+      error: { code: "unsupported", unsupported: true },
     });
   });
 

@@ -1420,6 +1420,8 @@ class MockBackend {
         return this.playbackState();
       case "playback_external":
         return this.playbackExternal(body["infoHash"], body["fileIndex"], body["source"]);
+      case "playback_surface":
+        return this.playbackSurface(body["rect"]);
 
       default:
         throw new Error(`${MOCK_IPC_MARKER}: unsupported command ${cmd}`);
@@ -2083,6 +2085,12 @@ class MockBackend {
       throw playbackExternalRejected("incomplete_file");
     }
     return { infoHash, fileIndex, title, targetKind: "local_file" };
+  }
+
+  private playbackSurface(rect: unknown): null {
+    // The mock renders the DOM player only; native surface reports are no-ops.
+    void rect;
+    return null;
   }
 
   private playbackClose(): null {
