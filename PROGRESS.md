@@ -2094,3 +2094,30 @@ delete older entries. Format follows `AGENT.md` §0.5.
   streaming source.
 - Commit: this commit.
 - Next: T5.2 subtitle pipeline.
+
+## 2026-12-30 10:58 — T5.2 Subtitle pipeline — Needs human verification
+- Last job done: added `swarm_stream::subtitle` with sidecar discovery
+  (`.srt`/`.vtt`/`.ass`, language suffixes, 16-track cap), bounded decoding
+  (BOM, strict UTF-8, `chardetng`/`encoding_rs` fallback, binary rejection),
+  capped SRT/ASS to WebVTT conversion with markup escaping and ASS override
+  stripping, VTT validation, proptest properties, fixed regression tests, and
+  the `cargo-fuzz` target `fuzz/fuzz_targets/subtitle_convert.rs`.
+- Files: `crates/swarm-stream/src/{subtitle.rs,lib.rs}`,
+  `crates/swarm-stream/Cargo.toml`, `Cargo.lock`,
+  `docs/adr/0017-subtitle-pipeline.md`, `fuzz/Cargo.toml`,
+  `fuzz/fuzz_targets/subtitle_convert.rs`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` -> exit 0;
+  `cargo clippy -p swarm-stream --all-targets --all-features -j 2 -- -D warnings`
+  -> exit 0; `cargo test -p swarm-stream -j 2 --no-fail-fast` -> 12 lib tests
+  (including proptest subtitle properties) + 5 server integration tests passed.
+- Not verified: `cargo fuzz run subtitle_convert` was not run because
+  `cargo-fuzz` and a nightly toolchain are not installed locally. To verify:
+  install `cargo-fuzz` and nightly, then run `cargo +nightly fuzz run
+  subtitle_convert -- -max_total_time=60` from the repo root and record the
+  result under `docs/reviews/phase-5/`.
+- Sources: `TASK.md` T5.2, `AGENTS.md` §5.3/§6,
+  `docs/adr/0017-subtitle-pipeline.md`, `chardetng` 1.0.0 and `encoding_rs`
+  0.8.44 docs via pinned sources.
+- Commit: this commit.
+- Next: T5.3-T5.6 playback orchestration, UI, Android plugin, and external
+  handoff; list the unrun cargo-fuzz check as a Phase 5 residual risk.
