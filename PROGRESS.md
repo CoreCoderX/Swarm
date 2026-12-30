@@ -2121,3 +2121,126 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: T5.3-T5.6 playback orchestration, UI, Android plugin, and external
   handoff; list the unrun cargo-fuzz check as a Phase 5 residual risk.
+
+## 2026-12-30 15:53 — T5.3 Tier 1 player UI — Needs human verification
+- Last job done: added the `swarm-core::PlaybackManager` session lifecycle
+  (lazy loopback server, one active session, Tier 1 open/report/control,
+  throttled resume and watched persistence, sidecar subtitle registration,
+  availability from the piece map, autoplay-next), `swarm-ipc::playback` DTOs
+  and validation, the 8 playback Tauri commands and playback stream
+  subscription (kept off the torrent delta channel), the playback projection
+  store (`state/playback.svelte.ts`), pure view helpers (`playerView.ts`), the
+  custom M3E `PlaybackOverlay.svelte` over `<video>` with piece-aware "waiting
+  for pieces" buffering and "Open externally" fallback, localized messages,
+  and the mock IPC playback mirror. ADR-0016 records the session ownership and
+  UI data flow.
+- Files: `crates/swarm-core/src/{playback.rs,core.rs,core_tests.rs}`,
+  `crates/swarm-ipc/src/playback.rs`, `apps/app/src-tauri/src/{ipc.rs,lib.rs,state.rs}`,
+  `apps/app/ui/src/lib/features/player/`,
+  `apps/app/ui/src/lib/state/playback.svelte.ts`,
+  `apps/app/ui/src/lib/ipc/{index.ts,mock.ts,bindings.ts,errors.ts}`,
+  `apps/app/ui/src/lib/i18n/messages.ts`,
+  `apps/app/ui/src/lib/format.ts`,
+  `apps/app/ui/src/lib/features/torrents/TorrentDetailsSheet.svelte`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`.
+- Verified: `cargo fmt --all -- --check` exit 0; clippy exit 0 for
+  `swarm-core`, `swarm-ipc`, `swarm-app`; `cargo test -p swarm-core
+  --all-features -j 2` 87 lib + `phase3_e2e` passed; `swarm-ipc` 29 passed;
+  `swarm-app` 8 `ipc_roundtrip` passed on final code; `just bindings-check`
+  exit 0; `pnpm test` app 23 files / 220 tests and `@swarm/ui` 13 files / 169
+  tests passed; `pnpm lint` exit 0; app typecheck 0 errors and 0 warnings;
+  production build `check-production-bundle` `OK (30 files checked, no mock
+  IPC markers)`.
+- Not verified: real-desktop Windows/macOS/Linux WebView2 playback of a legal
+  test video while downloading, track switching in the real WebView, and the
+  manual visual/accessibility design review. Steps are in
+  `docs/reviews/phase-5/README.md`.
+- Sources: `TASK.md` T5.3, `AGENTS.md` §5/§10, `docs/adr/0016-loopback-stream-server-and-players.md`,
+  generated bindings and contract tests.
+- Commit: 3ff8df5 (Rust core/IPC/shell) + 6fa9f89 (UI); evidence in the docs
+  commit that follows.
+- Next: T5.4 tier 2 player backends.
+
+## 2026-12-30 15:53 — T5.4 Tier 2 backends — Needs human verification
+- Last job done: added the `swarm-stream::player` `PlayerBackend` seam and
+  `plugins/player-android`, a Media3 Tauri mobile plugin with typed
+  load/control/track/error snapshots, label sanitization, host-side diff/state
+  tests, and no JavaScript command surface. Wired the optional backend into
+  `swarm-core` and `AppState`; Windows libmpv is deferred by ADR-0018 and the
+  Android plugin is recorded in ADR-0019. The UI renders backend-reported
+  status/availability/tracks for non-Tier 1 sessions through the shared control
+  bar.
+- Files: `crates/swarm-stream/src/player.rs`,
+  `plugins/player-android/{Cargo.toml,build.rs,src/lib.rs,android/}`,
+  `crates/swarm-core/src/playback.rs`, `apps/app/src-tauri/src/state.rs`,
+  `docs/adr/0018-windows-libmpv-deferred.md`,
+  `docs/adr/0019-android-media3-player-plugin.md`.
+- Verified: clippy exit 0 for `swarm-stream`, `swarm-core`, and
+  `tauri-plugin-player-android`; `cargo test -p tauri-plugin-player-android
+  --all-features -j 2` 5 host tests passed; `cargo test -p swarm-stream
+  --all-features -j 2` 19 lib + 5 server tests passed.
+- Not verified: Android Gradle/Kotlin compilation
+  (`just android-init && just android x86_64`) and emulator/device playback;
+  Windows libmpv intentionally deferred pending a local embedding spike.
+- Sources: `TASK.md` T5.4, `docs/adr/0004-playback-capabilities.md`,
+  `docs/adr/0018-windows-libmpv-deferred.md`,
+  `docs/adr/0019-android-media3-player-plugin.md`, Media3/Tauri plugin
+  sources consulted during implementation.
+- Commit: 3ff8df5 (Rust/plugin) + 6fa9f89 (UI).
+- Next: T5.5 playback state and playlists.
+
+## 2026-12-30 15:53 — T5.5 Playback state and playlists — Done
+- Last job done: implemented natural-sort episode playlist construction in
+  `swarm-stream::playlist` (case/number-aware ordering, media filtering,
+  duplicate handling by file index), resume-position clamping and watched
+  (≥ 90%) rules, core persistence of playback positions through the existing
+  store methods with throttling (5 s, 1 s delta, or structural change),
+  playlist snapshots with selected/tracked entries, and autoplay-next on
+  `ended` with a single ended state on the last entry. Added hermetic core and
+  stream tests plus mock IPC parity.
+- Files: `crates/swarm-stream/src/{playlist.rs,lib.rs}`,
+  `crates/swarm-core/src/{playback.rs,core_tests.rs}`, `crates/swarm-ipc/src/playback.rs`,
+  `apps/app/ui/src/lib/features/player/playerView.ts`,
+  `apps/app/ui/src/lib/ipc/mock.ts`, `apps/app/ui/src/lib/ipc/playbackMock.test.ts`.
+- Verified: `cargo test -p swarm-stream --all-features -j 2` 19 lib + 5 server
+  tests passed; `cargo test -p swarm-core --all-features -j 2` 87 lib +
+  `phase3_e2e` passed; clippy clean for `swarm-stream`, `swarm-core`,
+  `swarm-ipc`, `swarm-app`; UI Vitest 220 app tests passed; `pnpm lint`,
+  typecheck, and `just bindings-check` exit 0.
+- Not verified: real-desktop resume/autoplay across process restart; steps are
+  in `docs/reviews/phase-5/README.md`.
+- Sources: `TASK.md` T5.5, `docs/adr/0016-loopback-stream-server-and-players.md`,
+  existing `Store` playback-position schema in `crates/swarm-store`.
+- Commit: 3ff8df5 + 6fa9f89.
+- Next: T5.6 external-player handoff.
+
+## 2026-12-30 15:53 — T5.6 External-player handoff — Needs human verification
+- Last job done: added `swarm-stream::external` validated per-platform command
+  construction (`explorer.exe`, `open`, `xdg-open`) using direct `Command`
+  argument arrays with no shell interpolation, rejecting control characters,
+  leading dashes, relative paths, non-media targets, and paths outside the
+  output root. `swarm-core::external` validates an active loopback stream URL
+  or a complete local file before launch and does not close the active session;
+  `playback_external` returns only a typed handoff DTO (no local path or URL);
+  the overlay shows an "opened externally" status when fallback succeeds.
+  Tests cover command construction, local-target rules, IPC validation
+  ordering (no OS launch on rejection), and the UI fallback path.
+- Files: `crates/swarm-stream/src/{external.rs,lib.rs}`,
+  `crates/swarm-core/src/playback.rs`,
+  `crates/swarm-ipc/src/playback.rs`,
+  `apps/app/src-tauri/src/{ipc.rs,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/src/lib/features/player/PlaybackOverlay.svelte`,
+  `apps/app/ui/src/lib/state/playback.svelte.ts`.
+- Verified: clippy exit 0 for `swarm-stream`, `swarm-core`, `swarm-ipc`,
+  `swarm-app`; `swarm-stream` 19 lib + 5 server tests passed; `swarm-core` 87
+  lib + `phase3_e2e` passed; `swarm-ipc` 29 passed; `swarm-app` 8
+  `ipc_roundtrip` passed on final code; UI 220 app tests passed; `just hygiene`
+  `OK (366 files scanned)`; `just secrets` `OK (485 files scanned)`.
+- Not verified: real OS launch of a local file and loopback stream via
+  Explorer/`open`/`xdg-open`; only rejection paths were exercised in tests so
+  no external process was spawned.
+- Sources: `TASK.md` T5.6, `AGENTS.md` §5.2, `docs/adr/0016-loopback-stream-server-and-players.md`.
+- Commit: 3ff8df5 + 6fa9f89.
+- Next: update architecture/threat model/changelog/Phase 5 review, clean build
+  caches (~42.2 GB reclaimed: `target/debug`, `target/tmp`, `fuzz/target`,
+  `fuzz/Cargo.lock`), and stop at the Phase 5 gate.

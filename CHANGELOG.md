@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Streaming and playback (Phase 5, T5.1–T5.6; ADR-0016–ADR-0019): a
+  loopback-only HTTP Range stream server with per-session unguessable tokens,
+  strict `Host`/`Origin`/`Sec-Fetch-*` validation, no CORS, backpressure, and
+  disconnect cancellation; engine piece prioritization with read-ahead and a
+  tail-index window for MP4/MOV/MKV/WebM containers; sidecar subtitle
+  detection (`.srt`/`.vtt`/`.ass`) with encoding detection, bounded SRT/ASS to
+  WebVTT conversion, and a `cargo-fuzz` target; a custom M3E Tier 1 player
+  overlay over `<video>` with piece-aware "waiting for pieces" buffering,
+  audio/embedded/sidecar track menus, and unsupported-error fallback to "Open
+  externally"; the `PlayerBackend` seam with an Android Media3 plugin (Windows
+  libmpv deferred); playback state with resume position, watched flag,
+  natural-sort episode playlists, and autoplay-next; validated per-platform
+  external-player handoff using direct argument arrays with no shell
+  interpolation; and new playback IPC commands, DTO validation, mock IPC,
+  and unit/roundtrip tests. Real-desktop Tier 1 playback, the fuzz run, and
+  native Android/device verification remain Needs human verification.
 - Search (Phase 4, T4.1–T4.5; ADR-0014, ADR-0015): the Search screen
   (`/search`) searches enabled providers with a debounced query, in-flight
   cancellation, provider/category filters, seeders/size/age sorting,

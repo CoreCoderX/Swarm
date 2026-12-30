@@ -99,6 +99,33 @@
   Prowlarr/Torznab checks, a full live Archive.org web-seed content download,
   and manual screen-reader testing remain **Needs human verification**.
 
+### Phase 5 implementation status (2026-12-30)
+
+- `swarm-stream` implements the loopback Range server (`127.0.0.1`, random
+  port, 64-hex per-session tokens, session cap 32, strict
+  `Host`/`Origin`/`Sec-Fetch-*` checks, no CORS, no-store/nosniff headers,
+  single-Range 200/206/416/HEAD, bounded 64 KiB streaming bodies with
+  disconnect cancellation), the subtitle pipeline (sidecar detection,
+  encoding detection, bounded SRT/ASS → WebVTT conversion, WebVTT validation,
+  same-origin subtitle sessions, hostile-size/binary tests and a `cargo-fuzz`
+  target), playlist/resume/watched rules, the `PlayerBackend` seam, and
+  validated external-player command construction using direct `Command`
+  argument arrays with no shell interpolation.
+- `swarm-core` owns the lazy stream server, one active playback session,
+  resume/watched persistence, sidecar subtitle registration, backend polling,
+  autoplay-next, and external handoff validation (active loopback stream URL
+  or fully downloaded media path under the torrent output root; active session
+  is not closed on a successful external launch). Local paths and loopback
+  URLs never cross back to the WebView; `playback_external` validates before
+  spawning any OS handler.
+- Tier 1 `<video>` playback is sandboxed by the Tauri CSP and WebView origin;
+  untrusted titles/tracks/subtitle text render as plain text, backend track
+  labels are sanitized and capped, and the Android Media3 plugin exposes no
+  JavaScript command surface. Android Gradle/device verification, real-desktop
+  Tier 1 playback, the fuzz run, real OS external launch, and visual/manual
+  accessibility review remain **Needs human verification**; evidence is in
+  `docs/reviews/phase-5/README.md`.
+
 ## 6. Explicit non-goals and residual risks
 
 - **Organisation-level DoS against the user's Prowlarr**: Swarm cannot protect a
