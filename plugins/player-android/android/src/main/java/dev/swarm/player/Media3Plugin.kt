@@ -224,7 +224,7 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
         fail("missing_file", "external file does not exist")
       }
       val uri = try {
-        FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+        FileProvider.getUriForFile(activity, "${activity.packageName}.swarmplayer.fileprovider", file)
       } catch (error: IllegalArgumentException) {
         fail("missing_file", "external file is outside the shared media roots")
       }
