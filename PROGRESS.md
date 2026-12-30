@@ -2061,3 +2061,36 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: 28ada6c (implementation/evidence); this docs commit records gate.
 - Next: merge PR #5 (squash), sync `main`, create `phase/5-streaming`, and
   implement T5.1–T5.6.
+
+## 2026-12-30 10:56 — T5.1 Loopback stream server — Done
+- Last job done: added `crates/swarm-stream` loopback Range server
+  (`127.0.0.1:0`, 64-hex per-session tokens, strict
+  `Host`/`Origin`/`Sec-Fetch-*` validation, no CORS, 200/206/416/HEAD, 64 KiB
+  bounded body with disconnect cancellation), extended vendored librqbit
+  `StreamOptions` with read-ahead and tail-index prioritization, and made
+  engine `open_stream` request the tail window for
+  `.mp4/.m4v/.mov/.mkv/.webm`.
+- Files: `crates/swarm-stream/src/{server.rs,lib.rs}`,
+  `crates/swarm-stream/tests/server.rs`,
+  `crates/swarm-engine/src/{engine.rs,testing.rs}`,
+  `crates/swarm-engine/tests/download.rs`,
+  `vendor/librqbit/src/{api.rs,lib.rs,torrent_state/mod.rs,torrent_state/streaming.rs}`,
+  `Cargo.toml`, `Cargo.lock`,
+  `docs/adr/0016-loopback-stream-server-and-players.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` -> exit 0;
+  `cargo clippy -p swarm-stream --all-targets --all-features -j 2 -- -D warnings`
+  -> exit 0;
+  `cargo clippy -p swarm-engine --all-targets --all-features -j 2 -- -D warnings`
+  -> exit 0; `cargo test -p swarm-stream -j 2` -> 4 lib + 5 server integration
+  passed; `cargo test -p swarm-engine --features testing -j 2 --no-fail-fast`
+  -> 34 lib + all integration suites passed, including
+  `mp4_stream_reads_tail_index_ahead_of_read_ahead_on_slow_swarm` and
+  `seek_heavy_streaming_stays_responsive_on_slow_swarm` (download suite 8
+  passed).
+- Not verified: macOS/Linux runtime listeners (Windows run only); long-duration
+  seek soak against remote peers.
+- Sources: `TASK.md` T5.1, `AGENTS.md` §5.2/§6,
+  `docs/adr/0016-loopback-stream-server-and-players.md`, vendored librqbit
+  streaming source.
+- Commit: this commit.
+- Next: T5.2 subtitle pipeline.

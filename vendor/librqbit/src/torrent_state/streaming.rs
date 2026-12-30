@@ -1,5 +1,5 @@
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     io::SeekFrom,
     sync::{
         Arc,
@@ -28,12 +28,41 @@ type StreamId = usize;
 // 32 mb lookahead by default.
 const PER_STREAM_BUF_DEFAULT: u64 = 32 * 1024 * 1024;
 
+// Default tail window for containers that keep their index at the end of the
+// file (MP4/MOV `moov`, Matroska `cues`).
+const TAIL_WINDOW_DEFAULT: u64 = 1024 * 1024;
+
+/// Streaming prioritization options for one file stream.
+///
+/// The queue always prioritizes the piece at the current cursor. When
+/// `tail_index` is set, pieces covering the last `TAIL_WINDOW_DEFAULT` bytes of
+/// the file are requested before the forward read-ahead window, so containers
+/// with an index at the end can start and seek without waiting for the whole
+/// file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamOptions {
+    /// Forward read-ahead window in bytes from the current cursor.
+    pub read_ahead_bytes: u64,
+    /// Whether to prioritize the final tail window of the file.
+    pub tail_index: bool,
+}
+
+impl Default for StreamOptions {
+    fn default() -> Self {
+        Self {
+            read_ahead_bytes: PER_STREAM_BUF_DEFAULT,
+            tail_index: false,
+        }
+    }
+}
+
 struct StreamState {
     file_id: usize,
     file_len: u64,
     file_abs_offset: u64,
     position: u64,
     waker: Option<Waker>,
+    options: StreamOptions,
 }
 
 impl StreamState {
@@ -41,13 +70,67 @@ impl StreamState {
         lengths.compute_current_piece(self.position, self.file_abs_offset)
     }
 
-    fn queue<'a>(&self, lengths: &'a Lengths) -> impl Iterator<Item = ValidPieceIndex> + use<'a> {
-        let start = self.file_abs_offset + self.position;
-        let end = (start + PER_STREAM_BUF_DEFAULT).min(self.file_abs_offset + self.file_len);
-        let dpl = lengths.default_piece_length();
-        let start_id = (start / dpl as u64).try_into().unwrap();
-        let end_id = end.div_ceil(dpl as u64).try_into().unwrap();
-        (start_id..end_id).filter_map(|i| lengths.validate_piece_index(i))
+    fn queue(&self, lengths: &Lengths) -> std::vec::IntoIter<ValidPieceIndex> {
+        let file_start = self.file_abs_offset;
+        let file_end = file_start.saturating_add(self.file_len);
+        let start = file_start.saturating_add(self.position);
+        let read_ahead = self.options.read_ahead_bytes.min(self.file_len);
+        let end = start.saturating_add(read_ahead).min(file_end);
+        let dpl = u64::from(lengths.default_piece_length());
+        let mut pieces: Vec<ValidPieceIndex> = Vec::new();
+        let mut seen: HashSet<ValidPieceIndex> = HashSet::new();
+
+        // The play cursor's piece must always come first.
+        if let Some(current) = self.current_piece(lengths)
+            && seen.insert(current.id)
+        {
+            pieces.push(current.id);
+        }
+
+        // Tail index window (e.g. MP4 moov atom / Matroska cues).
+        if self.options.tail_index && self.file_len > 0 {
+            let tail_start = file_start.saturating_add(self.file_len.saturating_sub(TAIL_WINDOW_DEFAULT));
+            push_piece_range(
+                lengths,
+                dpl,
+                &mut seen,
+                &mut pieces,
+                tail_start,
+                file_end,
+            );
+        }
+
+        // Forward read-ahead window after the cursor.
+        if start < end {
+            push_piece_range(lengths, dpl, &mut seen, &mut pieces, start, end);
+        }
+
+        pieces.into_iter()
+    }
+}
+
+fn push_piece_range(
+    lengths: &Lengths,
+    dpl: u64,
+    seen: &mut HashSet<ValidPieceIndex>,
+    pieces: &mut Vec<ValidPieceIndex>,
+    start: u64,
+    end: u64,
+) {
+    if dpl == 0 || end <= start {
+        return;
+    }
+    let start_id = start / dpl;
+    let end_id = end.div_ceil(dpl);
+    for raw in start_id..end_id {
+        let Ok(index) = u32::try_from(raw) else {
+            break;
+        };
+        if let Some(piece) = lengths.validate_piece_index(index)
+            && seen.insert(piece)
+        {
+            pieces.push(piece);
+        }
     }
 }
 
@@ -335,6 +418,15 @@ impl ManagedTorrent {
     }
 
     pub async fn stream(self: Arc<Self>, file_id: usize) -> anyhow::Result<FileStream> {
+        self.stream_with_options(file_id, StreamOptions::default())
+            .await
+    }
+
+    pub async fn stream_with_options(
+        self: Arc<Self>,
+        file_id: usize,
+        options: StreamOptions,
+    ) -> anyhow::Result<FileStream> {
         // Streams need live or paused state, so wait out the initial check
         // of existing data instead of failing while it runs.
         self.wait_until_initialized().await?;
@@ -370,6 +462,7 @@ impl ManagedTorrent {
                 waker: None,
                 file_len: fd_len,
                 file_abs_offset: fd_offset,
+                options,
             },
         );
 

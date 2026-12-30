@@ -100,8 +100,8 @@ pub use librqbit_dualstack_sockets::{BindDevice, interface_operational};
 pub use stream_connect::ConnectionOptions;
 pub use tracker_comms::{TrackerAnnounceState, TrackerStatus, TrackerStatusStore};
 pub use torrent_state::{
-    FilePriority, ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, TorrentMetadata,
-    TorrentStats, TorrentStatsState,
+    FilePriority, ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, StreamOptions,
+    TorrentMetadata, TorrentStats, TorrentStatsState,
 };
 pub use type_aliases::FileInfos;
 pub use webseed::{WebSeedState, WebSeedStats};

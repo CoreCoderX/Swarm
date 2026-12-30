@@ -1284,11 +1284,22 @@ impl TorrentEngine for LibrqbitEngine {
                 rule: "out_of_range",
             });
         }
+        let file_name = record
+            .files
+            .get(file.as_usize())
+            .map(|entry| entry.path.as_str().to_owned())
+            .ok_or(EngineError::InvalidFile {
+                rule: "out_of_range",
+            })?;
+        let options = librqbit::StreamOptions {
+            tail_index: has_tail_index_extension(&file_name),
+            ..librqbit::StreamOptions::default()
+        };
         let api = self.api.clone();
         let handle = Arc::clone(&record.handle);
         let stream = self
             .bounded(operation, OPEN_STREAM_TIMEOUT, async move {
-                api.api_stream(torrent_ref(&handle), file.as_usize())
+                api.api_stream_with_options(torrent_ref(&handle), file.as_usize(), options)
                     .await
                     .map_err(|_| EngineError::Backend { operation })
             })
@@ -1618,6 +1629,18 @@ struct ReaddSnapshot {
     file_priorities: Vec<BackendFilePriority>,
     output_folder_string: String,
     old_trackers: Vec<String>,
+}
+
+/// Returns whether a file extension commonly stores its container index at
+/// the end of the file (`moov` for MP4-family, `cues` for Matroska/WebM).
+fn has_tail_index_extension(path: &str) -> bool {
+    let Some(extension) = Path::new(path).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "mp4" | "m4v" | "mov" | "mkv" | "webm"
+    )
 }
 
 fn validate_create_torrent_request(request: &CreateTorrentRequest) -> Result<(), EngineError> {
@@ -2385,8 +2408,8 @@ mod tests {
 
     use super::{
         TorrentFile, augmented_magnet_uri, build_session_options, classify_validation_error,
-        fallback_stem, files_for_selection, from_backend_priority, map_backend_state,
-        map_peer_state, sample_peer_rates, to_backend_priority,
+        fallback_stem, files_for_selection, from_backend_priority, has_tail_index_extension,
+        map_backend_state, map_peer_state, sample_peer_rates, to_backend_priority,
     };
     use crate::config::{EngineConfig, ListenMode};
     use crate::error::EngineError;
@@ -2568,6 +2591,31 @@ mod tests {
         // A counter decrease indicates a reused peer slot and restarts at zero.
         let reset = sample_peer_rates(Some(second), 10, 0, start + Duration::from_secs(4));
         assert_eq!((reset.download_bps, reset.upload_bps), (0, 0));
+    }
+
+    #[test]
+    fn tail_index_extensions_cover_mp4_family_and_matroska() {
+        for path in [
+            "episode.mp4",
+            "clip.M4V",
+            "movie.mov",
+            "show.mkv",
+            "web.webm",
+            "dir/name.MP4",
+        ] {
+            assert!(has_tail_index_extension(path), "{path}");
+        }
+        for path in [
+            "stream.bin",
+            "noext",
+            "archive.mp4.zip",
+            "dir.mp4/file",
+            "dir.with.dots/file",
+            "trailing.",
+            ".mp4",
+        ] {
+            assert!(!has_tail_index_extension(path), "{path}");
+        }
     }
 
     #[test]
