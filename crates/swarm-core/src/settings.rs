@@ -50,6 +50,8 @@ pub const SETTING_SEED_GOALS_KEY: &str = "settings.torrent_seed_goals.v1";
 pub const SETTING_TORRENT_LIMITS_KEY: &str = "settings.torrent_limits.v1";
 /// Persisted settings key for search provider settings (format version 1).
 pub const SETTING_SEARCH_KEY: &str = "settings.search.v1";
+/// Persisted settings key for desktop shell integration (format version 1).
+pub const SETTING_DESKTOP_KEY: &str = "settings.desktop.v1";
 
 /// Minimum accepted pending incoming handshake check budget.
 pub const MIN_PENDING_HANDSHAKE_CHECKS: usize = 16;
@@ -350,6 +352,21 @@ pub struct UiSettings {
     pub direction: UiDirection,
 }
 
+/// Desktop shell integration preferences persisted as `settings.desktop.v1`.
+///
+/// The core stores and validates these values; the desktop shell applies
+/// them through the operating system (login items and close-to-tray). Both
+/// default off so the app never registers itself to start at login without
+/// an explicit opt-in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct DesktopSettings {
+    /// Whether the shell registers the app to launch at login.
+    pub start_on_login: bool,
+    /// Whether closing the main window hides it to the tray instead of exiting.
+    pub hide_to_tray_on_close: bool,
+}
+
 /// Advanced settings applied when the engine starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -512,6 +529,8 @@ pub struct AppSettings {
     pub watch: WatchSettings,
     /// Search provider settings.
     pub search: SearchSettings,
+    /// Desktop shell integration preferences.
+    pub desktop: DesktopSettings,
 }
 
 impl Default for AppSettings {
@@ -527,6 +546,7 @@ impl Default for AppSettings {
             ui: UiSettings::default(),
             watch: WatchSettings::default(),
             search: SearchSettings::default(),
+            desktop: DesktopSettings::default(),
         }
     }
 }
@@ -659,6 +679,9 @@ impl SettingsService {
             Some(_) => invalid_section("search", SearchSettings::default()),
             None => SearchSettings::default(),
         };
+        let desktop_section =
+            load_section::<DesktopSettings>(store, SETTING_DESKTOP_KEY, "desktop").await?;
+        let desktop = desktop_section.unwrap_or_default();
         Ok(AppSettings {
             queue,
             speed,
@@ -670,6 +693,7 @@ impl SettingsService {
             ui,
             watch,
             search,
+            desktop,
         })
     }
 
@@ -801,6 +825,23 @@ impl SettingsService {
     ) -> Result<(), CoreError> {
         search.validate()?;
         write_section(store, SETTING_SEARCH_KEY, "search", search, updated_at_ms).await
+    }
+
+    /// Persists the desktop shell integration preferences.
+    pub async fn save_desktop(
+        &self,
+        store: &dyn Store,
+        desktop: &DesktopSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        write_section(
+            store,
+            SETTING_DESKTOP_KEY,
+            "desktop",
+            desktop,
+            updated_at_ms,
+        )
+        .await
     }
 
     /// Loads persisted per-torrent seeding-goal overrides keyed by info hash.
@@ -965,9 +1006,10 @@ mod tests {
     use swarm_store::{SqliteStore, Store};
 
     use super::{
-        AppSettings, CompletionActions, CoreError, QueueLimits, SETTING_COMPLETION_KEY,
-        SETTING_QUEUE_KEY, SETTING_SEARCH_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
-        SearchSettings, SeedGoal, SettingsService, SpeedLimits, SpeedSettings,
+        AppSettings, CompletionActions, CoreError, DesktopSettings, QueueLimits,
+        SETTING_COMPLETION_KEY, SETTING_DESKTOP_KEY, SETTING_QUEUE_KEY, SETTING_SEARCH_KEY,
+        SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SearchSettings, SeedGoal, SettingsService,
+        SpeedLimits, SpeedSettings,
     };
     use crate::clock::{LocalTime, Weekday};
     use crate::goals::SeedGoalAction;
@@ -1322,6 +1364,52 @@ mod tests {
             .expect("write malformed search");
         let loaded = service.load(&store).await.expect("load malformed fallback");
         assert_eq!(loaded.search, SearchSettings::default());
+    }
+
+    #[tokio::test]
+    async fn desktop_settings_round_trip_and_invalid_sections_fall_back() {
+        let store = SqliteStore::open_in_memory().await.expect("store");
+        let service = SettingsService::new();
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.desktop, DesktopSettings::default());
+        assert!(!defaults.desktop.start_on_login);
+        assert!(!defaults.desktop.hide_to_tray_on_close);
+
+        let desktop = DesktopSettings {
+            start_on_login: true,
+            hide_to_tray_on_close: true,
+        };
+        service
+            .save_desktop(&store, &desktop, 10)
+            .await
+            .expect("save desktop");
+        let loaded = service.load(&store).await.expect("load");
+        assert_eq!(loaded.desktop, desktop);
+        assert_eq!(
+            loaded,
+            AppSettings {
+                desktop,
+                ..AppSettings::default()
+            }
+        );
+
+        store
+            .set_setting(SETTING_DESKTOP_KEY, r#"{"startOnLogin":"yes"}"#, 20)
+            .await
+            .expect("write malformed desktop");
+        let loaded = service.load(&store).await.expect("load malformed");
+        assert_eq!(loaded.desktop, DesktopSettings::default());
+
+        store
+            .set_setting(
+                SETTING_DESKTOP_KEY,
+                r#"{"startOnLogin":true,"unknownField":1}"#,
+                30,
+            )
+            .await
+            .expect("write unknown field desktop");
+        let loaded = service.load(&store).await.expect("load unknown field");
+        assert_eq!(loaded.desktop, DesktopSettings::default());
     }
 
     #[tokio::test]

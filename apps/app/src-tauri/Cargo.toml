@@ -18,7 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.13.1", features = [] }
+tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-specta = { version = "=2.0.0-rc.30", features = ["typescript"] }
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 specta-typescript = "0.0.16"
@@ -28,13 +28,23 @@ swarm-engine = { path = "../../../crates/swarm-engine", version = "0.1.0" }
 swarm-ipc = { path = "../../../crates/swarm-ipc", version = "0.1.0" }
 swarm-store = { path = "../../../crates/swarm-store", version = "0.1.0" }
 swarm-stream = { path = "../../../crates/swarm-stream", version = "0.1.0" }
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["macros", "sync"] }
+tracing = "0.1"
+# `tauri::generate_context!` expands plugin configuration to `::serde_json`
+# values, so the app crate needs a direct dependency on it.
+serde_json = "1"
 tauri-plugin-platform-android = { path = "../../../plugins/platform-android", version = "0.1.0" }
 tauri-plugin-player-android = { path = "../../../plugins/player-android", version = "0.1.0" }
 tauri-plugin-player-windows = { path = "../../../plugins/player-windows", version = "0.1.0" }
 
+[target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
+tauri-plugin-autostart = { version = "2.7.0", default-features = false }
+tauri-plugin-deep-link = { version = "2.6.3", default-features = false }
+tauri-plugin-notification = { version = "2.8.1", default-features = false }
+tauri-plugin-single-instance = { version = "2.5.5", default-features = false }
+tauri-plugin-window-state = { version = "2.5.1", default-features = false }
+
 [dev-dependencies]
-serde_json = "1"
 tauri = { version = "2.13.1", features = ["test"] }
 tempfile = "3"
 

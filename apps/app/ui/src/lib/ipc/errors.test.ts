@@ -154,6 +154,43 @@ describe("typed error presentation", () => {
     ).toBe(t("error.rule.unsupported_platform"));
   });
 
+  test("maps desktop shell error keys and validation rules added for Phase 6", () => {
+    expect(
+      errorMessageKey({
+        code: "desktop_autostart_failed",
+        message_key: "error.desktop.autostart_failed",
+        details: { rule: "os_error" },
+      }),
+    ).toBe("error.desktop.autostart_failed");
+    const ruleError = (rule: string) => ({
+      code: "desktop_autostart_failed",
+      message_key: "error.desktop.autostart_failed",
+      details: { rule },
+    });
+    expect(describeError(ruleError("unavailable"))).toBe(t("error.rule.unavailable"));
+    expect(describeError(ruleError("blocking_failed"))).toBe(
+      "The background task could not be scheduled. Try again.",
+    );
+    expect(describeError(ruleError("os_error"))).toBe(t("error.rule.os_error"));
+
+    const invalid = (field: string, rule: string) => ({
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field, rule },
+    });
+    for (const rule of ["control_chars", "separator", "extension", "unexpected"] as const) {
+      expect(describeError(invalid("file", rule))).toBe(t(`error.rule.${rule}`));
+      expect(describeError(invalid("file", rule))).not.toBe(t("error.ipc.invalid_request"));
+    }
+    expect(
+      describeError({
+        code: "invalid_magnet",
+        message_key: "error.domain.invalid_magnet",
+        details: { field: "source", rule: "scheme" },
+      }),
+    ).toBe(t("error.rule.scheme"));
+  });
+
   test("normalizes unknown error shapes to the unavailable transport error", () => {
     expect(
       errorMessageKey({

@@ -9,9 +9,13 @@ downloading. Rust core, Svelte 5 UI, Tauri 2 shell.
 
 ## Status
 
-Phase 0 (foundations and de-risking spikes) tasks are complete and awaiting the
-phase gate. There is no usable app yet; see `TASK.md` for the work breakdown and
-`PROGRESS.md` for the current state.
+Phases 0–5 are implemented and approved: the app has a working torrent queue,
+search (Internet Archive, optional Torrents-CSV, user-configured Prowlarr and
+Torznab), settings, and streaming/playback on Windows, macOS, and Linux, with
+Phase 5 playback also on Android. Phase 6 (desktop polish and release) is in
+progress; see `TASK.md` for the work breakdown, `PROGRESS.md` for the current
+state, and `docs/reviews/` for verification evidence and remaining manual
+checks.
 
 ## Repository layout
 

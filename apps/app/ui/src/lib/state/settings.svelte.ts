@@ -11,6 +11,7 @@ import {
   listLabels as listLabelsCommand,
   setAdvancedSettings as setAdvancedCommand,
   setCompletionSettings as setCompletionCommand,
+  setDesktopSettings as setDesktopCommand,
   setNetworkSettings as setNetworkCommand,
   setPathsSettings as setPathsCommand,
   setProwlarrKey as setProwlarrKeyCommand,
@@ -28,6 +29,7 @@ import {
   type AppError,
   type CompletionActionsDto_Deserialize,
   type ConnectionInfoDto_Serialize,
+  type DesktopSettingsDto,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
@@ -57,6 +59,7 @@ export interface SettingsApi {
   setUiSettings: (ui: UiSettingsDto) => Promise<SettingsDto>;
   setAdvancedSettings: (advanced: AdvancedSettingsDto) => Promise<SettingsDto>;
   setWatchSettings: (watch: WatchSettingsDto_Deserialize) => Promise<SettingsDto>;
+  setDesktopSettings: (desktop: DesktopSettingsDto) => Promise<SettingsDto>;
   setSearchSettings: (search: SearchSettingsDto_Deserialize) => Promise<SettingsDto>;
   getSearchProviders: () => Promise<SearchProviderInfoDto_Serialize[]>;
   setProwlarrKey: (apiKey: string) => Promise<void>;
@@ -101,6 +104,7 @@ function resolveApi(overrides: Partial<SettingsApi> | undefined): SettingsApi {
     setUiSettings: overrides?.setUiSettings ?? setUiCommand,
     setAdvancedSettings: overrides?.setAdvancedSettings ?? setAdvancedCommand,
     setWatchSettings: overrides?.setWatchSettings ?? setWatchCommand,
+    setDesktopSettings: overrides?.setDesktopSettings ?? setDesktopCommand,
     setSearchSettings: overrides?.setSearchSettings ?? setSearchCommand,
     getSearchProviders: overrides?.getSearchProviders ?? getSearchProvidersCommand,
     setProwlarrKey: overrides?.setProwlarrKey ?? setProwlarrKeyCommand,
@@ -186,6 +190,11 @@ export class SettingsStore {
 
   saveWatch(watch: WatchSettingsDto_Deserialize): Promise<SaveOutcome> {
     return this.save(() => this.api.setWatchSettings(watch));
+  }
+
+  /** Persists desktop shell preferences and reconciles the OS login item. */
+  saveDesktop(desktop: DesktopSettingsDto): Promise<SaveOutcome> {
+    return this.save(() => this.api.setDesktopSettings(desktop));
   }
 
   /** Persists search provider toggles and optional URLs (never API keys). */

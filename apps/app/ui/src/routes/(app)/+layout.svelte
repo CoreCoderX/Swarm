@@ -18,11 +18,19 @@
 
   import PlaybackOverlay from "#lib/features/player/PlaybackOverlay.svelte";
   import ErrorToastHost from "#lib/features/shell/ErrorToastHost.svelte";
-  import { t } from "#lib/i18n/index.svelte.ts";
-  import { getSettings, toAppError } from "#lib/ipc/index.ts";
+  import { desktopLabels } from "#lib/i18n/desktopLabels.ts";
+  import { i18n, t } from "#lib/i18n/index.svelte.ts";
+  import {
+    getAppPlatform,
+    getSettings,
+    setDesktopLabels,
+    toAppError,
+    type AppPlatformDto,
+  } from "#lib/ipc/index.ts";
   import { windowSizeClass } from "#lib/layout/windowSize.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
+  import { externalSources } from "#lib/state/externalSources.svelte.ts";
   import { playback } from "#lib/state/playback.svelte.ts";
   import { applyPersistedAppearance, persistAppearance } from "#lib/state/uiAppearance.ts";
 
@@ -31,6 +39,7 @@
   let width = $state(typeof window === "undefined" ? 1280 : window.innerWidth);
   const size = $derived(windowSizeClass(width));
   let appearanceOpen = $state(false);
+  let platform = $state<AppPlatformDto | null>(null);
 
   $effect(() => {
     applyDesignAttributes(document.documentElement, appearance.current);
@@ -47,9 +56,43 @@
     };
   });
 
+  $effect(() => {
+    // `desktopLabels()` reads the catalog without reactive arguments, so read
+    // the locale here to resend labels whenever the active locale changes.
+    const locale = i18n.locale;
+    if (platform !== "desktop") {
+      return;
+    }
+    void setDesktopLabels(desktopLabels()).catch((error: unknown) => {
+      errorToasts.push(toAppError(error));
+    });
+    void locale;
+  });
+
+  $effect(() => {
+    if (externalSources.next !== undefined && page.url.pathname !== "/") {
+      void goto(resolve("/(app)"));
+    }
+  });
+
   onMount(() => {
     let cancelled = false;
     void playback.start();
+    void getAppPlatform()
+      .then((value) => {
+        if (cancelled) {
+          return;
+        }
+        platform = value;
+        if (value === "desktop") {
+          externalSources.start();
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          errorToasts.push(toAppError(error));
+        }
+      });
     void getSettings()
       .then((settings) => {
         if (!cancelled) {
@@ -63,6 +106,7 @@
       });
     return () => {
       cancelled = true;
+      externalSources.stop();
       playback.stop();
     };
   });

@@ -319,6 +319,39 @@ export const commands = {
 	 */
 	settingsSetSearch: (search: SearchSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_search", { search }, options),
 	/**
+	 * Persists desktop shell preferences and reconciles OS login-item state.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `desktop_autostart_failed` when the OS registration cannot be
+	 * updated, or validation or persistence error envelopes.
+	 */
+	settingsSetDesktop: (desktop: DesktopSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_desktop", { desktop }, options),
+	/**
+	 * Returns the platform family the UI is running on.
+	 * 
+	 * The UI uses this to show the desktop-only integration settings on desktop
+	 * and an explicit platform note on Android instead of dead controls.
+	 */
+	appPlatform: (options?: InvokeOptions) => __TAURI_INVOKE<AppPlatformDto>("app_platform", undefined, options),
+	/**
+	 * Applies localized tray and notification labels supplied by the UI catalog.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation error envelopes when a label is empty, over-long, or
+	 * contains control characters.
+	 */
+	desktopSetLabels: (labels: ShellLabelsDto, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_set_labels", { labels }, options),
+	/**
+	 * Subscribes the UI to external sources opened through the OS.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the snapshot cannot be delivered.
+	 */
+	externalSourcesSubscribe: (onEvent: Channel<EventEnvelope<ExternalSourceEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<null>("external_sources_subscribe", { onEvent }, options),
+	/**
 	 * Runs an aggregate search across enabled providers, cancelling any search
 	 * already in flight.
 	 * 
@@ -618,6 +651,19 @@ export type AppError = {
 	details: { [key in string]: string },
 };
 
+/**
+ *  Platform family the UI is running on.
+ * 
+ *  Desktop-only integrations (tray, login item, OS notifications, file and
+ *  link associations) are compiled for Windows, macOS, and Linux; Android has
+ *  its own notification and intent handling that the UI gates explicitly.
+ */
+export type AppPlatformDto = 
+/**  Desktop shell on Windows, macOS, or Linux. */
+"desktop" | 
+/**  Android mobile shell. */
+"android";
+
 /**  Completion actions DTO. */
 export type CompletionActionsDto = CompletionActionsDto_Serialize | CompletionActionsDto_Deserialize;
 
@@ -799,6 +845,14 @@ export type DegradedIndexerDto_Serialize = {
 	retryAfterSecs: number | null,
 };
 
+/**  Desktop shell integration preferences DTO. */
+export type DesktopSettingsDto = {
+	/**  Whether the shell registers the app to launch at login. */
+	startOnLogin: boolean,
+	/**  Whether closing the main window hides it to the tray instead of exiting. */
+	hideToTrayOnClose: boolean,
+};
+
 /**
  *  Envelope around every message sent from Rust to the UI over a Tauri
  *  `Channel`.
@@ -853,6 +907,73 @@ export type ExternalHandoffDto = {
 	/**  Target kind token: `loopback_url` or `local_file`. */
 	targetKind: string,
 };
+
+/**
+ *  One external torrent source opened through the OS.
+ * 
+ *  `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+ *  `file_bytes` set). The unused fields are `None`/empty after validation.
+ */
+export type ExternalSourceDto = ExternalSourceDto_Serialize | ExternalSourceDto_Deserialize;
+
+/**
+ *  One external torrent source opened through the OS.
+ * 
+ *  `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+ *  `file_bytes` set). The unused fields are `None`/empty after validation.
+ */
+export type ExternalSourceDto_Deserialize = {
+	/**  `magnet` or `file`. */
+	kind: string,
+	/**  Magnet URI text for `magnet` sources; empty for files. */
+	text: string,
+	/**  Base file name for `file` sources; `null` for magnets. */
+	fileName?: string | null,
+	/**  Raw `.torrent` bytes for `file` sources; `null` for magnets. */
+	fileBytes?: number[] | null,
+};
+
+/**
+ *  One external torrent source opened through the OS.
+ * 
+ *  `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+ *  `file_bytes` set). The unused fields are `None`/empty after validation.
+ */
+export type ExternalSourceDto_Serialize = {
+	/**  `magnet` or `file`. */
+	kind: string,
+	/**  Magnet URI text for `magnet` sources; empty for files. */
+	text: string,
+	/**  Base file name for `file` sources; `null` for magnets. */
+	fileName: string | null,
+	/**  Raw `.torrent` bytes for `file` sources; `null` for magnets. */
+	fileBytes: number[] | null,
+};
+
+/**  Payload of an [`crate::EventEnvelope`] on the external-source channel. */
+export type ExternalSourceEvent = ExternalSourceEvent_Serialize | ExternalSourceEvent_Deserialize;
+
+/**  Payload of an [`crate::EventEnvelope`] on the external-source channel. */
+export type ExternalSourceEvent_Deserialize = 
+/**  First message on a channel; replaces the pending queue. */
+{ type: "snapshot"; 
+/**  Sources queued before the UI subscribed, oldest first. */
+pending: ExternalSourceDto_Deserialize[] } | 
+/**  One source opened after the snapshot. */
+{ type: "source"; 
+/**  Validated external source. */
+source: ExternalSourceDto_Deserialize };
+
+/**  Payload of an [`crate::EventEnvelope`] on the external-source channel. */
+export type ExternalSourceEvent_Serialize = 
+/**  First message on a channel; replaces the pending queue. */
+{ type: "snapshot"; 
+/**  Sources queued before the UI subscribed, oldest first. */
+pending: ExternalSourceDto_Serialize[] } | 
+/**  One source opened after the snapshot. */
+{ type: "source"; 
+/**  Validated external source. */
+source: ExternalSourceDto_Serialize };
 
 /**  Aggregate session statistics and recent global speed history. */
 export type GlobalStatsDto = {
@@ -1787,6 +1908,8 @@ export type SettingsDto_Deserialize = {
 	watch: WatchSettingsDto_Deserialize,
 	/**  Search provider settings (never contains API keys). */
 	search: SearchSettingsDto_Deserialize,
+	/**  Desktop shell integration preferences. */
+	desktop: DesktopSettingsDto,
 };
 
 /**  Complete settings DTO returned by every settings command. */
@@ -1811,6 +1934,27 @@ export type SettingsDto_Serialize = {
 	watch: WatchSettingsDto_Serialize,
 	/**  Search provider settings (never contains API keys). */
 	search: SearchSettingsDto_Serialize,
+	/**  Desktop shell integration preferences. */
+	desktop: DesktopSettingsDto,
+};
+
+/**
+ *  Localized labels the UI supplies for OS-level shell surfaces.
+ * 
+ *  Notification title and body are templates where [`NOTIFICATION_NAME_PLACEHOLDER`]
+ *  is replaced with the completed torrent's display name.
+ */
+export type ShellLabelsDto = {
+	/**  Tooltip shown when hovering the tray icon. */
+	trayTooltip: string,
+	/**  Tray menu entry that shows and focuses the main window. */
+	trayShow: string,
+	/**  Tray menu entry that quits the application. */
+	trayQuit: string,
+	/**  Completion notification title template. */
+	notificationTitle: string,
+	/**  Completion notification body template. */
+	notificationBody: string,
 };
 
 /**  Transfer limits DTO; zero means unlimited. */

@@ -7,6 +7,7 @@
   import { formatNumber, t } from "#lib/i18n/index.svelte.ts";
   import { toAppError, type TorrentDto_Serialize } from "#lib/ipc/index.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
+  import { externalSources } from "#lib/state/externalSources.svelte.ts";
   import { torrents } from "#lib/state/torrents.svelte.ts";
 
   import AddTorrentDialog from "./AddTorrentDialog.svelte";
@@ -35,6 +36,7 @@
   let labelFilter = $state<string | null>(null);
   let addOpen = $state(false);
   let addInitial = $state<AddInitial | undefined>(undefined);
+  let addSession = $state(0);
   let createOpen = $state(false);
   let detailsHash = $state<string | null>(null);
   let labelHash = $state<string | null>(null);
@@ -162,7 +164,21 @@
   function openAdd(initial?: AddInitial): void {
     addInitial = initial;
     addOpen = true;
+    addSession += 1;
   }
+
+  $effect(() => {
+    const source = externalSources.next;
+    if (source === undefined || modalOpen()) {
+      return;
+    }
+    externalSources.shift();
+    if (source.kind === "magnet") {
+      openAdd({ mode: "magnet", source: source.text });
+    } else if (source.fileName !== null && source.fileBytes !== null) {
+      openAdd({ mode: "file", file: { name: source.fileName, bytes: source.fileBytes } });
+    }
+  });
 
   function closeAdd(): void {
     addOpen = false;
@@ -712,7 +728,9 @@
 </div>
 
 {#if addOpen}
-  <AddTorrentDialog initial={addInitial} onclose={closeAdd} onadded={handleAdded} />
+  {#key addSession}
+    <AddTorrentDialog initial={addInitial} onclose={closeAdd} onadded={handleAdded} />
+  {/key}
 {/if}
 
 {#if createOpen}

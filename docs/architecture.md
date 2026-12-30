@@ -5,7 +5,15 @@
 > `PlayerBackend` seam with the Android Media3 plugin (emulator 24/24 checks)
 > and the Windows libmpv Tier 2 plugin (ADR-0020, superseding ADR-0018;
 > real-desktop libmpv 33/33, Tier 1 14/14, streaming 12/12 checks), playback
-> state/playlists, and external-player handoff. Still **Needs human
+> state/playlists, and external-player handoff. Phase 6 (desktop polish and
+> release) is in progress: T6.1 desktop integration (tray/menu bar,
+> start-on-login, single instance, `magnet:`/`.torrent` handoff, completion
+> notifications, window state, localized shell labels, and desktop settings
+> parity; ADR-0021) is implemented and headlessly tested, while real tray,
+> notification, login-item, single-instance, file-association/deep-link, and
+> window-state behavior on Windows/macOS/Linux remains **Needs human
+> verification**; T6.2–T6.4 are in progress and tracked in `PROGRESS.md` and
+> `TASK.md`. Still **Needs human
 > verification** (see `docs/reviews/phase-5/README.md`): macOS/Linux Tier 1
 > hosts, physical Android devices, the `cargo-fuzz` run locally/CI result,
 > manual screen-reader passes, and release installer bundling/signing with the
@@ -33,22 +41,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                           |
-| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                           |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                      |
-| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                               |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                          |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                           |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, startup/shutdown                                            | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016)                  |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs        |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                           |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend), command forwarding, binding export                                                        | present: Phase 4/5 commands incl. search/key/connection and 9 playback commands, `core_subscribe`, graceful shutdown, `export_bindings` |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings and player screens, shell, gallery, Vitest/Playwright   |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)     |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                 |
-| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                               |
-| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T0.3), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)              |
+| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                                                           |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                                                           |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                      |
+| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                                                               |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                                                          |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                                                           |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, startup/shutdown                                            | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016)                                                  |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs                                        |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                                                           |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop shell seams), command forwarding, binding export                                  | present: Phase 4/5 commands incl. search/key/connection, 9 playback commands and 4 desktop/integration commands, `core_subscribe`, graceful shutdown, `export_bindings` |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings and player screens, shell, gallery, Vitest/Playwright                                   |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                     |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                                                 |
+| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                                                               |
+| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T0.3), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                              |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -61,7 +69,10 @@ depends on `serde`, `specta`, `swarm-domain`, `swarm-core`, `swarm-engine`,
 platform code; `apps/app/src-tauri` is a thin wiring layer over
 `swarm-core`/`swarm-engine`/`swarm-store`/`swarm-ipc`/`swarm-stream`,
 `tauri-plugin-platform-android`, `tauri-plugin-player-android`,
-`tauri-plugin-player-windows`, Specta, and Tokio `sync`.
+`tauri-plugin-player-windows`, the desktop-only pinned plugins
+(`tauri-plugin-autostart` 2.7.0, `tauri-plugin-deep-link` 2.6.3,
+`tauri-plugin-notification` 2.8.1, `tauri-plugin-single-instance` 2.5.5,
+`tauri-plugin-window-state` 2.5.1; ADR-0021), Specta, and Tokio `sync`.
 `plugins/player-windows` depends on `swarm-stream` (the `PlayerBackend` seam)
 and keeps its `unsafe` libmpv/Win32 FFI confined to `mpv.rs`/`window.rs` per
 ADR-0020; `crates/swarm-core` also depends on `swarm-stream` for playback
@@ -155,7 +166,14 @@ is the only crate that imports `librqbit`; its public API is expressed in
   (`playback_not_active`, `playback_external_rejected`,
   `playback_external_launch_failed`, plus validation/internal envelopes) with
   `error.playback.*` message keys; validated local paths and loopback URLs
-  never return to the WebView.
+  never return to the WebView. Phase 6 T6.1 adds 4 desktop/integration commands
+  (61 registered commands in total): `settings_set_desktop` (reconciles the OS
+  login item before persisting, rolls back on persistence failure),
+  `app_platform` (`desktop` or `android`), `desktop_set_labels` (validated
+  localized tray/notification labels) and `external_sources_subscribe`
+  (snapshot + live `ExternalSourceEvent` stream of validated `magnet:` links
+  and `.torrent` files opened through the OS; pending queue capacity 32,
+  snapshot `seq = 1`, live sources `seq = 2+`).
 - **Events** (Rust → UI): streaming commands take a per-call
   `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
   domain streams. The envelope is
@@ -531,6 +549,8 @@ ADR-0019, and ADR-0020.
   Seeding goals, On completion, Paths and watch folder, Search (provider
   toggles, Torrents-CSV notice, optional Prowlarr/Torznab URLs, write-only key
   fields with configured indicators, Save/Clear, and Test connection),
+  Desktop integration (start-on-login and hide-to-tray immediate-persist
+  switches on desktop, an explicit platform note on Android; T6.1),
   Appearance, Advanced, and Labels. Every field is validated in the
   core/engine; input errors arrive as `details.field` + `details.rule` and
   render inline next to the field, while engine-construction settings note
@@ -765,3 +785,63 @@ WS_EX_NOACTIVATE`, hit-test transparent, no activate) placed from the
   `full-results.json` 24/24; 21 design-review screenshots under
   `design-review/`. The remaining **Needs human verification** checklist is in
   `docs/reviews/phase-5/README.md`.
+
+## 15. Phase 6 desktop polish (T6.1, ADR-0021)
+
+- **Shell seams and plugins:** `apps/app/src-tauri/src/desktop.rs` owns shell
+  state behind four narrow traits (`AutostartController`, `Notifier`,
+  `TrayController`, `ActionRunner`) with fakes in unit tests;
+  `desktop/platform.rs` (compiled only on Windows/macOS/Linux) is the only
+  place naming Tauri plugin types. Desktop-only pins:
+  `tauri-plugin-autostart` 2.7.0, `tauri-plugin-deep-link` 2.6.3,
+  `tauri-plugin-notification` 2.8.1, `tauri-plugin-single-instance` 2.5.5,
+  `tauri-plugin-window-state` 2.5.1 (`default-features = false`, all
+  `Apache-2.0 OR MIT`). Single-instance registers first and forwards
+  arguments plus working directory; it restores/focuses the main window.
+  No JavaScript plugin capabilities are added (`core:default` only).
+- **Tray, notifications, autostart, close behavior:** the tray is built lazily
+  from a blocking worker on the first `desktop_set_labels` call (Tauri
+  tray/menu calls wait on the main thread); labels come from the UI catalog,
+  are validated in Rust (`empty`/`too_long`/`control_chars`, 120-char tray
+  labels, 240-char notification templates), and completion notifications wait
+  in a bounded 16-entry queue until labels arrive; torrent names are stripped
+  of control characters and rendered single-pass with a 512-char cap.
+  `settings_set_desktop` reconciles the OS login item first and rolls it back
+  if core persistence fails; failures return `desktop_autostart_failed` with a
+  rule token. Closing the main window hides to the tray only when the tray
+  exists and `hide_to_tray_on_close` is enabled; window state excludes
+  `VISIBLE`.
+- **External sources (`magnet:` / `.torrent`):** `tauri.conf.json` declares the
+  `magnet` deep-link scheme and `.torrent` file association; startup
+  arguments are parsed on all desktop platforms, `on_open_url` handles live
+  links, macOS reads `get_current` once, and only Linux calls `register_all()`
+  at runtime. Arguments are untrusted: magnets are normalized through
+  `swarm-domain`, `.torrent` files are extension/size/regular-file checked and
+  read on the blocking pool (8-entry path channel, 32-entry pending queue).
+  The hub sends a `snapshot` (`seq = 1`) of pending sources on subscribe and
+  live `source` events (`seq = 2+`); failed delivery resets the sequence and
+  requeues. The UI projection keeps unconsumed sources across reconnects,
+  rejects gaps/out-of-order/malformed envelopes by marking the stream stale,
+  reconnects with a bounded delay, and hands the oldest source to the Add
+  Torrent dialog (keyed remount per add session). The layout pushes labels on
+  mount and locale changes and navigates to Torrents when a source arrives.
+- **Completion actions:** the shell listens for core `TorrentCompleted` events
+  and runs configured notify/open-folder/run-program actions; folder open uses
+  `explorer`/`open`/`xdg-open`, program launch uses direct argument arrays and
+  reaps child processes on a dedicated thread. No torrent-controlled text is
+  interpolated into a shell.
+- **Settings parity:** the Settings screen loads `app_platform` alongside
+  settings. Desktop shows immediate-persist start-on-login and hide-to-tray
+  switches (optimistic desired state, disabled while saving, revert plus
+  localized error on failure); Android shows an explicit platform note with
+  no dead controls. Android tray/notification/intent work remains T7.1/T7.2.
+- **Tests:** `swarm-app` 14 lib tests (autostart reconcile, errors, external
+  argument/file parsing, hub sequencing/requeue/limits, notification queue,
+  label dispatch), 13 `ipc_roundtrip` tests (desktop settings/autostart
+  rollback/failure, labels and close gating, external-source stream),
+  `swarm-core` 88 lib tests (desktop settings round trip/default fallback),
+  `swarm-ipc` 38 lib tests (desktop DTOs/validation/rendering), domain 40
+  tests (canonical magnet URI); UI has new projection/store/label/Desktop
+  section suites and extended mock/error/wrapper tests (27 files, 252 tests),
+  plus `pnpm --filter @swarm/app typecheck`, root ESLint, and production build.
+  Real OS integration checks remain **Needs human verification**.

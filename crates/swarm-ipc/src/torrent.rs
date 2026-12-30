@@ -29,6 +29,7 @@ use swarm_engine::{
 };
 use swarm_store::StoreError;
 
+use crate::desktop::{DesktopSettingsDto, desktop_to_dto};
 use crate::playback::playback_core_error;
 use crate::search::{SearchSettingsDto, search_core_error, search_settings_to_dto};
 
@@ -616,6 +617,8 @@ pub struct SettingsDto {
     pub watch: WatchSettingsDto,
     /// Search provider settings (never contains API keys).
     pub search: SearchSettingsDto,
+    /// Desktop shell integration preferences.
+    pub desktop: DesktopSettingsDto,
 }
 
 /// Label with its usage count.
@@ -1252,6 +1255,7 @@ pub fn settings_to_dto(settings: &AppSettings) -> SettingsDto {
             output_folder: path_string(&settings.watch.output_folder),
         },
         search: search_settings_to_dto(&settings.search),
+        desktop: desktop_to_dto(&settings.desktop),
     }
 }
 
@@ -1417,6 +1421,34 @@ mod tests {
         assert!(parse_source("magnet", &magnet, None).is_ok());
         assert!(parse_source("url", "  ", None).is_err());
         assert!(parse_source("ftp", "x", None).is_err());
+    }
+
+    #[test]
+    fn settings_dto_includes_desktop_preferences() {
+        let settings = AppSettings {
+            desktop: swarm_core::DesktopSettings {
+                start_on_login: true,
+                hide_to_tray_on_close: true,
+            },
+            ..AppSettings::default()
+        };
+        let dto = settings_to_dto(&settings);
+        assert!(dto.desktop.start_on_login);
+        assert!(dto.desktop.hide_to_tray_on_close);
+        let json = serde_json::to_value(&dto).expect("serialize settings dto");
+        let desktop = json.get("desktop");
+        assert_eq!(
+            desktop
+                .and_then(|value| value.get("startOnLogin"))
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            desktop
+                .and_then(|value| value.get("hideToTrayOnClose"))
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
     }
 
     #[test]

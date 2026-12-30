@@ -21,12 +21,20 @@
 
 #![forbid(unsafe_code)]
 
+pub mod desktop;
 mod event;
 pub mod playback;
 pub mod sample;
 pub mod search;
 pub mod torrent;
 
+pub use desktop::{
+    AppPlatformDto, CODE_DESKTOP_AUTOSTART_FAILED, DesktopSettingsDto, ExternalSourceDto,
+    ExternalSourceEvent, MAX_EXTERNAL_FILE_NAME_CHARS, MAX_NOTIFICATION_RENDERED_CHARS,
+    MAX_NOTIFICATION_TEMPLATE_CHARS, MAX_SHELL_LABEL_CHARS, MESSAGE_DESKTOP_AUTOSTART_FAILED,
+    NOTIFICATION_NAME_PLACEHOLDER, ShellLabelsDto, current_platform, desktop_from_dto,
+    desktop_to_dto, render_notification, validate_external_source, validate_shell_labels,
+};
 pub use event::EventEnvelope;
 pub use playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, CODE_PLAYBACK_EXTERNAL_REJECTED,

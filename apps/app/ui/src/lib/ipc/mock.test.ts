@@ -4,18 +4,23 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 
 import {
+  IPC_PROTOCOL_VERSION,
   cancelSearch,
   clearProwlarrKey,
   downloadSearchResult,
   formatError,
+  getAppPlatform,
   getSearchProviders,
   getSettings,
   listTorrents,
   runSampleRoundtrip,
   runSearch,
+  setDesktopLabels,
+  setDesktopSettings,
   setProwlarrKey,
   setSearchSettings,
   setTorznabKey,
+  subscribeExternalSources,
   testProwlarrConnection,
   testTorznabConnection,
   toAppError,
@@ -392,5 +397,79 @@ describe("dev mock IPC", () => {
     const slow = runSearch({ query: "slow archive", providers: [] });
     await cancelSearch();
     await expect(slow).rejects.toMatchObject({ code: "search_cancelled" });
+  });
+
+  test("desktop settings, shell labels, platform, and external-source snapshot mirror the shell", async () => {
+    const settings = await getSettings();
+    expect(settings.desktop).toEqual({ startOnLogin: false, hideToTrayOnClose: false });
+    await expect(getAppPlatform()).resolves.toBe("desktop");
+
+    const updated = await setDesktopSettings({ startOnLogin: true, hideToTrayOnClose: true });
+    expect(updated.desktop).toEqual({ startOnLogin: true, hideToTrayOnClose: true });
+    expect((await getSettings()).desktop).toEqual({ startOnLogin: true, hideToTrayOnClose: true });
+    await expect(
+      invoke("settings_set_desktop", {
+        desktop: { startOnLogin: "yes", hideToTrayOnClose: false },
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "start_on_login", rule: "invalid" },
+    });
+    await expect(
+      invoke("settings_set_desktop", { desktop: { startOnLogin: false } }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "hide_to_tray_on_close", rule: "invalid" },
+    });
+    await expect(invoke("settings_set_desktop", { desktop: "invalid" })).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "start_on_login", rule: "invalid" },
+    });
+
+    const labels = {
+      trayTooltip: "Swarm",
+      trayShow: "Show Swarm",
+      trayQuit: "Quit Swarm",
+      notificationTitle: "Download complete",
+      notificationBody: "{name} finished downloading.",
+    };
+    await expect(setDesktopLabels(labels)).resolves.toBeUndefined();
+    await expect(setDesktopLabels({ ...labels, trayTooltip: "  " })).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "tray_tooltip", rule: "empty" },
+    });
+    await expect(setDesktopLabels({ ...labels, trayShow: "x".repeat(121) })).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "tray_show", rule: "too_long" },
+    });
+    await expect(
+      setDesktopLabels({ ...labels, notificationTitle: "x".repeat(241) }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "notification_title", rule: "too_long" },
+    });
+    await expect(
+      setDesktopLabels({ ...labels, notificationBody: "bad\nline" }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "notification_body", rule: "control_chars" },
+    });
+    await expect(
+      invoke("desktop_set_labels", { labels: { ...labels, trayQuit: 7 } }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "tray_quit", rule: "invalid" },
+    });
+
+    const received: unknown[] = [];
+    const subscription = await subscribeExternalSources((envelope) => received.push(envelope));
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 1,
+      emittedAtMs: expect.any(Number),
+      payload: { type: "snapshot", pending: [] },
+    });
+    subscription.close();
   });
 });

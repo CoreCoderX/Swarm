@@ -6,10 +6,15 @@
 //! the generated TypeScript bindings target.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use swarm_app_lib::desktop::{
+    AutostartController, DesktopError, DesktopSeams, Notifier, TrayController,
+};
 use swarm_app_lib::ipc;
 use swarm_app_lib::state::AppState;
+use swarm_ipc::desktop::{DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto};
 use swarm_ipc::search::{SearchProviderInfoDto, SearchSettingsDto};
 use swarm_ipc::torrent::{
     CoreSnapshotDto, CoreStreamEvent, GlobalStatsDto, SettingsDto, TorrentDto,
@@ -93,7 +98,425 @@ fn build_stateful_app() -> (
 #[allow(clippy::expect_used)]
 fn shutdown(app: &tauri::App<MockRuntime>) {
     let state = app.state::<AppState>();
-    tauri::async_runtime::block_on(state.core().shutdown()).expect("core shuts down");
+    tauri::async_runtime::block_on(state.shutdown());
+}
+
+#[derive(Default)]
+struct FakeAutostartState {
+    enabled: bool,
+    calls: Vec<&'static str>,
+    fail_enable: Option<&'static str>,
+    fail_is_enabled: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct FakeAutostart {
+    state: Mutex<FakeAutostartState>,
+}
+
+impl FakeAutostart {
+    fn with_enabled(enabled: bool) -> Self {
+        Self {
+            state: Mutex::new(FakeAutostartState {
+                enabled,
+                ..FakeAutostartState::default()
+            }),
+        }
+    }
+
+    #[allow(clippy::expect_used)]
+    fn calls(&self) -> Vec<&'static str> {
+        self.state.lock().expect("autostart lock").calls.clone()
+    }
+
+    #[allow(clippy::expect_used)]
+    fn is_enabled(&self) -> bool {
+        self.state.lock().expect("autostart lock").enabled
+    }
+
+    #[allow(clippy::expect_used)]
+    fn fail_enable(&self, rule: &'static str) {
+        self.state.lock().expect("autostart lock").fail_enable = Some(rule);
+    }
+}
+
+impl AutostartController for FakeAutostart {
+    #[allow(clippy::expect_used)]
+    fn enable(&self) -> Result<(), DesktopError> {
+        let mut state = self.state.lock().expect("autostart lock");
+        state.calls.push("enable");
+        if let Some(rule) = state.fail_enable {
+            return Err(DesktopError::new(rule));
+        }
+        state.enabled = true;
+        Ok(())
+    }
+
+    #[allow(clippy::expect_used)]
+    fn disable(&self) -> Result<(), DesktopError> {
+        let mut state = self.state.lock().expect("autostart lock");
+        state.calls.push("disable");
+        state.enabled = false;
+        Ok(())
+    }
+
+    #[allow(clippy::expect_used)]
+    fn is_enabled(&self) -> Result<bool, DesktopError> {
+        let mut state = self.state.lock().expect("autostart lock");
+        state.calls.push("is_enabled");
+        if let Some(rule) = state.fail_is_enabled {
+            return Err(DesktopError::new(rule));
+        }
+        Ok(state.enabled)
+    }
+}
+
+#[derive(Default)]
+struct FakeTray {
+    applied: Mutex<Vec<ShellLabelsDto>>,
+}
+
+impl TrayController for FakeTray {
+    #[allow(clippy::expect_used)]
+    fn apply_labels(&self, labels: &ShellLabelsDto) -> Result<(), DesktopError> {
+        self.applied.lock().expect("tray lock").push(labels.clone());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FakeNotifier {
+    calls: Mutex<Vec<(String, String)>>,
+}
+
+impl Notifier for FakeNotifier {
+    #[allow(clippy::expect_used)]
+    fn notify(&self, title: &str, body: &str) -> Result<(), DesktopError> {
+        self.calls
+            .lock()
+            .expect("notifier lock")
+            .push((title.to_owned(), body.to_owned()));
+        Ok(())
+    }
+}
+
+#[allow(clippy::expect_used)]
+fn wait_for_events(captured: &Captured, expected: usize) -> Vec<(u32, usize, Value)> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = captured.lock().expect("channel capture lock").clone();
+        if events.len() >= expected {
+            return events;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out after 5 s waiting for {expected} channel events; saw {}",
+            events.len()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn desktop_settings_round_trip_and_autostart_reconciliation() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+
+    // Without OS seams, toggling start-on-login fails closed.
+    let error = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": false }
+        }),
+    )
+    .expect_err("autostart seam unavailable");
+    assert_eq!(json_str(&error, "/code"), "desktop_autostart_failed");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.desktop.autostart_failed"
+    );
+    assert_eq!(json_str(&error, "/details/rule"), "unavailable");
+
+    let defaults = invoke(&window, "settings_get", json!({})).expect("settings readable");
+    let defaults: SettingsDto = serde_json::from_value(defaults).expect("typed settings");
+    assert_eq!(
+        defaults.desktop,
+        DesktopSettingsDto {
+            start_on_login: false,
+            hide_to_tray_on_close: false,
+        }
+    );
+
+    let autostart = Arc::new(FakeAutostart::with_enabled(false));
+    let tray = Arc::new(FakeTray::default());
+    let autostart_seam: Arc<dyn AutostartController> = autostart.clone();
+    let tray_seam: Arc<dyn TrayController> = tray.clone();
+    state.desktop().install_seams(DesktopSeams {
+        autostart: Some(autostart_seam),
+        tray: Some(tray_seam),
+        ..DesktopSeams::default()
+    });
+
+    let updated = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": true }
+        }),
+    )
+    .expect("desktop settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert_eq!(
+        updated.desktop,
+        DesktopSettingsDto {
+            start_on_login: true,
+            hide_to_tray_on_close: true,
+        }
+    );
+    assert_eq!(autostart.calls(), vec!["is_enabled", "enable"]);
+    assert!(autostart.is_enabled());
+
+    // Changing only hide-to-tray leaves the OS login item untouched.
+    let updated = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": false }
+        }),
+    )
+    .expect("desktop settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert!(!updated.desktop.hide_to_tray_on_close);
+    assert_eq!(autostart.calls(), vec!["is_enabled", "enable"]);
+
+    let reloaded = invoke(&window, "settings_get", json!({})).expect("settings reloaded");
+    let reloaded: SettingsDto = serde_json::from_value(reloaded).expect("typed settings");
+    assert_eq!(reloaded.desktop, updated.desktop);
+
+    shutdown(&app);
+}
+
+#[test]
+fn desktop_autostart_failure_is_typed_and_preserves_settings() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let autostart = Arc::new(FakeAutostart::with_enabled(false));
+    autostart.fail_enable("os_error");
+    let seam: Arc<dyn AutostartController> = autostart.clone();
+    state.desktop().install_seams(DesktopSeams {
+        autostart: Some(seam),
+        ..DesktopSeams::default()
+    });
+
+    let error = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": true }
+        }),
+    )
+    .expect_err("autostart failure rejected");
+    assert_eq!(json_str(&error, "/code"), "desktop_autostart_failed");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.desktop.autostart_failed"
+    );
+    assert_eq!(json_str(&error, "/details/rule"), "os_error");
+    assert!(!autostart.is_enabled());
+
+    let settings = invoke(&window, "settings_get", json!({})).expect("settings readable");
+    let settings: SettingsDto = serde_json::from_value(settings).expect("typed settings");
+    assert_eq!(
+        settings.desktop,
+        DesktopSettingsDto {
+            start_on_login: false,
+            hide_to_tray_on_close: false,
+        }
+    );
+
+    shutdown(&app);
+}
+
+#[test]
+fn desktop_autostart_rolls_back_when_core_persistence_fails() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let autostart = Arc::new(FakeAutostart::with_enabled(false));
+    let seam: Arc<dyn AutostartController> = autostart.clone();
+    state.desktop().install_seams(DesktopSeams {
+        autostart: Some(seam),
+        ..DesktopSeams::default()
+    });
+    tauri::async_runtime::block_on(state.core().shutdown()).expect("core shutdown");
+
+    let error = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": false }
+        }),
+    )
+    .expect_err("persistence failure rejected");
+    assert_eq!(json_str(&error, "/code"), "internal");
+    assert_eq!(json_str(&error, "/details/operation"), "core_unavailable");
+    assert_eq!(
+        autostart.calls(),
+        vec!["is_enabled", "enable", "is_enabled", "disable"]
+    );
+    assert!(!autostart.is_enabled());
+
+    shutdown(&app);
+}
+
+#[test]
+fn desktop_labels_validate_apply_to_tray_and_gate_hide_on_close() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let tray = Arc::new(FakeTray::default());
+    let notifier = Arc::new(FakeNotifier::default());
+    let tray_seam: Arc<dyn TrayController> = tray.clone();
+    let notifier_seam: Arc<dyn Notifier> = notifier;
+    state.desktop().install_seams(DesktopSeams {
+        tray: Some(tray_seam),
+        notifier: Some(notifier_seam),
+        ..DesktopSeams::default()
+    });
+
+    let invalid = invoke(
+        &window,
+        "desktop_set_labels",
+        json!({
+            "labels": {
+                "trayTooltip": "   ",
+                "trayShow": "Show Swarm",
+                "trayQuit": "Quit Swarm",
+                "notificationTitle": "Download complete",
+                "notificationBody": "{name} finished downloading."
+            }
+        }),
+    )
+    .expect_err("empty tooltip rejected");
+    assert_eq!(json_str(&invalid, "/code"), "invalid_request");
+    assert_eq!(json_str(&invalid, "/details/field"), "tray_tooltip");
+    assert_eq!(json_str(&invalid, "/details/rule"), "empty");
+    assert!(tray.applied.lock().expect("tray lock").is_empty());
+
+    // Hide-to-tray needs a ready tray (labels applied), not just the setting.
+    invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": false, "hideToTrayOnClose": true }
+        }),
+    )
+    .expect("desktop settings saved without touching autostart");
+    assert!(!state.desktop().should_hide_on_close());
+
+    let labels = ShellLabelsDto {
+        tray_tooltip: "Swarm".to_owned(),
+        tray_show: "Show Swarm".to_owned(),
+        tray_quit: "Quit Swarm".to_owned(),
+        notification_title: "{name} complete".to_owned(),
+        notification_body: "{name} finished downloading.".to_owned(),
+    };
+    let applied = invoke(&window, "desktop_set_labels", json!({ "labels": labels }))
+        .expect("valid labels applied");
+    assert_eq!(applied, Value::Null);
+    let recorded = tray.applied.lock().expect("tray lock").clone();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded.first(), Some(&labels));
+    assert!(state.desktop().should_hide_on_close());
+
+    state.desktop().mark_quitting();
+    assert!(!state.desktop().should_hide_on_close());
+
+    shutdown(&app);
+}
+
+#[test]
+fn external_sources_snapshot_and_stream_magnets_and_torrent_files() {
+    let (dir, app, window, captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let first_hash = "ab".repeat(20);
+    let canonical_magnet = |hash: &str| format!("magnet:?xt=urn%3Abtih%3A{hash}");
+    let raw_magnet = |hash: &str| format!("magnet:?xt=urn:btih:{hash}");
+
+    // Queued before the UI subscribes; unsupported schemes are ignored.
+    state.desktop().ingest_external_args_with_cwd(
+        &[
+            raw_magnet(&first_hash),
+            "https://ignored.example/a.torrent".to_owned(),
+        ],
+        None,
+    );
+    let subscribed = invoke(
+        &window,
+        "external_sources_subscribe",
+        json!({ "onEvent": "__CHANNEL__:61" }),
+    )
+    .expect("subscription starts");
+    assert_eq!(subscribed, Value::Null);
+
+    let events = wait_for_events(&captured, 1);
+    let (callback_id, index, raw) = events.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (61, 0));
+    let snapshot: EventEnvelope<ExternalSourceEvent> =
+        serde_json::from_value(raw.clone()).expect("snapshot envelope");
+    assert_eq!(snapshot.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(snapshot.seq, 1);
+    let ExternalSourceEvent::Snapshot { pending } = snapshot.payload else {
+        panic!("first event must be a snapshot");
+    };
+    assert_eq!(pending.len(), 1);
+    let source = pending.first().expect("pending magnet");
+    assert_eq!(source.kind, "magnet");
+    assert_eq!(source.text, canonical_magnet(&first_hash));
+    assert_eq!(source.file_name, None);
+    assert_eq!(source.file_bytes, None);
+
+    // A magnet opened while the UI is subscribed is streamed immediately.
+    let second_hash = "cd".repeat(20);
+    state
+        .desktop()
+        .ingest_external_args_with_cwd(&[raw_magnet(&second_hash)], None);
+    let events = wait_for_events(&captured, 2);
+    let (callback_id, index, raw) = events.get(1).expect("magnet event captured");
+    assert_eq!((*callback_id, *index), (61, 1));
+    let update: EventEnvelope<ExternalSourceEvent> =
+        serde_json::from_value(raw.clone()).expect("source envelope");
+    assert_eq!(update.seq, 2);
+    let ExternalSourceEvent::Source { source } = update.payload else {
+        panic!("second event must be a source update");
+    };
+    assert_eq!(source.kind, "magnet");
+    assert_eq!(source.text, canonical_magnet(&second_hash));
+
+    // A `.torrent` path is read on a blocking worker and then streamed.
+    let torrent_path = dir.path().join("opened.torrent");
+    std::fs::write(&torrent_path, [0xde_u8, 0xad, 0xbe, 0xef]).expect("write torrent file");
+    let torrent_arg = torrent_path.to_string_lossy().into_owned();
+    state
+        .desktop()
+        .ingest_external_args_with_cwd(&[torrent_arg], None);
+    let events = wait_for_events(&captured, 3);
+    let (callback_id, index, raw) = events.get(2).expect("file event captured");
+    assert_eq!((*callback_id, *index), (61, 2));
+    let update: EventEnvelope<ExternalSourceEvent> =
+        serde_json::from_value(raw.clone()).expect("file envelope");
+    assert_eq!(update.seq, 3);
+    let ExternalSourceEvent::Source { source } = update.payload else {
+        panic!("third event must be a source update");
+    };
+    assert_eq!(source.kind, "file");
+    assert_eq!(source.text, "");
+    assert_eq!(source.file_name.as_deref(), Some("opened.torrent"));
+    assert_eq!(
+        source.file_bytes.as_deref(),
+        Some(&[0xde_u8, 0xad, 0xbe, 0xef][..])
+    );
+
+    shutdown(&app);
 }
 
 #[allow(clippy::expect_used)]

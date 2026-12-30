@@ -39,8 +39,8 @@ use crate::playback::{
 };
 use crate::queue::{QueueFacts, QueueIntent, QueueLimits, QueueManager, SlotClass};
 use crate::settings::{
-    AdvancedSettings, AppSettings, NetworkSettings, PathsSettings, SearchSettings, SettingsService,
-    SpeedLimits, SpeedSettings, UiSettings, WatchSettings,
+    AdvancedSettings, AppSettings, DesktopSettings, NetworkSettings, PathsSettings, SearchSettings,
+    SettingsService, SpeedLimits, SpeedSettings, UiSettings, WatchSettings,
 };
 
 mod search;
@@ -685,6 +685,15 @@ impl Core {
             .await
     }
 
+    /// Persists desktop shell integration preferences.
+    pub async fn set_desktop_settings(
+        &self,
+        desktop: DesktopSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetDesktopSettings { desktop, reply })
+            .await
+    }
+
     /// Returns the natural-sorted playable playlist for a managed torrent,
     /// annotated with stored positions and watched flags.
     pub async fn playback_playlist(
@@ -1074,6 +1083,10 @@ enum Command {
         search: SearchSettings,
         reply: Reply<AppSettings>,
     },
+    SetDesktopSettings {
+        desktop: DesktopSettings,
+        reply: Reply<AppSettings>,
+    },
     PlaybackPlaylist {
         info_hash: InfoHash,
         reply: Reply<Vec<PlaybackPlaylistEntry>>,
@@ -1430,6 +1443,9 @@ impl ActorState {
             }
             Command::SetSearchSettings { search, reply } => {
                 send_reply(reply, self.handle_set_search_settings(search).await);
+            }
+            Command::SetDesktopSettings { desktop, reply } => {
+                send_reply(reply, self.handle_set_desktop_settings(desktop).await);
             }
             Command::PlaybackPlaylist { info_hash, reply } => {
                 send_reply(reply, self.handle_playback_playlist(info_hash).await);
@@ -2727,6 +2743,18 @@ impl ActorState {
             .save_search(self.store.as_ref(), &search, now)
             .await?;
         self.settings.search = search;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_desktop_settings(
+        &mut self,
+        desktop: DesktopSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_desktop(self.store.as_ref(), &desktop, now)
+            .await?;
+        self.settings.desktop = desktop;
         Ok(self.settings.clone())
     }
 

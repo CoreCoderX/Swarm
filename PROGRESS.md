@@ -2378,3 +2378,54 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: merge PR #6 through GitHub, update local `main`, create Phase 6 branch
   and begin T6.1.
+
+## 2026-12-31 03:17 — T6.1 native desktop integration — Needs human verification
+- Last job done: implemented T6.1 on `phase/6-desktop-polish`: desktop shell
+  seams in `apps/app/src-tauri/src/desktop.rs` with plugin wiring isolated in
+  `desktop/platform.rs`; pinned desktop-only plugins
+  `tauri-plugin-autostart` 2.7.0, `tauri-plugin-deep-link` 2.6.3,
+  `tauri-plugin-notification` 2.8.1, `tauri-plugin-single-instance` 2.5.5,
+  `tauri-plugin-window-state` 2.5.1; tray/menu bar built from UI-localized
+  labels, start-on-login reconciliation with rollback, single-instance argument
+  forwarding, `magnet:`/`.torrent` external-source validation and bounded
+  stream into the Add Torrent dialog, completion notifications and completion
+  actions, window-state persistence excluding `VISIBLE`, desktop settings
+  parity with an explicit Android platform note. Added `DesktopSettings` to
+  core persistence, `swarm-ipc::desktop` DTOs/validators/notification renderer,
+  four new IPC commands (`settings_set_desktop`, `app_platform`,
+  `desktop_set_labels`, `external_sources_subscribe`; 61 total), regenerated
+  bindings, UI projection/store/settings/desktop-label integration plus mock
+  parity and tests, and fixed `MagnetLink::to_uri()` to emit the canonical
+  percent-encoded form. Docs: ADR-0021, `docs/architecture.md` §15,
+  `docs/security/threat-model.md`, `CHANGELOG.md`, `README.md`, `TASK.md`.
+- Files: `apps/app/src-tauri/src/{desktop.rs,desktop/platform.rs,state.rs,lib.rs,ipc.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs,lib.rs,settings.rs}`,
+  `crates/swarm-ipc/src/{desktop.rs,lib.rs,torrent.rs}`,
+  `crates/swarm-domain/src/magnet.rs`,
+  `apps/app/ui/src/lib/{features/settings,features/torrents,i18n,ipc,state}/`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `docs/adr/0021-desktop-integration-plugins.md`.
+- Verified: `cargo fmt --check` clean; `cargo clippy -p swarm-domain -p
+  swarm-core -p swarm-ipc -p swarm-app --all-targets -j 2 -- -D warnings`
+  clean; `cargo test -p swarm-domain -p swarm-ipc -p swarm-core --lib -j 2`
+  (40 + 38 + 88 passed); `cargo test -p swarm-app --lib -j 2` (14 passed);
+  `cargo test -p swarm-app --test ipc_roundtrip -j 2` (13 passed);
+  `cargo run -p swarm-app --bin export_bindings -j 2 -- --check` clean;
+  `cargo run -p xtask -j 2 -- hygiene` OK (390 files); `cargo run -p xtask -j 2
+  -- secrets` OK (517 files); `pnpm --filter @swarm/app typecheck` 0 errors/0
+  warnings; `pnpm exec eslint . --max-warnings=0` clean; `pnpm --filter
+  @swarm/app test` 27 files / 252 tests passed; `pnpm --filter @swarm/app
+  build` succeeded (`production-bundle: OK (30 files checked, no mock IPC
+  markers)`); Prettier clean on changed UI/JSON/docs.
+- Not verified: real-desktop tray/menu interaction, OS notification display,
+  login-item registration, single-instance forwarding, `magnet:`/`.torrent`
+  registration/open, window-state restore, and completion actions on
+  Windows/macOS/Linux (headless session). Android notification/tray/association
+  parity belongs to T7.1/T7.2. Tracked as **Needs human verification**.
+- Sources: `TASK.md` T6.1; `AGENTS.md` §0.1/§2/§5/§11; pinned plugin sources
+  in the local cargo registry (`tauri-plugin-*` Cargo.toml/src) and extracted
+  copies under `%LOCALAPPDATA%\Temp\opencode\phase6-crates\`; ADR-0021.
+- Commit: this commit.
+- Next: T6.2 installers, reproducible-build notes, SBOM and third-party
+  license report including libmpv GPLv3 source-offer verification.

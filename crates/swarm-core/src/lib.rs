@@ -67,12 +67,13 @@ pub use queue::{
 pub use scheduler::{DaySet, MINUTES_PER_DAY, SpeedSchedule};
 pub use settings::{
     AdvancedSettings, AppSettings, DEFAULT_ALT_DOWNLOAD_BPS, DEFAULT_ALT_UPLOAD_BPS,
-    ListenModeSetting, MAX_PENDING_HANDSHAKE_CHECKS, MIN_PENDING_HANDSHAKE_CHECKS, NetworkSettings,
-    PathsSettings, SETTING_ADVANCED_KEY, SETTING_COMPLETION_KEY, SETTING_NETWORK_KEY,
-    SETTING_PATHS_KEY, SETTING_QUEUE_KEY, SETTING_SEARCH_KEY, SETTING_SEED_GOALS_KEY,
-    SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY,
-    SETTING_WATCH_KEY, SearchSettings, SettingsService, SpeedLimits, SpeedSettings, UiDensity,
-    UiDirection, UiSettings, UiTheme, WatchSettings, engine_config_from_settings,
+    DesktopSettings, ListenModeSetting, MAX_PENDING_HANDSHAKE_CHECKS, MIN_PENDING_HANDSHAKE_CHECKS,
+    NetworkSettings, PathsSettings, SETTING_ADVANCED_KEY, SETTING_COMPLETION_KEY,
+    SETTING_DESKTOP_KEY, SETTING_NETWORK_KEY, SETTING_PATHS_KEY, SETTING_QUEUE_KEY,
+    SETTING_SEARCH_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
+    SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY, SETTING_WATCH_KEY, SearchSettings, SettingsService,
+    SpeedLimits, SpeedSettings, UiDensity, UiDirection, UiSettings, UiTheme, WatchSettings,
+    engine_config_from_settings,
 };
 pub use swarm_engine::{
     CreateTorrentRequest, CreatedTorrent, FilePriority, FileSelection, PeerConnectionKind,

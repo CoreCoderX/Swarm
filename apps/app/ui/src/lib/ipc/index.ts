@@ -10,14 +10,17 @@ import {
   commands,
   type AddTorrentRequestDto_Deserialize,
   type AdvancedSettingsDto,
+  type AppPlatformDto,
   type CompletionActionsDto_Deserialize,
   type ConnectionInfoDto_Serialize,
   type CoreSnapshotDto,
   type CoreStreamEvent_Serialize,
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
+  type DesktopSettingsDto,
   type EventEnvelope,
   type ExternalHandoffDto,
+  type ExternalSourceEvent_Serialize,
   type GlobalStatsDto,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
@@ -41,6 +44,7 @@ import {
   type SampleStreamEvent,
   type SeedGoalDto_Deserialize,
   type SettingsDto,
+  type ShellLabelsDto,
   type SpeedPointDto,
   type SpeedSettingsDto,
   type TorrentDetailsDto_Serialize,
@@ -62,6 +66,7 @@ export type {
   AddTorrentRequestDto_Deserialize,
   AdvancedSettingsDto,
   AppError,
+  AppPlatformDto,
   CompletionActionsDto_Deserialize,
   ConnectionInfoDto,
   ConnectionInfoDto_Serialize,
@@ -73,8 +78,11 @@ export type {
   CreatedTorrentDto,
   DegradedIndexerDto,
   DegradedIndexerDto_Serialize,
+  DesktopSettingsDto,
   EventEnvelope,
   ExternalHandoffDto,
+  ExternalSourceDto_Serialize,
+  ExternalSourceEvent_Serialize,
   GlobalStatsDto,
   LabelDto,
   NetworkSettingsDto_Deserialize,
@@ -116,6 +124,7 @@ export type {
   SeedGoalDto_Deserialize,
   SeedGoalDto_Serialize,
   SettingsDto,
+  ShellLabelsDto,
   SpeedLimitsDto,
   SpeedPointDto,
   SpeedScheduleDto,
@@ -144,6 +153,15 @@ export {
   formatError,
   toAppError,
 } from "./errors";
+export {
+  EMPTY_EXTERNAL_SOURCE_PROJECTION,
+  applyExternalSourceEnvelope,
+  resetExternalSourceStream,
+} from "./externalSourceProjection";
+export type {
+  ExternalSourceEnvelopeResult,
+  ExternalSourceProjection,
+} from "./externalSourceProjection";
 export { EMPTY_SAMPLE_PROJECTION, applySampleEnvelope } from "./projection";
 export type { ProjectionStatus, SampleProjection, StreamRejection } from "./projection";
 export {
@@ -502,6 +520,51 @@ export function setAdvancedSettings(advanced: AdvancedSettingsDto): Promise<Sett
 /** Persists watch-folder settings. */
 export function setWatchSettings(watch: WatchSettingsDto_Deserialize): Promise<SettingsDto> {
   return normalized(() => commands.settingsSetWatch(watch));
+}
+
+/** Persists desktop shell preferences and reconciles the OS login item. */
+export function setDesktopSettings(desktop: DesktopSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetDesktop(desktop));
+}
+
+/** Returns the platform family the UI is running on (`desktop` or `android`). */
+export function getAppPlatform(): Promise<AppPlatformDto> {
+  return normalized(() => commands.appPlatform());
+}
+
+/** Applies localized tray and notification labels to the desktop shell. */
+export function setDesktopLabels(labels: ShellLabelsDto): Promise<void> {
+  return normalized(() => commands.desktopSetLabels(labels)).then(() => undefined);
+}
+
+/** Subscription returned by {@link subscribeExternalSources}. */
+export interface ExternalSourceSubscription {
+  /** Stops forwarding further envelopes to the handler. */
+  close(): void;
+}
+
+/**
+ * Subscribes to external torrent sources opened through the OS (`magnet:`
+ * links and `.torrent` files). The shell sends a snapshot at seq 1 followed by
+ * live sources; every envelope must be fed into the external-source
+ * projection.
+ */
+export async function subscribeExternalSources(
+  onEnvelope: (envelope: unknown) => void,
+): Promise<ExternalSourceSubscription> {
+  const channel = new Channel<EventEnvelope<ExternalSourceEvent_Serialize>>();
+  let closed = false;
+  channel.onmessage = (envelope) => {
+    if (!closed) {
+      onEnvelope(envelope);
+    }
+  };
+  await normalized(() => commands.externalSourcesSubscribe(channel));
+  return {
+    close: () => {
+      closed = true;
+    },
+  };
 }
 
 /** Persists search provider toggles and optional URLs (never API keys). */

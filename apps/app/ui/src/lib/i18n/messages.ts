@@ -499,6 +499,11 @@ export const enMessages = {
   "shell.appearance.direction.rtl": "Right to left",
   "shell.appearance.reset": "Reset to defaults",
   "shell.appearance.done": "Done",
+  "shell.tray.tooltip": "Swarm",
+  "shell.tray.show": "Show Swarm",
+  "shell.tray.quit": "Quit Swarm",
+  "shell.notification.title": "Download complete",
+  "shell.notification.body": "{name} finished downloading.",
   "shell.runtime.label": "Runtime",
   "shell.runtime.tauri": "Tauri core",
   "shell.runtime.mock": "Browser mock IPC",
@@ -568,6 +573,7 @@ export const enMessages = {
   "error.playback.external_rejected": "This file cannot be opened in an external player yet.",
   "error.playback.player_failed": "The media player reported an error.",
   "error.playback.external_launch_failed": "The external player could not be started.",
+  "error.desktop.autostart_failed": "The operating system login item could not be updated.",
 
   "error.field.proxy_url.scheme": "Only socks5:// and socks5h:// addresses are supported.",
   "error.field.search_url.scheme": "Only http:// and https:// addresses are supported.",
@@ -582,6 +588,11 @@ export const enMessages = {
   "error.rule.invalid": "Value is not valid.",
   "error.rule.invalid_character": "Contains characters that are not allowed.",
   "error.rule.control_character": "Remove control characters from this value.",
+  "error.rule.control_chars": "Remove control characters from this text.",
+  "error.rule.separator": "Enter only a file name, not a folder path.",
+  "error.rule.extension": "The file must be a .torrent file.",
+  "error.rule.unexpected": "This value is not expected for this type of item.",
+  "error.rule.os_error": "The operating system reported an error. Try again.",
   "error.rule.relative": "Enter an absolute path.",
   "error.rule.encoding": "Enter a valid UTF-8 path.",
   "error.rule.nul": "Remove the null character from this path.",
@@ -614,7 +625,7 @@ export const enMessages = {
   "error.rule.unsupported_platform": "External players are not supported on this platform.",
   "error.rule.spawn_failed": "The external player could not be started.",
   "error.rule.wait_failed": "The external player could not be monitored.",
-  "error.rule.blocking_failed": "The player worker could not be scheduled.",
+  "error.rule.blocking_failed": "The background task could not be scheduled. Try again.",
   "error.rule.unknown": "An unknown error occurred.",
   "error.rule.stream": "The local stream server could not serve the file.",
   "error.rule.io": "The file could not be read.",
@@ -1030,6 +1041,17 @@ export const enMessages = {
   "settings.section.advancedHint": "Engine tuning. Change these only if you know what they affect.",
   "settings.advanced.handshakes": "Pending incoming handshake checks",
   "settings.advanced.handshakesSupporting": "Between 16 and 65536.",
+  "settings.section.desktop": "Desktop integration",
+  "settings.section.desktopHint":
+    "Startup, tray behavior, file links, and completion notifications.",
+  "settings.desktop.startOnLogin": "Start Swarm when you sign in",
+  "settings.desktop.startOnLoginSupporting":
+    "Launch Swarm automatically when you sign in to this computer.",
+  "settings.desktop.hideToTrayOnClose": "Keep running in the tray when the window is closed",
+  "settings.desktop.hideToTrayOnCloseSupporting":
+    "Closing the main window hides it to the tray so active transfers continue. Quit from the tray menu to exit.",
+  "settings.desktop.androidNote":
+    "The tray icon, launch at login, .torrent file association, magnet link handling, and desktop notifications are available only in the Windows, macOS, and Linux desktop app. These controls are hidden here.",
   "settings.section.labels": "Labels",
   "settings.section.labelsHint":
     "Labels currently attached to torrents. Deleting a label removes it from every torrent.",

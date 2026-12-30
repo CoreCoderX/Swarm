@@ -18,14 +18,17 @@ import {
   IPC_PROTOCOL_VERSION,
   type AddTorrentRequestDto_Deserialize,
   type AppError,
+  type AppPlatformDto,
   type CompletionActionsDto_Deserialize,
   type ConnectionInfoDto_Serialize,
   type CoreSnapshotDto_Serialize,
   type CoreStreamEvent_Serialize,
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
+  type DesktopSettingsDto,
   type EventEnvelope,
   type ExternalHandoffDto,
+  type ExternalSourceEvent_Serialize,
   type GlobalStatsDto,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
@@ -54,6 +57,7 @@ import {
   type SeedGoalDto_Deserialize,
   type SeedGoalDto_Serialize,
   type SettingsDto_Serialize,
+  type ShellLabelsDto,
   type SpeedLimitsDto,
   type SpeedPointDto,
   type SpeedSettingsDto,
@@ -77,6 +81,8 @@ const MAX_RATE_BPS = 4_294_967_295;
 const RATIO_MAX_HUNDREDTHS = 1_000_000;
 const MAX_SEED_MINUTES = 10 * 366 * 24 * 60;
 const MAX_LABEL_CHARS = 64;
+const MAX_SHELL_LABEL_CHARS = 120;
+const MAX_NOTIFICATION_TEMPLATE_CHARS = 240;
 const MAX_PENDING_MIN = 16;
 const MAX_PENDING_MAX = 65_536;
 const MIN_PIECE_LENGTH = 16 * 1024;
@@ -654,6 +660,40 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
+function validateShellLabelText(field: string, value: unknown, maxChars: number): void {
+  if (typeof value !== "string") {
+    fail(field, "invalid");
+  }
+  if (value.trim().length === 0) {
+    fail(field, "empty");
+  }
+  if ([...value].length > maxChars) {
+    fail(field, "too_long");
+  }
+  if (hasControlCharacter(value)) {
+    fail(field, "control_chars");
+  }
+}
+
+function validateShellLabels(raw: unknown): ShellLabelsDto {
+  const labels =
+    typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : undefined;
+  validateShellLabelText("tray_tooltip", labels?.["trayTooltip"], MAX_SHELL_LABEL_CHARS);
+  validateShellLabelText("tray_show", labels?.["trayShow"], MAX_SHELL_LABEL_CHARS);
+  validateShellLabelText("tray_quit", labels?.["trayQuit"], MAX_SHELL_LABEL_CHARS);
+  validateShellLabelText(
+    "notification_title",
+    labels?.["notificationTitle"],
+    MAX_NOTIFICATION_TEMPLATE_CHARS,
+  );
+  validateShellLabelText(
+    "notification_body",
+    labels?.["notificationBody"],
+    MAX_NOTIFICATION_TEMPLATE_CHARS,
+  );
+  return labels as unknown as ShellLabelsDto;
+}
+
 function invalid(field: string, rule: string, extra: Record<string, string> = {}): AppError {
   return {
     code: "invalid_request",
@@ -1019,6 +1059,7 @@ function defaultSettings(): SettingsDto_Serialize {
       torznabEnabled: false,
       torznabUrl: null,
     },
+    desktop: { startOnLogin: false, hideToTrayOnClose: false },
   };
 }
 
@@ -1377,6 +1418,15 @@ class MockBackend {
         return this.setWatch(body["watch"] as WatchSettingsDto_Deserialize);
       case "settings_set_search":
         return this.setSearchSettings(body["search"] as SearchSettingsDto_Deserialize);
+      case "settings_set_desktop":
+        return this.setDesktop(body["desktop"]);
+      case "app_platform":
+        return "desktop" satisfies AppPlatformDto;
+      case "desktop_set_labels":
+        validateShellLabels(body["labels"]);
+        return null;
+      case "external_sources_subscribe":
+        return this.externalSourcesSubscribe(body);
       case "search":
         return this.search(body["request"] as SearchRequestDto);
       case "search_cancel":
@@ -3375,6 +3425,38 @@ class MockBackend {
   }
 
   // --- Search -------------------------------------------------------------
+
+  private setDesktop(raw: unknown): SettingsDto_Serialize {
+    const desktop =
+      typeof raw === "object" && raw !== null
+        ? (raw as Partial<Record<keyof DesktopSettingsDto, unknown>>)
+        : undefined;
+    const startOnLogin = desktop?.startOnLogin;
+    if (typeof startOnLogin !== "boolean") {
+      fail("start_on_login", "invalid");
+    }
+    const hideToTrayOnClose = desktop?.hideToTrayOnClose;
+    if (typeof hideToTrayOnClose !== "boolean") {
+      fail("hide_to_tray_on_close", "invalid");
+    }
+    this.settings.desktop = { startOnLogin, hideToTrayOnClose };
+    return cloneJson(this.settings);
+  }
+
+  private externalSourcesSubscribe(body: Record<string, unknown>): null {
+    const channel = body["onEvent"];
+    if (!isChannelLike<EventEnvelope<ExternalSourceEvent_Serialize>>(channel)) {
+      throw new Error(`${MOCK_IPC_MARKER}: missing external source channel`);
+    }
+    const envelope: EventEnvelope<ExternalSourceEvent_Serialize> = {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 1,
+      emittedAtMs: Date.now(),
+      payload: { type: "snapshot", pending: [] },
+    };
+    deliver(channel, 0, envelope);
+    return null;
+  }
 
   private setSearchSettings(raw: SearchSettingsDto_Deserialize): SettingsDto_Serialize {
     const prowlarrUrl = normalizeSearchUrl(raw.prowlarrUrl);

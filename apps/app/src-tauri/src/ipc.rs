@@ -14,6 +14,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use specta_typescript::Typescript;
 use swarm_core::{Core, CoreEvent, ExternalHandoff, FileSelection, SpeedLimits};
 use swarm_domain::{AppError, FileIndex, InfoHash, Rate, Secret};
+use swarm_ipc::desktop::{
+    AppPlatformDto, DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto, current_platform,
+    desktop_from_dto,
+};
 use swarm_ipc::playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, ExternalHandoffDto,
     MESSAGE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, PlaybackControlDto, PlaybackPlaylistEntryDto,
@@ -104,6 +108,10 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             settings_set_advanced,
             settings_set_watch,
             settings_set_search,
+            settings_set_desktop,
+            app_platform,
+            desktop_set_labels,
+            external_sources_subscribe,
             search,
             search_cancel,
             search_download,
@@ -132,6 +140,8 @@ pub fn builder<R: Runtime>() -> Builder<R> {
         .typ::<EventEnvelope<CoreStreamEvent>>()
         .typ::<PlaybackStreamEvent>()
         .typ::<EventEnvelope<PlaybackStreamEvent>>()
+        .typ::<ExternalSourceEvent>()
+        .typ::<EventEnvelope<ExternalSourceEvent>>()
         .constant("IPC_PROTOCOL_VERSION", IPC_PROTOCOL_VERSION)
 }
 
@@ -1066,6 +1076,63 @@ pub async fn settings_set_search(
         .await
         .map_err(|error| core_error(&error))?;
     Ok(settings_to_dto(&settings))
+}
+
+/// Persists desktop shell preferences and reconciles OS login-item state.
+///
+/// # Errors
+///
+/// Returns `desktop_autostart_failed` when the OS registration cannot be
+/// updated, or validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_desktop(
+    state: State<'_, AppState>,
+    desktop: DesktopSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .desktop()
+        .set_settings(desktop_from_dto(desktop))
+        .await?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Returns the platform family the UI is running on.
+///
+/// The UI uses this to show the desktop-only integration settings on desktop
+/// and an explicit platform note on Android instead of dead controls.
+#[tauri::command]
+pub fn app_platform() -> AppPlatformDto {
+    current_platform()
+}
+
+/// Applies localized tray and notification labels supplied by the UI catalog.
+///
+/// # Errors
+///
+/// Returns validation error envelopes when a label is empty, over-long, or
+/// contains control characters.
+#[tauri::command]
+pub async fn desktop_set_labels(
+    state: State<'_, AppState>,
+    labels: ShellLabelsDto,
+) -> Result<(), AppError> {
+    state.desktop().set_labels(labels).await
+}
+
+/// Subscribes the UI to external sources opened through the OS.
+///
+/// # Errors
+///
+/// Returns an internal error envelope when the snapshot cannot be delivered.
+// Tauri injects `State` by value and it is not consumed by this synchronous
+// command.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn external_sources_subscribe(
+    state: State<'_, AppState>,
+    on_event: Channel<EventEnvelope<ExternalSourceEvent>>,
+) -> Result<(), AppError> {
+    state.desktop().subscribe_external(on_event)
 }
 
 /// Runs an aggregate search across enabled providers, cancelling any search

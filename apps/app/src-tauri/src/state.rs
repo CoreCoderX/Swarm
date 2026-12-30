@@ -8,7 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use swarm_core::{Core, CoreError, CoreOptions, SystemClock, engine_config_from_settings};
+use swarm_core::{
+    Core, CoreError, CoreOptions, DesktopSettings, SystemClock, engine_config_from_settings,
+};
 use swarm_domain::AppError;
 use swarm_engine::{LibrqbitEngine, TorrentEngine};
 use swarm_ipc::torrent::core_error;
@@ -17,6 +19,9 @@ use swarm_store::DesktopSecretStore;
 use swarm_store::{SecretStore, SqliteStore, Store};
 use tauri_plugin_player_android::Player;
 use tauri_plugin_player_windows::WindowsPlayer;
+use tracing::warn;
+
+use crate::desktop::ShellDesktop;
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
@@ -24,6 +29,7 @@ pub struct AppState {
     data_dir: PathBuf,
     player: Option<Arc<Player<tauri::Wry>>>,
     windows_player: Option<Arc<WindowsPlayer>>,
+    desktop: Arc<ShellDesktop>,
 }
 
 impl AppState {
@@ -89,6 +95,7 @@ impl AppState {
         let settings = Core::load_settings(store.clone())
             .await
             .map_err(|error| core_error(&error))?;
+        let desktop_settings = settings.desktop;
         let download_root = settings
             .paths
             .download_root
@@ -127,12 +134,18 @@ impl AppState {
         )
         .await
         {
-            Ok((core, _report)) => Ok(Self {
-                core: Arc::new(core),
-                data_dir,
-                player,
-                windows_player,
-            }),
+            Ok((core, _report)) => {
+                let core = Arc::new(core);
+                let desktop = Arc::new(ShellDesktop::new(Arc::clone(&core), desktop_settings));
+                desktop.start_workers();
+                Ok(Self {
+                    core,
+                    data_dir,
+                    player,
+                    windows_player,
+                    desktop,
+                })
+            }
             Err(error) => {
                 drop(engine.shutdown().await);
                 Err(core_error(&error))
@@ -143,11 +156,25 @@ impl AppState {
     /// Builds state around an already started core (used by tests).
     #[must_use]
     pub fn from_core(core: Arc<Core>, data_dir: PathBuf) -> Self {
+        let desktop = Arc::new(ShellDesktop::new(
+            Arc::clone(&core),
+            DesktopSettings::default(),
+        ));
+        desktop.start_workers();
         Self {
             core,
             data_dir,
             player: None,
             windows_player: None,
+            desktop,
+        }
+    }
+
+    /// Stops the desktop workers and shuts down the core actor.
+    pub async fn shutdown(&self) {
+        self.desktop.shutdown().await;
+        if self.core.shutdown().await.is_err() {
+            warn!("core shutdown failed");
         }
     }
 
@@ -155,6 +182,12 @@ impl AppState {
     #[must_use]
     pub fn core(&self) -> &Arc<Core> {
         &self.core
+    }
+
+    /// Returns the shell-side desktop integration state.
+    #[must_use]
+    pub fn desktop(&self) -> &Arc<ShellDesktop> {
+        &self.desktop
     }
 
     /// Returns the native player plugin handle when this platform injected one.

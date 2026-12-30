@@ -40,6 +40,7 @@ const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   "error.playback.external_rejected": "error.playback.external_rejected",
   "error.playback.player_failed": "error.playback.player_failed",
   "error.playback.external_launch_failed": "error.playback.external_launch_failed",
+  "error.desktop.autostart_failed": "error.desktop.autostart_failed",
 };
 
 /** Localized explanations keyed by the `details.rule` tokens Rust emits. */
@@ -53,6 +54,11 @@ const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   invalid: "error.rule.invalid",
   invalid_character: "error.rule.invalid_character",
   control_character: "error.rule.control_character",
+  control_chars: "error.rule.control_chars",
+  separator: "error.rule.separator",
+  extension: "error.rule.extension",
+  unexpected: "error.rule.unexpected",
+  os_error: "error.rule.os_error",
   relative: "error.rule.relative",
   encoding: "error.rule.encoding",
   nul: "error.rule.nul",

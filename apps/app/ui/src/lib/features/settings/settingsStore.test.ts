@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import type {
   AppError,
   ConnectionInfoDto_Serialize,
+  DesktopSettingsDto,
   LabelDto,
   QueueLimitsDto,
   SearchProviderInfoDto_Serialize,
@@ -44,6 +45,7 @@ function settingsFixture(ui?: UiSettingsDto): SettingsDto {
       torznabEnabled: false,
       torznabUrl: null,
     },
+    desktop: { startOnLogin: false, hideToTrayOnClose: false },
   };
 }
 
@@ -406,5 +408,38 @@ describe("SettingsStore", () => {
       ok: true,
       info: { appName: "Torznab", version: "1.0", instanceName: null },
     });
+  });
+
+  test("saves desktop preferences and reports autostart failures without mutating settings", async () => {
+    const base = settingsFixture();
+    const updated: SettingsDto = {
+      ...base,
+      desktop: { startOnLogin: true, hideToTrayOnClose: true },
+    };
+    const failure: AppError = {
+      code: "desktop_autostart_failed",
+      message_key: "error.desktop.autostart_failed",
+      details: { rule: "os_error" },
+    };
+    const setDesktopSettings = vi
+      .fn<(desktop: DesktopSettingsDto) => Promise<SettingsDto>>()
+      .mockResolvedValueOnce(updated)
+      .mockRejectedValueOnce(failure);
+    const reportError = vi.fn();
+    const store = new SettingsStore({
+      api: { setDesktopSettings },
+      applyAppearance: vi.fn(),
+      reportError,
+    });
+    store.settings = base;
+
+    const saved = await store.saveDesktop({ startOnLogin: true, hideToTrayOnClose: true });
+    expect(saved).toEqual({ ok: true, settings: updated });
+    expect(store.settings?.desktop).toEqual({ startOnLogin: true, hideToTrayOnClose: true });
+
+    const rejected = await store.saveDesktop({ startOnLogin: false, hideToTrayOnClose: true });
+    expect(rejected).toEqual({ ok: false, error: failure });
+    expect(reportError).toHaveBeenCalledWith(failure);
+    expect(store.settings?.desktop).toEqual({ startOnLogin: true, hideToTrayOnClose: true });
   });
 });

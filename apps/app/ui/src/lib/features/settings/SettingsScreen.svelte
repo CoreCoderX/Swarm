@@ -8,6 +8,7 @@
   import BitTorrentSection from "#lib/features/settings/BitTorrentSection.svelte";
   import CompletionSection from "#lib/features/settings/CompletionSection.svelte";
   import ConnectionSection from "#lib/features/settings/ConnectionSection.svelte";
+  import DesktopSection from "#lib/features/settings/DesktopSection.svelte";
   import LabelsSection from "#lib/features/settings/LabelsSection.svelte";
   import PathsSection from "#lib/features/settings/PathsSection.svelte";
   import QueueSection from "#lib/features/settings/QueueSection.svelte";
@@ -15,18 +16,44 @@
   import SeedingSection from "#lib/features/settings/SeedingSection.svelte";
   import SpeedSection from "#lib/features/settings/SpeedSection.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
-  import { describeError } from "#lib/ipc/index.ts";
+  import {
+    describeError,
+    getAppPlatform,
+    toAppError,
+    type AppError,
+    type AppPlatformDto,
+  } from "#lib/ipc/index.ts";
   import { settingsStore } from "#lib/state/settings.svelte.ts";
 
   const store = settingsStore;
   let started = $state(false);
+  let platform = $state<AppPlatformDto | null>(null);
+  let platformLoading = $state(false);
+  let platformError = $state<AppError | null>(null);
 
-  const showLoading = $derived(!started || store.loading);
+  const showLoading = $derived(!started || store.loading || platformLoading);
+  const loadError = $derived(store.loadError ?? platformError);
 
-  onMount(() => {
+  async function loadPlatform(): Promise<void> {
+    platformLoading = true;
+    platformError = null;
+    try {
+      platform = await getAppPlatform();
+    } catch (caught) {
+      platform = null;
+      platformError = toAppError(caught);
+    } finally {
+      platformLoading = false;
+    }
+  }
+
+  function loadScreen(): void {
     started = true;
     void store.load();
-  });
+    void loadPlatform();
+  }
+
+  onMount(loadScreen);
 </script>
 
 <div class="settings" data-settings data-testid="settings-screen">
@@ -44,23 +71,17 @@
         <p class="settings__loading-text md-typescale-body-medium">{t("settings.loading")}</p>
       </div>
     </Card>
-  {:else if store.loadError !== null || store.settings === null}
+  {:else if loadError !== null || store.settings === null || platform === null}
     <Card variant="outlined">
       <div class="settings__load-error" data-testid="settings-load-error">
         <h2 class="settings__load-title md-typescale-title-large">{t("settings.loadError")}</h2>
-        {#if store.loadError !== null}
+        {#if loadError !== null}
           <p class="settings__load-detail md-typescale-body-medium" role="alert">
-            {describeError(store.loadError)}
+            {describeError(loadError)}
           </p>
         {/if}
         <div class="settings__load-actions">
-          <Button
-            icon="refresh"
-            disabled={store.loading}
-            onclick={() => {
-              void store.load();
-            }}
-          >
+          <Button icon="refresh" disabled={store.loading || platformLoading} onclick={loadScreen}>
             {t("settings.retry")}
           </Button>
         </div>
@@ -76,6 +97,7 @@
       <CompletionSection {store} completion={store.settings.completion} />
       <PathsSection {store} paths={store.settings.paths} watch={store.settings.watch} />
       <AppearanceSection {store} />
+      <DesktopSection {store} {platform} />
       <SearchSection {store} search={store.settings.search} />
       <AdvancedSection {store} advanced={store.settings.advanced} />
       <LabelsSection {store} />

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Desktop integration (Phase 6, T6.1; ADR-0021): a tray/menu-bar icon with
+  localized Show/Quit entries and hide-to-tray-on-close behavior, start-on-login
+  reconciliation with rollback, single-instance forwarding, `magnet:` and
+  `.torrent` file-association handoff into the Add Torrent dialog, completion
+  notifications localized from the UI catalog with validated labels, window
+  state persistence (excluding visibility), and native completion actions
+  (open folder / validated program launch with argument arrays). Adds four IPC
+  commands (`settings_set_desktop`, `app_platform`, `desktop_set_labels`,
+  `external_sources_subscribe`; 61 total), a Desktop integration settings
+  section with an explicit Android platform note, dev mock parity, and
+  unit/roundtrip/UI tests. Desktop plugin behavior on Windows/macOS/Linux still
+  needs real-desktop verification.
 - Streaming and playback (Phase 5, T5.1–T5.6; ADR-0016–ADR-0020): a
   loopback-only HTTP Range stream server with per-session unguessable tokens,
   strict `Host`/`Origin`/`Sec-Fetch-*` validation, exact-origin CORS echo for
@@ -223,6 +235,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `MagnetLink::to_uri()` now emits the canonical percent-encoded
+  `magnet:?xt=urn%3Atbih%3A<hash>` form instead of the non-canonical
+  unescaped URN, matching the round-trip parser contract and external-source
+  normalization.
 - Phase 5 streaming and playback fixes found during real-desktop and emulator
   verification: per-torrent rate-limit changes now apply in place through a
   shared librqbit `Limits` object instead of re-adding the torrent, so active

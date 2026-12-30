@@ -29,11 +29,11 @@ use crate::goals::{SeedGoal, SeedGoalAction};
 use crate::queue::QueueLimits;
 use crate::scheduler::{DaySet, SpeedSchedule};
 use crate::settings::{
-    AdvancedSettings, AppSettings, ListenModeSetting, NetworkSettings, PathsSettings,
-    SETTING_COMPLETION_KEY, SETTING_NETWORK_KEY, SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY,
-    SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SettingsService,
-    SpeedLimits, SpeedSettings, UiDensity, UiDirection, UiSettings, UiTheme, WatchSettings,
-    engine_config_from_settings,
+    AdvancedSettings, AppSettings, DesktopSettings, ListenModeSetting, NetworkSettings,
+    PathsSettings, SETTING_COMPLETION_KEY, SETTING_DESKTOP_KEY, SETTING_NETWORK_KEY,
+    SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
+    SETTING_TORRENT_LIMITS_KEY, SettingsService, SpeedLimits, SpeedSettings, UiDensity,
+    UiDirection, UiSettings, UiTheme, WatchSettings, engine_config_from_settings,
 };
 
 const NOW_MS: u64 = 1_700_000_000_000;
@@ -2736,6 +2736,25 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
     };
     assert_eq!(core.set_ui_settings(ui).await.expect("ui").ui, ui);
 
+    let desktop = DesktopSettings {
+        start_on_login: true,
+        hide_to_tray_on_close: true,
+    };
+    assert_eq!(
+        core.set_desktop_settings(desktop)
+            .await
+            .expect("desktop")
+            .desktop,
+        desktop
+    );
+    assert!(
+        store
+            .get_setting(SETTING_DESKTOP_KEY)
+            .await
+            .expect("desktop setting")
+            .is_some()
+    );
+
     let watch_folder = workspace.path().join("watch");
     std::fs::create_dir_all(&watch_folder).expect("watch folder");
     let watch = WatchSettings {
@@ -2759,6 +2778,7 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
         .expect_err("store failure");
     assert!(matches!(error, CoreError::Store(_)));
     assert_eq!(core.settings().await.expect("settings").ui, ui);
+    assert_eq!(core.settings().await.expect("settings").desktop, desktop);
     assert!(
         store
             .get_setting(SETTING_NETWORK_KEY)
@@ -2775,6 +2795,7 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
     assert_eq!(persisted.paths, paths);
     assert_eq!(persisted.advanced, advanced);
     assert_eq!(persisted.ui, ui);
+    assert_eq!(persisted.desktop, desktop);
     assert_eq!(persisted.watch, watch);
 
     let persistence_dir = workspace.path().join("engine");

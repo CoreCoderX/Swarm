@@ -13,10 +13,12 @@ import type {
   SampleRequest,
   SampleResponse,
   SampleStreamEvent,
+  SettingsDto_Serialize,
 } from "./bindings";
 import {
   IPC_PROTOCOL_VERSION,
   formatError,
+  getAppPlatform,
   playbackClose,
   playbackControl,
   playbackExternal,
@@ -26,6 +28,9 @@ import {
   playbackState,
   playbackSurface,
   runSampleRoundtrip,
+  setDesktopLabels,
+  setDesktopSettings,
+  subscribeExternalSources,
   subscribePlayback,
   toAppError,
 } from "./index";
@@ -341,6 +346,98 @@ describe("playback IPC wrappers", () => {
       message_key: "error.ipc.unavailable",
       details: {},
     });
+  });
+});
+
+describe("desktop IPC wrappers", () => {
+  test("subscribes to the external-source channel and stops forwarding after close", async () => {
+    let channelId = -1;
+    mockIPC((cmd, payload) => {
+      if (cmd !== "external_sources_subscribe") {
+        throw new Error(`unexpected command ${cmd}`);
+      }
+      if (typeof payload !== "object" || payload === null) {
+        throw new Error("invoke payload is not an object");
+      }
+      const { onEvent } = payload as Record<string, unknown>;
+      if (!(onEvent instanceof Channel)) {
+        throw new Error("onEvent is not a Channel");
+      }
+      channelId = onEvent.id;
+      deliver(channelId, 0, {
+        protocolVersion: IPC_PROTOCOL_VERSION,
+        seq: 1,
+        emittedAtMs: 1_798_425_600_000,
+        payload: { type: "snapshot", pending: [] },
+      });
+      return null;
+    });
+
+    const received: unknown[] = [];
+    const subscription = await subscribeExternalSources((envelope) => received.push(envelope));
+    expect(received).toHaveLength(1);
+
+    deliver(channelId, 1, {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 2,
+      emittedAtMs: 1_798_425_600_001,
+      payload: {
+        type: "source",
+        source: {
+          kind: "magnet",
+          text: "magnet:?xt=urn%3Abtih%3A" + "a".repeat(40),
+          fileName: null,
+          fileBytes: null,
+        },
+      },
+    });
+    expect(received).toHaveLength(2);
+
+    subscription.close();
+    deliver(channelId, 2, {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 3,
+      emittedAtMs: 1_798_425_600_002,
+      payload: { type: "snapshot", pending: [] },
+    });
+    expect(received).toHaveLength(2);
+  });
+
+  test("forwards desktop settings, platform, and shell-label commands", async () => {
+    const settings = {
+      desktop: { startOnLogin: true, hideToTrayOnClose: false },
+    } as unknown as SettingsDto_Serialize;
+    const calls: Array<{ cmd: string; payload: unknown }> = [];
+    mockIPC((cmd, payload) => {
+      calls.push({ cmd, payload });
+      switch (cmd) {
+        case "settings_set_desktop":
+          return settings;
+        case "app_platform":
+          return "desktop";
+        case "desktop_set_labels":
+          return null;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    const desktop = { startOnLogin: true, hideToTrayOnClose: false };
+    await expect(setDesktopSettings(desktop)).resolves.toBe(settings);
+    await expect(getAppPlatform()).resolves.toBe("desktop");
+    const labels = {
+      trayTooltip: "Swarm",
+      trayShow: "Show Swarm",
+      trayQuit: "Quit Swarm",
+      notificationTitle: "Download complete",
+      notificationBody: "{name} finished downloading.",
+    };
+    await expect(setDesktopLabels(labels)).resolves.toBeUndefined();
+
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toEqual({ cmd: "settings_set_desktop", payload: { desktop } });
+    expect(calls[1]?.cmd).toBe("app_platform");
+    expect(calls[2]).toEqual({ cmd: "desktop_set_labels", payload: { labels } });
   });
 });
 
