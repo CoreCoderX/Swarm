@@ -6,20 +6,20 @@ sign-off.
 
 ## Status summary
 
-| Item                                                   | Status                                          | Evidence / reason                                                                                                                                                                                                                            |
-| ------------------------------------------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T5.1 loopback stream server and piece prioritization   | Done                                            | `swarm-stream` unit/integration tests (CORS origin echo, hostile headers, ranges); `swarm-engine` slow-swarm stream/seek tests; real-desktop `streaming` 12/12                                                                               |
-| T5.2 subtitle pipeline                                 | **Needs human verification** (fuzz run pending) | Subtitle unit/proptest tests pass; `subtitle_convert` fuzz target and `fuzz/Cargo.lock` are committed and a bounded CI smoke job is wired; no local `cargo-fuzz`/nightly install exists in this environment and the CI job result is pending |
-| T5.3 Tier 1 player UI                                  | Done                                            | `PlaybackOverlay`/`playerView`/store/mock tests, Playwright `phase5.spec.ts` 2/2 with axe, real-desktop `tier1` 14/14, 21 design-review screenshots with the Dialog long-title fix                                                           |
-| T5.4 Tier 2 backends                                   | Done                                            | Windows libmpv real-desktop `libmpv` 33/33 + 10 plugin unit tests; Android Media3 emulator 24/24 (`full-results.json`); physical-device and non-x86_64 gaps are listed below as human verification                                           |
-| T5.5 playback state and playlists                      | Done                                            | Hermetic `swarm-core`/`swarm-stream::playlist` tests plus real-desktop resume and autoplay-next (E01 → E02, not E10) in `libmpv` 33/33                                                                                                       |
-| T5.6 external-player handoff                           | **Needs human verification**                    | Windows handoff verified in real desktop (OS handler process launched, stream handoff `loopback_url` DTO); macOS `open`, Linux `xdg-open`, and Android intents were not run on those systems                                                 |
-| Real-desktop Windows verification                      | Done                                            | `docs/reviews/phase-5/real-desktop/` (`verify-*.log`, `evidence-*.json`, 10 screenshots)                                                                                                                                                     |
-| Android emulator Media3 verification                   | Done (emulator only)                            | `docs/reviews/phase-5/android/` (`full-results.json`, `logcat-full.txt`, 5 screenshots); physical device remains **Needs human verification**                                                                                                |
-| Subtitle fuzz run                                      | **Needs human verification**                    | `cargo-fuzz` 0.13.2 + nightly `nightly-2026-12-01` smoke job added to `.github/workflows/ci.yml`; result pending CI / local execution                                                                                                        |
-| Design review and automated accessibility              | Done (manual screen-reader pass pending)        | 21 screenshots under `design-review/`; Playwright axe checks pass; `Dialog` heading clamp + tooltip fix; manual screen-reader/keyboard pass remains **Needs human verification**                                                             |
-| Live Prowlarr/Torznab and manual screen-reader (Ph. 4) | **Needs human verification**                    | Unchanged from `docs/reviews/phase-4/README.md`                                                                                                                                                                                              |
-| T4.6 managed Prowlarr sidecar                          | Not approved, not started                       | H4 decision; no code                                                                                                                                                                                                                         |
+| Item                                                   | Status                                   | Evidence / reason                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T5.1 loopback stream server and piece prioritization   | Done                                     | `swarm-stream` unit/integration tests (CORS origin echo, hostile headers, ranges); `swarm-engine` slow-swarm stream/seek tests; real-desktop `streaming` 12/12                                                                                                        |
+| T5.2 subtitle pipeline                                 | Done                                     | Subtitle unit/proptest/regression tests pass; `subtitle_convert` fuzz target and `fuzz/Cargo.lock` are committed; CI `fuzz (subtitle_convert)` job passed in run 52786790752 (60 s libFuzzer smoke; no local nightly/`cargo-fuzz` install exists in this environment) |
+| T5.3 Tier 1 player UI                                  | Done                                     | `PlaybackOverlay`/`playerView`/store/mock tests, Playwright `phase5.spec.ts` 2/2 with axe, real-desktop `tier1` 14/14, 21 design-review screenshots with the Dialog long-title fix                                                                                    |
+| T5.4 Tier 2 backends                                   | Done                                     | Windows libmpv real-desktop `libmpv` 33/33 + 10 plugin unit tests; Android Media3 emulator 24/24 (`full-results.json`); physical-device and non-x86_64 gaps are listed below as human verification                                                                    |
+| T5.5 playback state and playlists                      | Done                                     | Hermetic `swarm-core`/`swarm-stream::playlist` tests plus real-desktop resume and autoplay-next (E01 → E02, not E10) in `libmpv` 33/33                                                                                                                                |
+| T5.6 external-player handoff                           | **Needs human verification**             | Windows handoff verified in real desktop (OS handler process launched, stream handoff `loopback_url` DTO); macOS `open`, Linux `xdg-open`, and Android intents were not run on those systems                                                                          |
+| Real-desktop Windows verification                      | Done                                     | `docs/reviews/phase-5/real-desktop/` (`verify-*.log`, `evidence-*.json`, 10 screenshots)                                                                                                                                                                              |
+| Android emulator Media3 verification                   | Done (emulator only)                     | `docs/reviews/phase-5/android/` (`full-results.json`, `logcat-full.txt`, 5 screenshots); physical device remains **Needs human verification**                                                                                                                         |
+| Subtitle fuzz run                                      | Done (CI)                                | `cargo-fuzz` 0.13.2 + nightly `nightly-2026-12-01` smoke job in `.github/workflows/ci.yml` passed: CI run 52786790752 (`pull_request`) and 52786782059 (`push`), job `fuzz (subtitle_convert)` success; not run locally because no nightly/`cargo-fuzz` is installed  |
+| Design review and automated accessibility              | Done (manual screen-reader pass pending) | 21 screenshots under `design-review/`; Playwright axe checks pass; `Dialog` heading clamp + tooltip fix; manual screen-reader/keyboard pass remains **Needs human verification**                                                                                      |
+| Live Prowlarr/Torznab and manual screen-reader (Ph. 4) | **Needs human verification**             | Unchanged from `docs/reviews/phase-4/README.md`                                                                                                                                                                                                                       |
+| T4.6 managed Prowlarr sidecar                          | Not approved, not started                | H4 decision; no code                                                                                                                                                                                                                                                  |
 
 ## Real-desktop Windows verification
 
@@ -139,8 +139,10 @@ has a `fuzz` job (`nightly-2026-12-01`, `cargo-fuzz =0.13.2`, 20 min timeout)
 that runs `cargo fetch --locked --manifest-path fuzz/Cargo.toml` and then
 `cargo fuzz run subtitle_convert -- -max_total_time=60 -rss_limit_mb=2048
 -timeout=10` from `fuzz/` (cargo-fuzz 0.13.2's `run` has no `--locked` flag).
-No nightly toolchain or `cargo-fuzz` is installed locally, so the run itself is
-pending CI/human verification.
+No nightly toolchain or `cargo-fuzz` is installed locally, so this was
+verified by CI: runs `52786782059` (`push`) and `52786790752` (`pull_request`)
+both completed with job `fuzz (subtitle_convert)` succeeding on commit
+`bbe86c5`.
 
 ## Automated verification run on the final code
 
@@ -173,14 +175,15 @@ Also run separately on the final code:
 - Real-desktop Windows `verify5.mjs` (`tier1` 14/14, `libmpv` 33/33,
   `streaming` 12/12) and Android emulator harness (`full-results.json` 24/24)
   as described above.
+- **GitHub Actions PR #6 CI on commit `bbe86c5`:** push run `52786782059` and
+  pull-request run `52786790752` both completed `success`. Every job passed on
+  both runs: `check (windows-latest)`, `check (macos-latest)`,
+  `check (ubuntu-latest)`, `msrv (1.95.0)`, `gallery (axe + visual)`,
+  `android (x86_64 debug APK)`, and `fuzz (subtitle_convert)`.
 
 ## Not verified and exact human steps
 
-1. **Subtitle fuzz run (T5.2).** Wait for the CI `fuzz` job or install
-   `cargo-fuzz 0.13.2` + `nightly-2026-12-01`; from the repo root run
-   `cargo +nightly fuzz run subtitle_convert -- -max_total_time=60` in `fuzz/`
-   (note the `cargo fetch --locked` step if offline).
-2. **macOS/Linux Tier 1 playback (T5.3).** On macOS and Linux (WebKitGTK),
+1. **macOS/Linux Tier 1 playback (T5.3).** On macOS and Linux (WebKitGTK),
    build with `just dev` or a debug build, add a legal test video torrent (for
    example Blender open movie or Big Buck Bunny), and verify: play while
    downloading; "waiting for pieces" buffering when seeking into missing
@@ -188,34 +191,34 @@ Also run separately on the final code:
    (WebKitGTK CORS/codec behavior may differ from WebView2); resume across
    close/reopen; watched state; autoplay-next; unsupported fallback and
    "Open externally" without closing the session.
-3. **Physical Android device and remaining Android gaps (T5.4).** On a real
+2. **Physical Android device and remaining Android gaps (T5.4).** On a real
    device with the signed/release configuration, run `just android-init` and
    `just android` for the device ABI, verify Media3 playback of the media
    matrix (codecs, multiple audio/subtitle tracks, sidecars), rotation/lifecycle
    and process death, and external-player `ACTION_VIEW` via the unexported
    `FileProvider`. On-screen subtitle cue rendering is not implemented in this
    phase (no `SubtitleView`); the temporary top-45% layout is Phase 7.2 scope.
-4. **External-player handoff on macOS/Linux/Android (T5.6).** Trigger "Open
+3. **External-player handoff on macOS/Linux/Android (T5.6).** Trigger "Open
    externally" for a completed local file and for an active stream URL; confirm
    the OS handler opens it with argument arrays only (`open`, `xdg-open`,
    Android `ACTION_VIEW` + URI grant) and no session is closed. (Windows
    Explorer/Media Player launch was observed in the `libmpv` scenario.)
-5. **Windows libmpv interaction details (T5.4).** Visually and manually verify
+4. **Windows libmpv interaction details (T5.4).** Visually and manually verify
    that mouse clicks/scroll and keyboard input over the video rectangle reach
    the WebView controls (the popup uses `HTTRANSPARENT`/`MA_NOACTIVATE`; input
    was not injected into the real desktop run), and move/resize the app window,
    including across monitors with different DPI, to confirm the 150 ms surface
    rectangle tracking.
-6. **Release packaging and licensing (T5.4, ADR-0020).** A release that bundles
+5. **Release packaging and licensing (T5.4, ADR-0020).** A release that bundles
    `libmpv-2.dll` must ship the GPLv3 license text, notices, and a source offer
    for the exact pinned shinchiro build/configuration, and verify signed
    installer behavior on a clean machine. The fetched DLL is gitignored and was
    not bundled by the local builds.
-7. **Manual screen-reader/keyboard pass (T5.3, T9.2).** Check NVDA/VoiceOver/
+6. **Manual screen-reader/keyboard pass (T5.3, T9.2).** Check NVDA/VoiceOver/
    Orca on the player overlay: focus order, visible focus, Escape/close, track
    menus (`menuitemradio`), seek slider, `aria-live` buffering/error
    announcements, 200% text scale, RTL, and reduced motion.
-8. **Carry-over checks.** Live Prowlarr/Torznab servers and the manual
+7. **Carry-over checks.** Live Prowlarr/Torznab servers and the manual
    NVDA/VoiceOver/Orca pass on Search/Settings remain **Needs human
    verification** from Phase 4.
 

@@ -2296,3 +2296,45 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: run final `just check`, clean build caches/processes, commit and push
   `phase/5-streaming`, monitor PR #6 CI (including the new fuzz job), update
   gate record, and stop at the Phase 5 gate.
+
+## 2026-12-30 21:45 — Phase 5 CI verification and gate record — Needs human verification
+- Last job done: fixed the ESLint unused `_rect` in `mock.ts` (`void rect;`);
+  final full `just check` exited 0 (fmt, workspace clippy `-D warnings`,
+  workspace tests 370 passed / 0 failed / 0 ignored across 45 binaries,
+  bindings-check, hygiene 379 files, secrets 505 files, cargo deny, cargo audit
+  with the 2 pre-existing allowed warnings, Prettier, tokens check, ESLint,
+  typecheck, vitest 395 tests (`@swarm/ui` 13 files/170, `@swarm/app` 23
+  files/225), production build `production-bundle: OK (30 files checked, no
+  mock IPC markers)`); updated `docs/reviews/phase-5/README.md` with exact
+  counts/CI results; stopped emulator/adb/Vite/seeder processes; deleted
+  `target/debug`, `target/x86_64-linux-android`, `target/tmp`,
+  `apps/app/src-tauri/gen`, plugin Android `build/` dirs, and Phase 5 temp
+  artefacts (`phase5-verify`, `installed-base.apk`, `mpv`, `media3inspect`,
+  `libmpv-crate`, `swarm-t51`, logs; ~21.3 GB reclaimed); committed and pushed
+  `bbe86c5` on `phase/5-streaming`; updated PR #6 body; monitored GitHub
+  Actions to completion and updated TASK.md (T5.2 → Done; Phase 5 gate record).
+- Files: `apps/app/ui/src/lib/ipc/mock.ts`,
+  `docs/reviews/phase-5/README.md`, `TASK.md`, `PROGRESS.md`.
+- Verified: `just check` -> EXIT=0 on final code; `pnpm --dir apps/app/ui
+  test:e2e` Playwright Phase 5 2/2 with axe; GitHub Actions on commit
+  `bbe86c5`: push run `52786782059` and pull_request run `52786790752` both
+  completed `success`, all jobs green (`check (windows-latest)`,
+  `check (macos-latest)`, `check (ubuntu-latest)`, `msrv (1.95.0)`,
+  `gallery (axe + visual)`, `android (x86_64 debug APK)`,
+  `fuzz (subtitle_convert)` — the fuzz job ran nightly-2026-12-01 +
+  cargo-fuzz 0.13.2 `subtitle_convert` for 60 s and passed).
+- Not verified: local `cargo-fuzz`/nightly run (no local install; covered by
+  CI); macOS/Linux Tier 1 playback; physical Android device/non-x86_64
+  ABI/external intents/on-screen subtitle cues (no `SubtitleView`);
+  macOS/Linux/Android external handoff; direct libmpv popup input pass-through
+  and moving the window across monitors/DPI; release installer bundling,
+  signing, and GPLv3 notices/source offer for `libmpv-2.dll`; manual
+  screen-reader/keyboard pass; Phase 4 carry-over live Prowlarr/Torznab and
+  screen-reader checks. Exact human steps are in
+  `docs/reviews/phase-5/README.md` and
+  `docs/reviews/phase-4/README.md`.
+- Sources: `TASK.md` T5.1–T5.6, `AGENTS.md` §5/§6/§10/§12/§16,
+  `docs/reviews/phase-5/README.md`, GitHub Actions REST API for PR #6 runs.
+- Commit: this commit (follow-up docs/status commit after `bbe86c5`).
+- Next: stop at the Phase 5 gate and await explicit human approval; Phase 6 is
+  not started.
