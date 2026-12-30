@@ -2338,3 +2338,26 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit (follow-up docs/status commit after `bbe86c5`).
 - Next: stop at the Phase 5 gate and await explicit human approval; Phase 6 is
   not started.
+
+## 2026-12-30 21:59 — Phase 5 post-push Playwright correction — Needs human verification
+- Last job done: corrected the Phase 5 review's Playwright claim after
+  re-running `pnpm --dir apps/app/ui test:e2e` on final code: Chromium project
+  50/50 passed (including `phase5.spec.ts` 2/2 with axe), but the local
+  `performance` project's 2,000-row 60 fps scroll test failed on this shared
+  Windows host (20.37 ms avg full run; 18.50 ms avg isolated rerun vs 17.5 ms
+  budget). The CI `gallery (axe + visual)` job runs the same command and passed
+  on Ubuntu on `bbe86c5` (run 52786790752) and `0dd51ba` (run 52789684172);
+  threshold unchanged. Also recorded follow-up CI runs on `0dd51ba` (push
+  52789677093, pull_request 52789684172, all seven jobs green) and cleaned the
+  final 2.6 GB `target/debug` (total Phase 5 cleanup ~23.9 GB).
+- Files: `docs/reviews/phase-5/README.md`, `PROGRESS.md`.
+- Verified: `pnpm --dir apps/app/ui test:e2e` -> Chromium 50 passed,
+  performance scroll test failed locally (metrics above); CI runs
+  `52789677093`/`52789684172` success on all jobs.
+- Not verified: same remaining human items as the 21:45 entry; local
+  performance threshold variance remains an environment observation (CI green).
+- Sources: local Playwright output, GitHub Actions REST API for
+  `0dd51ba`, `apps/app/ui/e2e/performance.spec.ts`.
+- Commit: this commit.
+- Next: stop at the Phase 5 gate and await explicit human approval; Phase 6 is
+  not started.

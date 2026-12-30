@@ -170,8 +170,13 @@ no mock IPC markers)`.
 
 Also run separately on the final code:
 
-- `pnpm --dir apps/app/ui test:e2e` -> Playwright Phase 5 `phase5.spec.ts` 2/2
-  (plus existing projects) passed.
+- `pnpm --dir apps/app/ui test:e2e`: the Chromium project passed 50/50
+  including Phase 5 `phase5.spec.ts` 2/2 with axe. In a local rerun on this
+  shared Windows host the `performance` project's 2,000-row scroll test
+  exceeded its 17.5 ms average budget (20.37 ms full run; 18.50 ms isolated
+  rerun) and failed; the CI `gallery (axe + visual)` job runs the same command
+  and passed on Ubuntu for `bbe86c5` and `0dd51ba`. The Phase 5 diff does not
+  touch the torrent-list hot path, and the threshold was not weakened.
 - Real-desktop Windows `verify5.mjs` (`tier1` 14/14, `libmpv` 33/33,
   `streaming` 12/12) and Android emulator harness (`full-results.json` 24/24)
   as described above.
@@ -180,6 +185,8 @@ Also run separately on the final code:
   both runs: `check (windows-latest)`, `check (macos-latest)`,
   `check (ubuntu-latest)`, `msrv (1.95.0)`, `gallery (axe + visual)`,
   `android (x86_64 debug APK)`, and `fuzz (subtitle_convert)`.
+- **Follow-up docs commit `0dd51ba`:** push run `52789677093` and pull-request
+  run `52789684172` also completed `success` on all seven jobs.
 
 ## Not verified and exact human steps
 
