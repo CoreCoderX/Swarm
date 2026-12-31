@@ -477,7 +477,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T6.3 | Needs human verification |
 | T6.4 | Needs human verification |
 | T7.1 | Needs human verification |
-| T7.2 | In progress |
+| T7.2 | Needs human verification |
 | T7.3 | Not started |
 | T7.4 | Not started |
 | T9.1 | Not started |

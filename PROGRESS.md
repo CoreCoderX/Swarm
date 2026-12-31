@@ -3016,3 +3016,61 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: T7.2 slice (e) Media3 on-screen subtitle cues (render sanitized,
   bounded plain-text cues over the Android player surface, clear on stop,
   tests, docs).
+
+## 2027-01-01 00:55 - T7.2 mobile UX slice (e): on-screen Media3 subtitle cues - Needs human verification
+- Last job done: implemented T7.2 slice (e) in the Android Media3 player
+  plugin. `Media3Plugin` now adds a top-aligned `FrameLayout` stage (45% of
+  display height) holding a `TextureView` (`setVideoTextureView`) with a
+  caption `TextView` layered above it, replacing the previous top-z-ordered
+  `SurfaceView` so cues composite over video inside the normal view hierarchy
+  above the WebView; the caption view is neither clickable nor focusable. A
+  `Player.Listener.onCues(CueGroup)` handler passes `Cue.text` values to the
+  new pure `SwarmSubtitleText` sanitizer, which renders plain text only,
+  strips ISO control characters and bidi override/isolate marks, normalizes
+  tabs and line endings, collapses blank lines, trims lines, and bounds
+  output to 8 cues, 4 lines, and 512 characters after inspecting at most
+  2,048 input characters per cue. Empty cues hide the overlay; `selectSubtitle`
+  (both branches), `load`, and `stop` clear it; `load` removes any previous
+  stage, and `stop` releases the player and removes the stage. Added
+  `SwarmSubtitleTextTest` (6 JUnit 4.13.2 tests) and `testImplementation`
+  `junit:junit:4.13.2` in the plugin's Gradle module. Updated ADR-0003 slice
+  (e), ADR-0019 amendment, architecture 20.5 and the Media3 bullet, threat
+  model (table row + slice e status), changelog, TASK.md (T7.2 ->
+  Needs human verification), and progress docs.
+- Files: `plugins/player-android/android/build.gradle.kts`,
+  `plugins/player-android/android/src/main/java/dev/swarm/player/
+  {Media3Plugin.kt,SwarmSubtitleText.kt}`,
+  `plugins/player-android/android/src/test/java/dev/swarm/player/
+  SwarmSubtitleTextTest.kt`, `docs/adr/0003-tauri-mobile-spike.md`,
+  `docs/adr/0019-android-media3-player-plugin.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`, `TASK.md`.
+- Verified: first online Gradle run
+  `:tauri-plugin-player-android:testDebugUnitTest --no-daemon` resolved the
+  previously uncached AndroidX unit-test runtime artifacts and compiled the
+  plugin and tests cleanly; 5/6 tests passed on that first run and the one
+  wrong expectation (a U+2028 separator correctly became a newline) was fixed,
+  then `:tauri-plugin-player-android:testDebugUnitTest --offline
+  --no-daemon` BUILD SUCCESSFUL with all 6 `SwarmSubtitleTextTest` tests
+  passing (XML report: 6 tests, 0 failures, 0 errors) and no Kotlin warnings
+  in the plugin compile. `just bindings-check` OK (no Rust/IPC changes);
+  `just hygiene` OK (438 files); `just secrets` OK (577 files); Prettier
+  formatting applied and docs checks clean; no untracked `.gradle/` caches
+  under the plugin android directories.
+- Not verified: on-device rendering of overlaid subtitle cues (embedded and
+  sidecar tracks, texture compositing above the WebView, cue timing with
+  edge-to-edge insets) remains **Needs human verification**; no emulator or
+  device run and no full `tauri android build` APK was performed for this
+  slice (emulator smoke tests are T7.3). No Rust or UI tests were rerun for
+  this slice because no Rust or UI sources changed. T7.3 and T7.4 are not
+  started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/adr/0019-android-media3-player-plugin.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; Media3 1.11.2
+  `Cue`/`CueGroup`/`Player.Listener`/`Player.setVideoTextureView` inspected
+  with `javap`; local Kotlin/Gradle sources listed above; `justfile`.
+- Commit: this commit.
+- Next: T7.3 mobile hardening (process-death recovery, low-storage handling,
+  Doze behavior, emulator smoke tests in CI, APK/AAB size budget) per
+  `TASK.md`, then stop before T7.4 release work until the user confirms
+  `Swarm / dev.swarm.client / 0.1.0`.

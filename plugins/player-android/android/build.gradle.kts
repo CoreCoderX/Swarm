@@ -31,4 +31,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-common:1.11.2")
+    testImplementation("junit:junit:4.13.2")
 }

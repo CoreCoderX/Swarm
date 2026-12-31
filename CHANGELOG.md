@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile UX (Phase 7, T7.2 slice e - on-screen Media3 subtitle cues):
+  the native player stage now uses a `TextureView` with a plain-text caption
+  `TextView` layered above the video instead of a top-z-ordered `SurfaceView`,
+  so selected Media3 subtitle cues render over the player while the WebView
+  below stays interactive. `SwarmSubtitleText` sanitizes untrusted cue text as
+  plain text (never `Spanned`/HTML), strips ISO control characters and bidi
+  override/isolate marks, normalizes tabs and line endings, trims lines, and
+  bounds output to 8 cues, 4 lines, and 512 characters with at most 2,048
+  input characters inspected per cue. The overlay hides on empty cues and
+  clears on subtitle selection changes, load, and stop (stop also removes the
+  stage and releases the player); cue placement, styling, and bitmap cues are
+  not reproduced. Six new JUnit tests cover the sanitizer and bounds. No new
+  dependency, command, or JavaScript surface was added. On-device rendering
+  remains **Needs human verification**.
 - Android mobile UX (Phase 7, T7.2 slice d - system dynamic color): Android
   14+ Material You system role colors (`android.R.color.system_*_light` and
   `*_dark`, with six secondary roles derived deterministically) are read

@@ -845,3 +845,32 @@ Reading of these numbers:
   palettes, wallpaper-driven changes, and the Android 12-13 fallback remain
   **Needs human verification**. Media3 on-screen cue rendering is the
   remaining T7.2 slice.
+
+### Slice (e): on-screen Media3 subtitle cues
+
+- **Stage and overlay.** `Media3Plugin` replaces the top-z-ordered
+  `SurfaceView` with a top-aligned `FrameLayout` stage (45% of display height)
+  added to `android.R.id.content`. The stage holds an ExoPlayer `TextureView`
+  (`setVideoTextureView`) and a later-sibling caption `TextView` drawn above
+  the video; the WebView below stays interactive and the caption view is
+  neither clickable nor focusable. No `media3-ui` dependency, new command, or
+  JavaScript exposure is added.
+- **Cues and sanitization.** A `Player.Listener.onCues(CueGroup)` update feeds
+  all current `Cue.text` values through `SwarmSubtitleText.compose`. The
+  sanitizer renders plain text only (never `Spanned`/HTML), removes ISO
+  control characters and bidi override/isolate marks (`U+061C`, `U+200E`,
+  `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`), normalizes tabs/line
+  endings, collapses blank lines, trims lines, and bounds output to 8 cues, 4
+  lines, and 512 characters with at most 2,048 input characters inspected per
+  cue. Empty cues hide the overlay; `selectSubtitle` (both branches), `load`,
+  and `stop` clear it; `stop` removes the stage and releases the player. Cue
+  placement, styling, and bitmap cues are intentionally not reproduced.
+- **Tests and limits.** `SwarmSubtitleTextTest` (JUnit 4.13.2, 6 tests) runs
+  through `:tauri-plugin-player-android:testDebugUnitTest`, and the plugin
+  compiles through `compileDebugKotlin`. No Rust or UI change was needed.
+  Device rendering (cue timing, texture compositing above the WebView,
+  embedded and sidecar tracks, inset layout) remains **Needs human
+  verification**; emulator smoke tests are T7.3. T7.2 implementation is now
+  complete across slices (a)-(e), so `TASK.md` moves T7.2 to **Needs human
+  verification** while T7.3 and T7.4 remain not started and the Phase 7 gate
+  remains pending.

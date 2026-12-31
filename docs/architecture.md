@@ -789,9 +789,9 @@ external` builds direct `Command` argument arrays (`explorer.exe`, `open`,
     load/control/track/error DTOs; Kotlin `Media3Plugin` runs ExoPlayer on the
     main looper, polls state every 200 ms, exposes embedded track ids and
     resolves sidecar ids `sidecar-<n>` without adding sidecars to reported
-    `tracks`, and draws video in a `SurfaceView` overlay with
-    `setZOrderOnTop(true)` (temporary 45% top layout; T7.2 owns polished mobile
-    layout and on-screen subtitle cue rendering). A plugin-scoped
+    `tracks`, and draws video in a top-aligned native stage covering 45% of
+    the display height with a `TextureView` plus a plain-text subtitle cue
+    overlay (T7.2 slice e, §20.5). A plugin-scoped
     `SwarmFileProvider` handles local-file external intents and
     `swarm_player_network_security_config.xml` enables cleartext only for exact
     `127.0.0.1`/`localhost`.
@@ -1458,3 +1458,44 @@ target_os = "linux"))`), not for Android.
   succeeds. Real-device Material You palettes, live wallpaper changes, and
   API 33 fallback remain **Needs human verification** (emulator smoke tests
   are T7.3); no full `tauri android build` APK was rerun for this slice.
+
+### 20.5 On-screen Media3 subtitle cues (slice e)
+
+- **Native stage and overlay:** `Media3Plugin.kt` adds a top-aligned
+  `FrameLayout` stage covering 45% of the display height to
+  `android.R.id.content`: a `TextureView` renders video via
+  `ExoPlayer.setVideoTextureView`, and a `TextView` caption overlay is added
+  after it in the stage so it draws above the video while staying in the
+  normal view hierarchy above the WebView. `TextureView` replaces the earlier
+  `setZOrderOnTop(true)` `SurfaceView` so caption text can composite over the
+  video without a separate window; the WebView below stays interactive and
+  the caption view is not clickable or focusable. No new dependency or
+  `media3-ui` module is used (`media3-ui` is not in the offline Gradle cache),
+  and no plugin command or JavaScript surface is added.
+- **Cue pipeline:** A `Player.Listener` registered on each ExoPlayer forwards
+  `onCues(CueGroup)` `Cue.text` values to `SwarmSubtitleText.compose` and
+  writes the resulting plain `String` to the overlay. Cue text is untrusted:
+  `SwarmSubtitleText` renders plain text only (never `Spanned`/HTML), strips
+  ISO control characters and bidi override/isolate marks (`U+061C`, `U+200E`,
+  `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`), normalizes tabs, CR/CRLF,
+  and Unicode line separators, collapses blank lines, trims each line, and
+  bounds output to 8 inspected cues, 4 lines, and 512 characters after
+  inspecting at most 2,048 input characters per cue. Empty cue groups hide the
+  overlay. Selecting a different subtitle, disabling subtitles (`trackId`
+  null), `load` (which removes the old stage first), and `stop` clear the
+  overlay; `stop` also releases the player and removes the stage. Cue
+  positions, styles, and bitmap cues are not reproduced (plain bottom-aligned
+  captions).
+- **Verification (slice e):** `plugins/player-android/android/src/test/java/
+dev/swarm/player/SwarmSubtitleTextTest.kt` (JUnit 4.13.2 added as
+  `testImplementation`) contains 6 new JVM tests covering plain/multiline
+  join, control and bidi stripping, blank-line collapse and trimming,
+  empty/null cues, line/character/cue caps, and inspected-input bounds; all
+  pass with `:tauri-plugin-player-android:testDebugUnitTest --offline
+--no-daemon`, and `:tauri-plugin-player-android:compileDebugKotlin`
+  compiles cleanly. No Rust or UI sources changed, so the bindings and UI
+  suites are unchanged (`just bindings-check` still passes). On-device
+  rendering of overlaid cues (embedded and sidecar tracks, texture
+  compositing above the WebView, layout with edge-to-edge insets) remains
+  **Needs human verification** (emulator smoke tests are T7.3); no full
+  `tauri android build` APK was rerun for this slice.

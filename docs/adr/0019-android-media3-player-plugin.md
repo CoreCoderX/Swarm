@@ -112,6 +112,10 @@ the WebView controls below, and it does not attach a `SubtitleView` (subtitle
 selection and Media3 track/cue state are verified; on-screen cue rendering is
 not implemented in this phase). The surface is removed on `stop`.
 
+**T7.2 slice e amendment:** this `SurfaceView` stage was replaced by a
+`TextureView` stage with a plain-text subtitle cue overlay; see "On-screen
+subtitle cues" below.
+
 ### External handoff
 
 `openExternalUrl` accepts only `http://127.0.0.1:` URLs and launches
@@ -142,6 +146,28 @@ Media3 `PlaybackException` codes map to: `unsupported_media` (unsupported true:
 `IO_READ_POSITION_OUT_OF_RANGE`), and `playback_failed` for everything else.
 The IPC layer maps these to stable `error.playback.*` message keys; the UI
 offers "Open externally" when `unsupported` is true or the player errors.
+
+### On-screen subtitle cues (T7.2 slice e amendment, 2027-01-01)
+
+The top-z-ordered `SurfaceView` is replaced by a top-aligned `FrameLayout`
+stage (45% of display height) added to `android.R.id.content`. The stage holds
+an ExoPlayer `TextureView` (`setVideoTextureView`) and, added after it, a
+caption `TextView` so cues draw above the video inside the normal view
+hierarchy while the WebView below remains interactive; the caption view is not
+clickable or focusable. A `Player.Listener` receives `onCues(CueGroup)` and
+passes `Cue.text` values to `SwarmSubtitleText.compose`, which renders plain
+text only (no `Spanned`/HTML), strips ISO control characters and bidi
+override/isolate marks, normalizes tabs and line endings, trims lines, and
+bounds output to 8 cues, 4 lines, and 512 characters with at most 2,048 input
+characters inspected per cue. Empty cues hide the overlay; selecting a
+subtitle, disabling subtitles, `load`, and `stop` clear it, and `stop` removes
+the stage and releases the player. Cue placement, styling, and bitmap cues are
+not reproduced. No `media3-ui` dependency or command surface was added. Six
+JVM tests (`SwarmSubtitleTextTest`, JUnit 4.13.2) pass via
+`:tauri-plugin-player-android:testDebugUnitTest`, and the plugin compiles via
+`:tauri-plugin-player-android:compileDebugKotlin`. Real-device rendering and
+compositing remain **Needs human verification** (emulator smoke tests are
+T7.3).
 
 ## Consequences
 
