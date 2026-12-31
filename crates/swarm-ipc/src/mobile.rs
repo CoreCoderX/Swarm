@@ -75,6 +75,106 @@ pub struct SafeAreaInsetsDto {
     pub left: f64,
 }
 
+/// Color roles for one Android system dynamic-color scheme.
+///
+/// Each role is a lowercase `#rrggbb` RGB value taken from the platform's
+/// Material You system palette and validated by the shell. The camelCase role
+/// names match the design-system color-role names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct DynamicColorSchemeDto {
+    /// Primary accent role.
+    pub primary: String,
+    /// Content color placed on `primary`.
+    pub on_primary: String,
+    /// Primary container role.
+    pub primary_container: String,
+    /// Content color placed on `primary_container`.
+    pub on_primary_container: String,
+    /// Secondary accent role.
+    pub secondary: String,
+    /// Content color placed on `secondary`.
+    pub on_secondary: String,
+    /// Secondary container role.
+    pub secondary_container: String,
+    /// Content color placed on `secondary_container`.
+    pub on_secondary_container: String,
+    /// Tertiary accent role.
+    pub tertiary: String,
+    /// Content color placed on `tertiary`.
+    pub on_tertiary: String,
+    /// Tertiary container role.
+    pub tertiary_container: String,
+    /// Content color placed on `tertiary_container`.
+    pub on_tertiary_container: String,
+    /// Error accent role.
+    pub error: String,
+    /// Content color placed on `error`.
+    pub on_error: String,
+    /// Error container role.
+    pub error_container: String,
+    /// Content color placed on `error_container`.
+    pub on_error_container: String,
+    /// Background role behind surfaces.
+    pub background: String,
+    /// Content color placed on `background`.
+    pub on_background: String,
+    /// Default surface role.
+    pub surface: String,
+    /// Content color placed on `surface`.
+    pub on_surface: String,
+    /// Alternate surface variant role.
+    pub surface_variant: String,
+    /// Content color placed on `surface_variant`.
+    pub on_surface_variant: String,
+    /// Dimmed surface role.
+    pub surface_dim: String,
+    /// Bright surface role.
+    pub surface_bright: String,
+    /// Lowest surface container role.
+    pub surface_container_lowest: String,
+    /// Low surface container role.
+    pub surface_container_low: String,
+    /// Default surface container role.
+    pub surface_container: String,
+    /// High surface container role.
+    pub surface_container_high: String,
+    /// Highest surface container role.
+    pub surface_container_highest: String,
+    /// Outline role.
+    pub outline: String,
+    /// Variant outline role.
+    pub outline_variant: String,
+    /// Inverse surface role.
+    pub inverse_surface: String,
+    /// Content color placed on `inverse_surface`.
+    pub inverse_on_surface: String,
+    /// Inverse primary role.
+    pub inverse_primary: String,
+    /// Shadow role.
+    pub shadow: String,
+    /// Scrim role.
+    pub scrim: String,
+    /// Surface tint role.
+    pub surface_tint: String,
+}
+
+/// Android system dynamic-color roles returned by `mobile_dynamic_color`.
+///
+/// `available` is false on desktop, on Android releases before 14, and when
+/// the palette is unavailable or failed validation; the UI keeps the default
+/// seed palette in that case.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct DynamicColorDto {
+    /// Whether both system schemes are present and valid.
+    pub available: bool,
+    /// Roles for the system light scheme.
+    pub light: Option<DynamicColorSchemeDto>,
+    /// Roles for the system dark scheme.
+    pub dark: Option<DynamicColorSchemeDto>,
+}
+
 /// Persisted mobile transfer restriction preferences DTO.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -330,12 +430,12 @@ mod tests {
 
     use super::{
         CODE_MOBILE_PERMISSION_FAILED, CODE_MOBILE_UNAVAILABLE, CODE_MOBILE_UNSUPPORTED,
-        MESSAGE_MOBILE_PERMISSION_FAILED, MESSAGE_MOBILE_UNAVAILABLE, MESSAGE_MOBILE_UNSUPPORTED,
-        MobileBatteryDto, MobileBlockerDto, MobileForegroundDto, MobileNetworkDto,
-        MobilePermissionDto, MobilePermissionStateDto, MobilePermissionsDto, MobileSettingsDto,
-        MobileStatusDto, MobileStorageDto, MobileTransportDto, blocker_to_dto,
-        mobile_permission_failed, mobile_settings_from_dto, mobile_settings_to_dto,
-        mobile_unavailable, mobile_unsupported,
+        DynamicColorDto, DynamicColorSchemeDto, MESSAGE_MOBILE_PERMISSION_FAILED,
+        MESSAGE_MOBILE_UNAVAILABLE, MESSAGE_MOBILE_UNSUPPORTED, MobileBatteryDto, MobileBlockerDto,
+        MobileForegroundDto, MobileNetworkDto, MobilePermissionDto, MobilePermissionStateDto,
+        MobilePermissionsDto, MobileSettingsDto, MobileStatusDto, MobileStorageDto,
+        MobileTransportDto, blocker_to_dto, mobile_permission_failed, mobile_settings_from_dto,
+        mobile_settings_to_dto, mobile_unavailable, mobile_unsupported,
     };
 
     #[test]
@@ -363,6 +463,46 @@ mod tests {
             unavailable.details.get("rule").map(String::as_str),
             Some("controller")
         );
+    }
+
+    #[test]
+    fn dynamic_color_dto_round_trips_camel_case_roles() {
+        let scheme = DynamicColorSchemeDto {
+            primary: "#aabbcc".to_owned(),
+            on_primary: "#000000".to_owned(),
+            surface_container_highest: "#112233".to_owned(),
+            ..DynamicColorSchemeDto::default()
+        };
+        let dto = DynamicColorDto {
+            available: true,
+            light: Some(scheme.clone()),
+            dark: Some(scheme),
+        };
+        let json = serde_json::to_value(&dto).expect("serialize dynamic color");
+        assert_eq!(json.get("available"), Some(&json!(true)));
+        assert_eq!(
+            json.get("light").and_then(|value| value.get("onPrimary")),
+            Some(&json!("#000000"))
+        );
+        assert_eq!(
+            json.get("light")
+                .and_then(|value| value.get("surfaceContainerHighest")),
+            Some(&json!("#112233"))
+        );
+        assert!(
+            json.get("light")
+                .and_then(|value| value.get("surface_container_highest"))
+                .is_none()
+        );
+        let parsed: DynamicColorDto =
+            serde_json::from_value(json).expect("deserialize dynamic color");
+        assert_eq!(parsed, dto);
+
+        let unavailable = DynamicColorDto::default();
+        let json = serde_json::to_value(&unavailable).expect("serialize unavailable");
+        assert_eq!(json.get("available"), Some(&json!(false)));
+        assert_eq!(json.get("light"), Some(&json!(null)));
+        assert_eq!(json.get("dark"), Some(&json!(null)));
     }
 
     #[test]

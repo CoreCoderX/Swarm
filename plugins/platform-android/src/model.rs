@@ -158,6 +158,194 @@ impl SafeAreaInsets {
     }
 }
 
+/// Color roles for one light or dark Android system dynamic-color scheme.
+///
+/// Every field is a `#rrggbb` RGB value reported by
+/// `PlatformPlugin.getDynamicColor`; the role names match the design system's
+/// camelCase color roles. Values are normalized to lowercase by
+/// [`Self::sanitized`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DynamicColorScheme {
+    /// Primary accent role.
+    pub primary: String,
+    /// Content color placed on `primary`.
+    pub on_primary: String,
+    /// Primary container role.
+    pub primary_container: String,
+    /// Content color placed on `primary_container`.
+    pub on_primary_container: String,
+    /// Secondary accent role.
+    pub secondary: String,
+    /// Content color placed on `secondary`.
+    pub on_secondary: String,
+    /// Secondary container role.
+    pub secondary_container: String,
+    /// Content color placed on `secondary_container`.
+    pub on_secondary_container: String,
+    /// Tertiary accent role.
+    pub tertiary: String,
+    /// Content color placed on `tertiary`.
+    pub on_tertiary: String,
+    /// Tertiary container role.
+    pub tertiary_container: String,
+    /// Content color placed on `tertiary_container`.
+    pub on_tertiary_container: String,
+    /// Error accent role.
+    pub error: String,
+    /// Content color placed on `error`.
+    pub on_error: String,
+    /// Error container role.
+    pub error_container: String,
+    /// Content color placed on `error_container`.
+    pub on_error_container: String,
+    /// Background role behind surfaces.
+    pub background: String,
+    /// Content color placed on `background`.
+    pub on_background: String,
+    /// Default surface role.
+    pub surface: String,
+    /// Content color placed on `surface`.
+    pub on_surface: String,
+    /// Alternate surface variant role.
+    pub surface_variant: String,
+    /// Content color placed on `surface_variant`.
+    pub on_surface_variant: String,
+    /// Dimmed surface role.
+    pub surface_dim: String,
+    /// Bright surface role.
+    pub surface_bright: String,
+    /// Lowest surface container role.
+    pub surface_container_lowest: String,
+    /// Low surface container role.
+    pub surface_container_low: String,
+    /// Default surface container role.
+    pub surface_container: String,
+    /// High surface container role.
+    pub surface_container_high: String,
+    /// Highest surface container role.
+    pub surface_container_highest: String,
+    /// Outline role.
+    pub outline: String,
+    /// Variant outline role.
+    pub outline_variant: String,
+    /// Inverse surface role.
+    pub inverse_surface: String,
+    /// Content color placed on `inverse_surface`.
+    pub inverse_on_surface: String,
+    /// Inverse primary role.
+    pub inverse_primary: String,
+    /// Shadow role.
+    pub shadow: String,
+    /// Scrim role.
+    pub scrim: String,
+    /// Surface tint role.
+    pub surface_tint: String,
+}
+
+impl DynamicColorScheme {
+    /// Validates every role as `#rrggbb` and normalizes it to lowercase.
+    ///
+    /// Returns `None` when any role is missing, empty, or malformed so a
+    /// partial native palette can never reach CSS variables.
+    #[must_use]
+    pub fn sanitized(self) -> Option<Self> {
+        Some(Self {
+            primary: normalize_dynamic_hex(&self.primary)?,
+            on_primary: normalize_dynamic_hex(&self.on_primary)?,
+            primary_container: normalize_dynamic_hex(&self.primary_container)?,
+            on_primary_container: normalize_dynamic_hex(&self.on_primary_container)?,
+            secondary: normalize_dynamic_hex(&self.secondary)?,
+            on_secondary: normalize_dynamic_hex(&self.on_secondary)?,
+            secondary_container: normalize_dynamic_hex(&self.secondary_container)?,
+            on_secondary_container: normalize_dynamic_hex(&self.on_secondary_container)?,
+            tertiary: normalize_dynamic_hex(&self.tertiary)?,
+            on_tertiary: normalize_dynamic_hex(&self.on_tertiary)?,
+            tertiary_container: normalize_dynamic_hex(&self.tertiary_container)?,
+            on_tertiary_container: normalize_dynamic_hex(&self.on_tertiary_container)?,
+            error: normalize_dynamic_hex(&self.error)?,
+            on_error: normalize_dynamic_hex(&self.on_error)?,
+            error_container: normalize_dynamic_hex(&self.error_container)?,
+            on_error_container: normalize_dynamic_hex(&self.on_error_container)?,
+            background: normalize_dynamic_hex(&self.background)?,
+            on_background: normalize_dynamic_hex(&self.on_background)?,
+            surface: normalize_dynamic_hex(&self.surface)?,
+            on_surface: normalize_dynamic_hex(&self.on_surface)?,
+            surface_variant: normalize_dynamic_hex(&self.surface_variant)?,
+            on_surface_variant: normalize_dynamic_hex(&self.on_surface_variant)?,
+            surface_dim: normalize_dynamic_hex(&self.surface_dim)?,
+            surface_bright: normalize_dynamic_hex(&self.surface_bright)?,
+            surface_container_lowest: normalize_dynamic_hex(&self.surface_container_lowest)?,
+            surface_container_low: normalize_dynamic_hex(&self.surface_container_low)?,
+            surface_container: normalize_dynamic_hex(&self.surface_container)?,
+            surface_container_high: normalize_dynamic_hex(&self.surface_container_high)?,
+            surface_container_highest: normalize_dynamic_hex(&self.surface_container_highest)?,
+            outline: normalize_dynamic_hex(&self.outline)?,
+            outline_variant: normalize_dynamic_hex(&self.outline_variant)?,
+            inverse_surface: normalize_dynamic_hex(&self.inverse_surface)?,
+            inverse_on_surface: normalize_dynamic_hex(&self.inverse_on_surface)?,
+            inverse_primary: normalize_dynamic_hex(&self.inverse_primary)?,
+            shadow: normalize_dynamic_hex(&self.shadow)?,
+            scrim: normalize_dynamic_hex(&self.scrim)?,
+            surface_tint: normalize_dynamic_hex(&self.surface_tint)?,
+        })
+    }
+}
+
+/// Android system dynamic-color schemes reported by `getDynamicColor`.
+///
+/// `available` is true only when both `light` and `dark` schemes are present
+/// and every role in both is a valid `#rrggbb` value. Older Android releases
+/// and non-Android platforms report `available: false` with both schemes
+/// `None`, and the UI falls back to the seed palette.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DynamicColor {
+    /// Whether the platform reported a complete system palette.
+    pub available: bool,
+    /// Roles for the system light scheme.
+    pub light: Option<DynamicColorScheme>,
+    /// Roles for the system dark scheme.
+    pub dark: Option<DynamicColorScheme>,
+}
+
+impl DynamicColor {
+    /// Returns an unavailable payload unless both schemes are complete and valid.
+    ///
+    /// Valid roles are normalized to lowercase `#rrggbb`; any malformed role
+    /// discards the whole palette so the UI keeps the seed tokens instead of
+    /// mixing partial system colors with the default theme.
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        if !self.available {
+            return Self::default();
+        }
+        let (Some(light), Some(dark)) = (
+            self.light.and_then(DynamicColorScheme::sanitized),
+            self.dark.and_then(DynamicColorScheme::sanitized),
+        ) else {
+            return Self::default();
+        };
+        Self {
+            available: true,
+            light: Some(light),
+            dark: Some(dark),
+        }
+    }
+}
+
+/// Validates and normalizes one `#rrggbb` color role.
+fn normalize_dynamic_hex(value: &str) -> Option<String> {
+    if value.len() != 7 {
+        return None;
+    }
+    let digits = value.strip_prefix('#')?;
+    if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(value.to_ascii_lowercase())
+}
+
 /// Largest `.torrent` payload accepted from the Android bridge, in bytes.
 ///
 /// Matches the shell's DTO limit so a shared file is never decoded past the
@@ -470,10 +658,66 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        BatteryStatus, ExternalIntent, ExternalIntents, ForegroundRequest,
-        MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus, NetworkTransport, PermissionState,
-        PermissionStates, ServiceState, StorageInfo, decode_base64_bounded,
+        BatteryStatus, DynamicColor, DynamicColorScheme, ExternalIntent, ExternalIntents,
+        ForegroundRequest, MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus, NetworkTransport,
+        PermissionState, PermissionStates, ServiceState, StorageInfo, decode_base64_bounded,
     };
+
+    const DYNAMIC_COLOR_ROLES: [&str; 37] = [
+        "primary",
+        "onPrimary",
+        "primaryContainer",
+        "onPrimaryContainer",
+        "secondary",
+        "onSecondary",
+        "secondaryContainer",
+        "onSecondaryContainer",
+        "tertiary",
+        "onTertiary",
+        "tertiaryContainer",
+        "onTertiaryContainer",
+        "error",
+        "onError",
+        "errorContainer",
+        "onErrorContainer",
+        "background",
+        "onBackground",
+        "surface",
+        "onSurface",
+        "surfaceVariant",
+        "onSurfaceVariant",
+        "surfaceDim",
+        "surfaceBright",
+        "surfaceContainerLowest",
+        "surfaceContainerLow",
+        "surfaceContainer",
+        "surfaceContainerHigh",
+        "surfaceContainerHighest",
+        "outline",
+        "outlineVariant",
+        "inverseSurface",
+        "inverseOnSurface",
+        "inversePrimary",
+        "shadow",
+        "scrim",
+        "surfaceTint",
+    ];
+
+    fn dynamic_color_payload(light: &str, dark: &str) -> serde_json::Value {
+        let scheme = |hex: &str| {
+            serde_json::Value::Object(
+                DYNAMIC_COLOR_ROLES
+                    .iter()
+                    .map(|role| ((*role).to_owned(), json!(hex)))
+                    .collect(),
+            )
+        };
+        json!({
+            "available": true,
+            "light": scheme(light),
+            "dark": scheme(dark),
+        })
+    }
 
     fn storage(
         external: Option<&str>,
@@ -815,5 +1059,96 @@ mod tests {
             decode_base64_bounded(&"A".repeat(max_encoded + 1), MAX_EXTERNAL_INTENT_FILE_BYTES),
             Err("too_large")
         );
+    }
+
+    #[test]
+    fn dynamic_color_sanitizes_complete_camel_case_palettes() {
+        let payload = dynamic_color_payload("#AABBCC", "#ddeeff");
+        let parsed: DynamicColor =
+            serde_json::from_value(payload).expect("dynamic color payload deserializes");
+        assert!(parsed.available);
+        let sanitized = parsed.sanitized();
+        assert!(sanitized.available);
+        let light = sanitized.light.as_ref().expect("light scheme");
+        assert_eq!(light.primary, "#aabbcc");
+        assert_eq!(light.on_primary, "#aabbcc");
+        assert_eq!(light.surface_container_highest, "#aabbcc");
+        assert_eq!(light.surface_tint, "#aabbcc");
+        let dark = sanitized.dark.as_ref().expect("dark scheme");
+        assert_eq!(dark.primary, "#ddeeff");
+        assert_eq!(dark.inverse_on_surface, "#ddeeff");
+
+        let serialized = serde_json::to_value(&sanitized).expect("serialize dynamic color");
+        assert_eq!(serialized.get("available"), Some(&json!(true)));
+        assert_eq!(
+            serialized
+                .get("light")
+                .and_then(|value| value.get("onPrimaryContainer")),
+            Some(&json!("#aabbcc"))
+        );
+        assert!(
+            serialized
+                .get("light")
+                .and_then(|value| value.get("on_primary_container"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn dynamic_color_rejects_missing_or_malformed_roles() {
+        let unavailable = DynamicColor::default().sanitized();
+        assert!(!unavailable.available);
+        assert_eq!(unavailable.light, None);
+        assert_eq!(unavailable.dark, None);
+        let serialized = serde_json::to_value(&unavailable).expect("serialize unavailable");
+        assert_eq!(serialized.get("available"), Some(&json!(false)));
+        assert_eq!(serialized.get("light"), Some(&json!(null)));
+        assert_eq!(serialized.get("dark"), Some(&json!(null)));
+
+        for bad in [
+            "", "#12345", "#1234567", "#gggggg", "red", "1234567", "#12345z",
+        ] {
+            let payload = dynamic_color_payload(bad, "#ddeeff");
+            let parsed: DynamicColor =
+                serde_json::from_value(payload).expect("payload should deserialize");
+            let sanitized = parsed.sanitized();
+            assert!(!sanitized.available, "bad hex {bad:?} must be rejected");
+            assert_eq!(sanitized.light, None);
+            assert_eq!(sanitized.dark, None);
+        }
+
+        let missing_role =
+            json!({ "available": true, "light": { "primary": "#aabbcc" }, "dark": {} });
+        let parsed: DynamicColor =
+            serde_json::from_value(missing_role).expect("partial payload is tolerated");
+        assert!(!parsed.sanitized().available);
+
+        let mut without_surface_tint = dynamic_color_payload("#aabbcc", "#ddeeff");
+        if let Some(light) = without_surface_tint
+            .get_mut("light")
+            .and_then(|value| value.as_object_mut())
+        {
+            light.remove("surfaceTint");
+        }
+        let parsed: DynamicColor =
+            serde_json::from_value(without_surface_tint).expect("missing role is tolerated");
+        assert!(!parsed.sanitized().available);
+
+        let palette = dynamic_color_payload("#aabbcc", "#ddeeff");
+        let explicitly_unavailable: DynamicColor = serde_json::from_value(json!({
+            "available": false,
+            "light": palette.get("light"),
+            "dark": palette.get("dark"),
+        }))
+        .expect("unavailable payload deserializes");
+        assert!(!explicitly_unavailable.sanitized().available);
+    }
+
+    #[test]
+    fn dynamic_color_scheme_deserializes_with_defaults() {
+        let scheme: DynamicColorScheme = serde_json::from_value(json!({ "primary": "#AABBCC" }))
+            .expect("partial scheme is tolerated by serde defaults");
+        assert_eq!(scheme.primary, "#AABBCC");
+        assert_eq!(scheme.secondary, "");
     }
 }

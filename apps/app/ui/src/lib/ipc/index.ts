@@ -19,6 +19,7 @@ import {
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
   type DesktopSettingsDto,
+  type DynamicColorDto_Serialize,
   type EventEnvelope,
   type ExternalHandoffDto,
   type ExternalSourceEvent_Serialize,
@@ -88,6 +89,7 @@ export type {
   DegradedIndexerDto,
   DegradedIndexerDto_Serialize,
   DesktopSettingsDto,
+  DynamicColorDto_Serialize,
   EventEnvelope,
   ExternalHandoffDto,
   ExternalSourceDto_Serialize,
@@ -603,6 +605,17 @@ export function requestMobilePermission(
  */
 export function getSafeAreaInsets(): Promise<SafeAreaInsetsDto_Serialize> {
   return normalized(() => commands.mobileSafeAreaInsets());
+}
+
+/**
+ * Returns the Android Material You system dynamic-color roles.
+ *
+ * Android 14+ reports complete light and dark palettes; desktop, older
+ * Android releases, and failed queries report `available: false`, so callers
+ * keep the seed palette.
+ */
+export function getDynamicColor(): Promise<DynamicColorDto_Serialize> {
+  return normalized(() => commands.mobileDynamicColor());
 }
 
 /** Persists update preferences and applies them to the update controller. */

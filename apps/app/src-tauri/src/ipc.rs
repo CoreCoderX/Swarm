@@ -20,8 +20,8 @@ use swarm_ipc::desktop::{
     desktop_from_dto,
 };
 use swarm_ipc::mobile::{
-    MobilePermissionDto, MobileSettingsDto, MobileStatusDto, RULE_MOBILE_NOT_ANDROID,
-    SafeAreaInsetsDto, mobile_settings_from_dto, mobile_unsupported,
+    DynamicColorDto, MobilePermissionDto, MobileSettingsDto, MobileStatusDto,
+    RULE_MOBILE_NOT_ANDROID, SafeAreaInsetsDto, mobile_settings_from_dto, mobile_unsupported,
 };
 use swarm_ipc::playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, ExternalHandoffDto,
@@ -137,6 +137,7 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             mobile_status,
             mobile_request_permission,
             mobile_safe_area_insets,
+            mobile_dynamic_color,
             third_party_notices,
             desktop_set_labels,
             external_sources_subscribe,
@@ -1288,6 +1289,23 @@ pub async fn mobile_safe_area_insets(
         return Ok(SafeAreaInsetsDto::default());
     };
     Ok(mobile.safe_area_insets().await)
+}
+
+/// Returns the Android Material You system dynamic-color roles.
+///
+/// Returns an unavailable payload on desktop, on Android releases before 14,
+/// and when the platform palette is unavailable or malformed, so the UI can
+/// call it unconditionally and keep the seed palette as its fallback.
+///
+/// # Errors
+///
+/// Returns the mobile controller error envelope when startup failed.
+#[tauri::command]
+pub async fn mobile_dynamic_color(state: State<'_, AppState>) -> Result<DynamicColorDto, AppError> {
+    let Some(mobile) = state.mobile().await? else {
+        return Ok(DynamicColorDto::default());
+    };
+    Ok(mobile.dynamic_color().await)
 }
 
 /// Returns the application version and bundled third-party license notices.

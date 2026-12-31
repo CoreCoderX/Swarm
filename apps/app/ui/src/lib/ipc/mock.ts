@@ -26,6 +26,7 @@ import {
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
   type DesktopSettingsDto,
+  type DynamicColorDto_Serialize,
   type EventEnvelope,
   type ExternalHandoffDto,
   type ExternalSourceEvent_Serialize,
@@ -1505,6 +1506,12 @@ class MockBackend {
         return this.mobileRequestPermission(body["permission"]);
       case "mobile_safe_area_insets":
         return { top: 0, right: 0, bottom: 0, left: 0 } satisfies SafeAreaInsetsDto_Serialize;
+      case "mobile_dynamic_color":
+        return {
+          available: false,
+          light: null,
+          dark: null,
+        } satisfies DynamicColorDto_Serialize;
       case "app_platform":
         return "desktop" satisfies AppPlatformDto;
       case "third_party_notices":

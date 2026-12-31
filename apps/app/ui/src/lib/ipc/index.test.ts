@@ -26,6 +26,7 @@ import {
   exitApp,
   formatError,
   getAppPlatform,
+  getDynamicColor,
   getMobileStatus,
   getSafeAreaInsets,
   getUpdateStatus,
@@ -462,6 +463,7 @@ describe("desktop IPC wrappers", () => {
     } as unknown as SettingsDto_Serialize;
     const status = { supported: false } as unknown as Record<string, unknown>;
     const insets = { top: 24, right: 0, bottom: 16, left: 0 };
+    const dynamicColor = { available: false, light: null, dark: null };
     const calls: Array<{ cmd: string; payload: unknown }> = [];
     mockIPC((cmd, payload) => {
       calls.push({ cmd, payload });
@@ -474,6 +476,8 @@ describe("desktop IPC wrappers", () => {
           return status;
         case "mobile_safe_area_insets":
           return insets;
+        case "mobile_dynamic_color":
+          return dynamicColor;
         default:
           throw new Error(`unexpected command ${cmd}`);
       }
@@ -484,8 +488,9 @@ describe("desktop IPC wrappers", () => {
     await expect(getMobileStatus()).resolves.toBe(status);
     await expect(requestMobilePermission("local_network")).resolves.toBe(status);
     await expect(getSafeAreaInsets()).resolves.toBe(insets);
+    await expect(getDynamicColor()).resolves.toBe(dynamicColor);
 
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(5);
     expect(calls[0]).toEqual({ cmd: "settings_set_mobile", payload: { mobile } });
     expect(calls[1]?.cmd).toBe("mobile_status");
     expect(calls[2]).toEqual({
@@ -493,6 +498,7 @@ describe("desktop IPC wrappers", () => {
       payload: { permission: "local_network" },
     });
     expect(calls[3]?.cmd).toBe("mobile_safe_area_insets");
+    expect(calls[4]?.cmd).toBe("mobile_dynamic_color");
   });
 
   test("subscribes to Android back presses and exits through the app plugin", async () => {

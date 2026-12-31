@@ -192,6 +192,13 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun getDynamicColor(invoke: Invoke) {
+    // Material You system roles (Android 14+); older releases report
+    // unavailable so the UI keeps the seed palette.
+    invoke.resolve(SwarmDynamicColor.read(activity))
+  }
+
+  @Command
   fun getSafeAreaInsets(invoke: Invoke) {
     // Edge-to-edge drawing (enabled in MainActivity) puts the webview under the
     // system bars and display cutout. Report the combined insets in CSS pixels

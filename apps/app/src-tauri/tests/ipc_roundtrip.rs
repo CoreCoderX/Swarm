@@ -1520,6 +1520,13 @@ fn mobile_settings_status_and_permission_commands_fail_closed_on_desktop() {
     .expect("typed safe-area insets");
     assert_eq!(insets, swarm_ipc::mobile::SafeAreaInsetsDto::default());
 
+    let dynamic_color: swarm_ipc::mobile::DynamicColorDto = serde_json::from_value(
+        invoke(&window, "mobile_dynamic_color", json!({})).expect("dynamic color"),
+    )
+    .expect("typed dynamic color");
+    assert_eq!(dynamic_color, swarm_ipc::mobile::DynamicColorDto::default());
+    assert!(!dynamic_color.available);
+
     let error = invoke(
         &window,
         "mobile_request_permission",

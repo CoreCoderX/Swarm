@@ -2942,3 +2942,77 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: T7.2 slice (d) system dynamic color (system palette bridge on API 31+,
   sanitized Rust/TS mapping, UI CSS variable overrides with theme/AMOLED
   fallbacks, tests, docs).
+
+## 2027-01-01 00:18 - T7.2 mobile UX slice (d): system dynamic color - In progress
+- Last job done: implemented T7.2 slice (d) across the Android plugin, the
+  shell, the mobile controller, and the UI. Added `SwarmDynamicColor.kt`,
+  which reads Android 14+ (API 34) `android.R.color.system_*_light`/`*_dark`
+  role resources (31 roles on API 34-36), derives the six roles missing from
+  that resource set (`inverseSurface`, `inverseOnSurface`, `inversePrimary`,
+  `surfaceTint`, `shadow`, `scrim`), logs only `system_color_unavailable` on
+  lookup failure, and reports unavailable below API 34 where only raw tone
+  palettes exist. `PlatformPlugin.getDynamicColor` is a Rust-only Tauri
+  command. Added `DynamicColor`/`DynamicColorScheme` bridge models whose
+  `sanitized()` requires `available: true` plus complete `#rrggbb` values for
+  all 37 roles in both schemes, normalizes to lowercase, and discards the
+  whole palette on any gap; `Platform::dynamic_color` returns the unavailable
+  default off Android. Added `DynamicColorDto`/`DynamicColorSchemeDto`,
+  `MobilePlatform::dynamic_color`, `MobileCommand::DynamicColor`,
+  `MobileController::dynamic_color()`, and the `mobile_dynamic_color` IPC
+  command (command 74, 74 registered total); platform errors are logged via
+  `platform_error_rule` and fall back to unavailable. Regenerated the
+  TypeScript bindings (`just bindings`) and added `getDynamicColor()` plus
+  an unavailable mock response. Added `theme/dynamicColor.ts` and
+  `dynamicColor.test.ts`: validates every `COLOR_ROLES` role, maps camelCase
+  roles to `--md-sys-color-*`, selects light/dark/AMOLED schemes (AMOLED
+  forces the eight surface-family roles to `THEME_COLORS.amoled` values),
+  applies or removes only owned properties on `document.documentElement`,
+  and watches mount/`visibilitychange` with coalesced refreshes, failure
+  retention, and late-response suppression. Added `DynamicColorStore` and
+  wired `(app)/+layout.svelte` (`onMount` watcher, `$effect` keyed on
+  `appearance.current.theme`, teardown cleanup). Updated ADR-0003,
+  architecture 20.4, threat model, changelog, and progress docs.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {SwarmDynamicColor.kt,PlatformPlugin.kt}`,
+  `plugins/platform-android/src/{model.rs,lib.rs}`,
+  `crates/swarm-ipc/src/{mobile.rs,lib.rs}`,
+  `apps/app/src-tauri/src/{mobile.rs,ipc.rs}`,
+  `apps/app/src-tauri/tests/ipc_roundtrip.rs`,
+  `apps/app/ui/src/lib/theme/{dynamicColor.ts,dynamicColor.test.ts}`,
+  `apps/app/ui/src/lib/state/dynamicColor.svelte.ts`,
+  `apps/app/ui/src/lib/ipc/{index.ts,index.test.ts,mock.ts,mock.test.ts,bindings.ts}`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; narrow `cargo clippy -p
+  tauri-plugin-platform-android -p swarm-ipc -p swarm-app --all-targets
+  --all-features -j 2 -- -D warnings` exit 0; `tauri-plugin-platform-android`
+  tests 22 passed (3 new model tests); `swarm-ipc` tests 53 passed (1 new DTO
+  test); `swarm-app` lib tests 68 passed (1 new controller test covering
+  sanitization, malformed payload, platform failure fallback, recovery, and
+  shutdown) and `ipc_roundtrip` 18 passed (desktop fallback asserts
+  `mobile_dynamic_color` returns the unavailable DTO); `apps/app/ui` Vitest
+  38 files / 345 passed (10 new `dynamicColor.test.ts` tests plus IPC
+  command/mock coverage); root `pnpm typecheck` 0 errors / 0 warnings; root
+  `pnpm lint` exit 0; `pnpm format:check` clean; production UI build OK (31
+  files checked, no mock IPC markers); `just bindings-check` OK (230 binding
+  lines added); `just hygiene` OK (436 files); `just secrets` OK (575 files);
+  `just ui-tokens-check` OK (3 generated files up to date); Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin --offline --no-daemon`
+  BUILD SUCCESSFUL. No untracked `.gradle/` caches under the plugin android
+  directories.
+- Not verified: real-device Material You palettes, wallpaper-driven palette
+  changes, API 34-36 derived secondary roles, and the Android 12-13 (API
+  31-33) seed-palette fallback remain **Needs human verification** (no
+  emulator/device run for this slice; emulator smoke tests are T7.3). No full
+  `tauri android build` APK was rerun for this slice. TASK.md T7.2 remains In
+  progress; slice (e) Media3 on-screen subtitle cues is not started;
+  T7.3-T7.4 are not started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; local Kotlin/Rust/TS/Svelte sources
+  listed above; SDK `android.jar` role resources (API 33-37); `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (e) Media3 on-screen subtitle cues (render sanitized,
+  bounded plain-text cues over the Android player surface, clear on stop,
+  tests, docs).

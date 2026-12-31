@@ -14,6 +14,7 @@ import {
   downloadSearchResult,
   formatError,
   getAppPlatform,
+  getDynamicColor,
   getMobileStatus,
   getSafeAreaInsets,
   getSearchProviders,
@@ -555,6 +556,11 @@ describe("dev mock IPC", () => {
     });
 
     await expect(getSafeAreaInsets()).resolves.toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    await expect(getDynamicColor()).resolves.toEqual({
+      available: false,
+      light: null,
+      dark: null,
+    });
 
     await expect(requestMobilePermission("notifications")).rejects.toMatchObject({
       code: "mobile_unsupported",

@@ -22,6 +22,7 @@
   import { i18n, t } from "#lib/i18n/index.svelte.ts";
   import {
     getAppPlatform,
+    getDynamicColor,
     getSettings,
     setDesktopLabels,
     toAppError,
@@ -29,10 +30,12 @@
   } from "#lib/ipc/index.ts";
   import { viewport } from "#lib/layout/viewport.svelte.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
+  import { dynamicColor } from "#lib/state/dynamicColor.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
   import { externalSources, supportsExternalSources } from "#lib/state/externalSources.svelte.ts";
   import { playback } from "#lib/state/playback.svelte.ts";
   import { applyPersistedAppearance, persistAppearance } from "#lib/state/uiAppearance.ts";
+  import { applyDynamicColor, watchDynamicColor } from "#lib/theme/dynamicColor.ts";
 
   const { children } = $props();
 
@@ -43,6 +46,14 @@
 
   $effect(() => {
     applyDesignAttributes(document.documentElement, appearance.current);
+  });
+
+  $effect(() => {
+    const theme = appearance.current.theme;
+    applyDynamicColor(document.documentElement, dynamicColor.current, theme);
+    return () => {
+      applyDynamicColor(document.documentElement, null, theme);
+    };
   });
 
   $effect(() => {
@@ -67,6 +78,9 @@
   onMount(() => {
     let cancelled = false;
     void playback.start();
+    const stopDynamicColor = watchDynamicColor(window, getDynamicColor, (selection) => {
+      dynamicColor.set(selection);
+    });
     void getAppPlatform()
       .then((value) => {
         if (cancelled) {
@@ -95,6 +109,7 @@
       });
     return () => {
       cancelled = true;
+      stopDynamicColor();
       externalSources.stop();
       playback.stop();
     };

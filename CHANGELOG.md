@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile UX (Phase 7, T7.2 slice d - system dynamic color): Android
+  14+ Material You system role colors (`android.R.color.system_*_light` and
+  `*_dark`, with six secondary roles derived deterministically) are read
+  through the Rust-only `getDynamicColor` plugin command; platforms below
+  API 34 report unavailable so the seed palette remains. The `DynamicColor` /
+  `DynamicColorScheme` bridge models and `dynamicColor` platform method
+  require `available: true` and complete valid `#rrggbb` values for all 37
+  roles in both schemes, lowercasing hex values and discarding partial or
+  malformed palettes. The new `mobile_dynamic_color` IPC command (command 74)
+  returns the unavailable DTO on desktop, when the controller is absent, on
+  Android below 14, or on failure. The UI re-validates every design-system
+  role, applies `--md-sys-color-*` overrides on the document root for the
+  selected theme (light uses the light scheme, dark the dark scheme, AMOLED
+  the dark scheme with the eight surface-family roles kept at the generated
+  AMOLED black values), refreshes the read on visibility changes with
+  coalesced requests, and clears its overrides when unavailable or torn
+  down. Real-device Material You palettes, wallpaper changes, and the
+  Android 12-13 fallback remain **Needs human verification**.
 - Android mobile UX (Phase 7, T7.2 slice c - share-sheet and `magnet:` intent
   handling): the platform plugin's bounded native intake
   (`SwarmExternalIntents`) captures the cold launch intent once per process and

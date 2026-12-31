@@ -1394,3 +1394,67 @@ target_os = "linux"))`), not for Android.
   content-provider reads, and the on-device Add Torrent flow remain **Needs
   human verification**; no full `tauri android build` APK was rerun for this
   slice (emulator smoke tests are T7.3).
+
+### 20.4 System dynamic color (slice d)
+
+- **Platform palette:** `SwarmDynamicColor.kt` reads the Material You system
+  role colors (`android.R.color.system_*_light` and `*_dark`) on Android 14
+  and newer (API 34, `Build.VERSION_CODES.UPSIDE_DOWN_CAKE`). API 34-36
+  publish 31 role resources; the six secondary roles are derived
+  deterministically (`inverseSurface` from `onSurface`, `inverseOnSurface`
+  from `surface`, `inversePrimary` from `primaryContainer`, `surfaceTint` from
+  `primary`, and `shadow`/`scrim` as `#000000`). Releases below API 34 only
+  expose raw tone palettes, not role colors, so they report
+  `{available:false, light:null, dark:null}` and the UI keeps the seed
+  palette. Unresolvable resources log the stable token
+  `system_color_unavailable` and degrade to unavailable. The plugin command
+  `getDynamicColor` (Tauri `@Command`, reachable only from Rust) returns the
+  light and dark schemes as `#RRGGBB` strings for the 37 camelCase roles.
+- **Bridge validation:** `DynamicColor`/`DynamicColorScheme` in
+  `plugins/platform-android/src/model.rs` mirror that payload with serde
+  defaults. `DynamicColor::sanitized` accepts a palette only when `available`
+  is true and every role in both schemes is a valid `#rrggbb` value,
+  lowercasing hex digits; any missing or malformed role discards the whole
+  palette as unavailable so partial system colors never reach CSS.
+  `Platform::dynamic_color` calls the plugin on Android and returns the
+  unavailable default on other targets.
+- **Shell and IPC:** `swarm-ipc` gains `DynamicColorDto` and
+  `DynamicColorSchemeDto` (camelCase, deny unknown fields, defaults).
+  `MobilePlatform::dynamic_color` is handled by the controller actor
+  (`MobileCommand::DynamicColor`); platform errors log via
+  `platform_error_rule` and fall back to the unavailable DTO. The
+  `mobile_dynamic_color` command (command 74 of 74) returns the unavailable
+  DTO on desktop, when the mobile controller is absent, and on Android below
+  14 or on failure; `apps/app/ui/src/lib/ipc/index.ts` exposes
+  `getDynamicColor()` and the mock returns unavailable. Bindings were
+  regenerated (`just bindings`).
+- **UI application:** `apps/app/ui/src/lib/theme/dynamicColor.ts` validates
+  the payload against all 37 `COLOR_ROLES` exported by `@swarm/ui`, maps each
+  role to its `--md-sys-color-*` custom property, and writes or removes only
+  those properties on `document.documentElement`. Light uses the light
+  scheme, dark uses the dark scheme, and AMOLED uses the dark scheme while
+  forcing the eight surface-family roles (`background`, `surface`,
+  `surfaceDim`, `surfaceContainerLowest`, `surfaceContainerLow`,
+  `surfaceContainer`, `surfaceContainerHigh`, and `surfaceContainerHighest`)
+  to the generated `THEME_COLORS.amoled` values.
+  `watchDynamicColor` reads on mount and on `visibilitychange`, coalesces
+  overlapping refreshes, keeps the last palette when a read fails, and
+  ignores late responses after teardown. `DynamicColorStore` holds the active
+  selection; `(app)/+layout.svelte` starts the watcher in `onMount` and an
+  `$effect` keyed on `appearance.current.theme` applies the palette and clears
+  it on teardown/theme change.
+- **Verification (slice d):** `tauri-plugin-platform-android` 22 tests pass (3
+  new dynamic-color model tests); `swarm-ipc` 53 tests pass (1 new DTO test);
+  `swarm-app` 68 lib tests pass (1 new controller test covering sanitization,
+  failure fallback, recovery, and shutdown) and 18 `ipc_roundtrip` tests pass
+  (existing desktop-fallback test asserts `mobile_dynamic_color` returns the
+  unavailable DTO); `apps/app/ui` 38 files/345 tests pass (new
+  `dynamicColor.test.ts` plus IPC mock/command coverage); root typecheck,
+  ESLint, Prettier, and production build pass (31 files, no mock IPC
+  markers); `just bindings-check`, `just hygiene` (436 files), `just secrets`
+  (575 files), and `just ui-tokens-check` pass; narrow clippy with
+  `-D warnings` and `cargo fmt --check` are clean; Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin --offline --no-daemon`
+  succeeds. Real-device Material You palettes, live wallpaper changes, and
+  API 33 fallback remain **Needs human verification** (emulator smoke tests
+  are T7.3); no full `tauri android build` APK was rerun for this slice.

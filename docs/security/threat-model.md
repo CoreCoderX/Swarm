@@ -206,6 +206,22 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.2 slice (d) system dynamic color (ADR-0003):** Android 14+ system
+  Material role colors are read read-only through `SwarmDynamicColor` and
+  returned by the Rust-only `getDynamicColor` plugin command as opaque
+  `#RRGGBB` strings; no user text, wallpaper image, or device identifier is
+  read or logged, and failures log only the stable token
+  `system_color_unavailable`. Rust validates that all 37 roles in both light
+  and dark schemes are well-formed `#rrggbb` values and lowercases them,
+  discarding the whole palette on any gap so malformed platform data can
+  never reach the DOM. `mobile_dynamic_color` (IPC command 74) returns an
+  unavailable DTO on desktop, on Android below 14, and on failure, and only
+  `apps/app/ui/src/lib/ipc/index.ts` calls it. The UI re-validates every
+  design-system role, writes only the `--md-sys-color-*` custom properties on
+  the document root (AMOLED surface roles use the generated token values),
+  and keeps the generated seed palette when unavailable. Real-device
+  wallpaper-driven palette changes and the Android 12-13 fallback remain
+  **Needs human verification**.
 - **T7.2 slice (c) share-sheet and `magnet:` intents (ADR-0003):** The
   generated activity accepts `VIEW` `magnet:` links and `SEND` `text/plain`
   shares alongside the existing `.torrent` file associations. Native intake

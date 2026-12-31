@@ -804,3 +804,44 @@ Reading of these numbers:
   recents relaunch flags, content-provider streams, and the Add Torrent flow on
   device remain **Needs human verification**. Dynamic color and Media3 cue
   rendering are the remaining T7.2 slices.
+
+### Slice (d): system dynamic color
+
+- **Platform palette.** `SwarmDynamicColor.kt` reads the system role colors
+  `android.R.color.system_<role>_light` and `system_<role>_dark` on Android 14+
+  (API 34, `UPSIDE_DOWN_CAKE`); releases below API 34 expose only raw tone
+  palettes and return `{available:false, light:null, dark:null}` so the seed
+  palette stays active. API 34-36 publish 31 role resources, so the six
+  remaining roles are derived deterministically: `inverseSurface` from
+  `onSurface`, `inverseOnSurface` from `surface`, `inversePrimary` from
+  `primaryContainer`, `surfaceTint` from `primary`, and `shadow`/`scrim` as
+  `#000000`. Resource lookups are guarded, log only the stable token
+  `system_color_unavailable` on failure, and degrade to unavailable. The
+  `getDynamicColor` plugin command has no JavaScript exposure.
+- **Bridge validation.** `DynamicColor`/`DynamicColorScheme` mirror the
+  payload in camelCase with serde defaults; `DynamicColor::sanitized` requires
+  `available: true` and a complete valid `#rrggbb` value for all 37 roles in
+  both schemes, normalizing to lowercase and discarding the entire palette on
+  any missing or malformed role. `Platform::dynamic_color` calls the plugin on
+  Android and returns the unavailable default elsewhere.
+- **Shell and IPC.** `swarm-ipc` adds `DynamicColorDto` /
+  `DynamicColorSchemeDto`; `MobilePlatform::dynamic_color` is served by the
+  controller actor and logs platform failures through `platform_error_rule`
+  while returning the unavailable DTO. `mobile_dynamic_color` is registered
+  as IPC command 74 (74 total) and returns unavailable on desktop, without a
+  controller, on Android below 14, or on failure. Bindings are regenerated.
+- **UI mapping and lifecycle.** `apps/app/ui/src/lib/theme/dynamicColor.ts`
+  validates every `COLOR_ROLES` entry from `@swarm/ui`, maps roles to
+  `--md-sys-color-*` properties on `document.documentElement`, and overrides
+  only those properties. `light` uses the light scheme, `dark` the dark
+  scheme, and `amoled` the dark scheme with the eight surface-family roles
+  forced to `THEME_COLORS.amoled` values. `watchDynamicColor` reads on mount
+  and `visibilitychange`, coalesces overlapping refreshes, ignores responses
+  after teardown, and keeps the last palette on failure. The app shell layout
+  applies the palette in an `$effect` keyed on `appearance.current.theme` and
+  clears it on teardown; the mock bridge reports unavailable.
+- **Limits.** Kotlin/Rust/TS boundaries are compiled and covered by host tests;
+  no device or emulator run was performed for this slice. Real Material You
+  palettes, wallpaper-driven changes, and the Android 12-13 fallback remain
+  **Needs human verification**. Media3 on-screen cue rendering is the
+  remaining T7.2 slice.

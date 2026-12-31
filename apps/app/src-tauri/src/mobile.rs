@@ -21,18 +21,18 @@ use swarm_core::{
 };
 use swarm_domain::AppError;
 use swarm_ipc::mobile::{
-    MobileBatteryDto, MobileForegroundDto, MobileNetworkDto, MobilePermissionDto,
-    MobilePermissionStateDto, MobilePermissionsDto, MobileStatusDto, MobileStorageDto,
-    MobileTransportDto, RULE_MOBILE_CONTROLLER, RULE_MOBILE_NOT_ANDROID,
-    RULE_MOBILE_PERMISSION_BUSY, RULE_MOBILE_PERMISSION_REJECTED, RULE_MOBILE_PLATFORM,
-    SafeAreaInsetsDto, blocker_to_dto, mobile_permission_failed, mobile_unavailable,
-    mobile_unsupported,
+    DynamicColorDto, DynamicColorSchemeDto, MobileBatteryDto, MobileForegroundDto,
+    MobileNetworkDto, MobilePermissionDto, MobilePermissionStateDto, MobilePermissionsDto,
+    MobileStatusDto, MobileStorageDto, MobileTransportDto, RULE_MOBILE_CONTROLLER,
+    RULE_MOBILE_NOT_ANDROID, RULE_MOBILE_PERMISSION_BUSY, RULE_MOBILE_PERMISSION_REJECTED,
+    RULE_MOBILE_PLATFORM, SafeAreaInsetsDto, blocker_to_dto, mobile_permission_failed,
+    mobile_unavailable, mobile_unsupported,
 };
 use tauri::Runtime;
 use tauri_plugin_platform_android::{
-    BatteryStatus, ExternalIntent, ForegroundRequest, NetworkStatus, NetworkTransport,
-    PermissionState, PermissionStates, Platform, PlatformError, SafeAreaInsets, ServiceState,
-    StorageInfo,
+    BatteryStatus, DynamicColor, DynamicColorScheme, ExternalIntent, ForegroundRequest,
+    NetworkStatus, NetworkTransport, PermissionState, PermissionStates, Platform, PlatformError,
+    SafeAreaInsets, ServiceState, StorageInfo,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -85,6 +85,8 @@ pub(crate) trait MobilePlatform: Send + Sync {
     fn stop_foreground(&self) -> PlatformFuture<'_, ServiceState>;
     /// System bar and display cutout insets in CSS pixels.
     fn safe_area_insets(&self) -> PlatformFuture<'_, SafeAreaInsets>;
+    /// Android system dynamic-color roles for the light and dark schemes.
+    fn dynamic_color(&self) -> PlatformFuture<'_, DynamicColor>;
     /// Drains external sources delivered through Android intents.
     fn take_external_intents(&self) -> PlatformFuture<'_, Vec<ExternalIntent>>;
 }
@@ -133,6 +135,10 @@ impl<R: Runtime> MobilePlatform for Platform<R> {
         Box::pin(async move { Platform::safe_area_insets(self).await })
     }
 
+    fn dynamic_color(&self) -> PlatformFuture<'_, DynamicColor> {
+        Box::pin(async move { Platform::dynamic_color(self).await })
+    }
+
     fn take_external_intents(&self) -> PlatformFuture<'_, Vec<ExternalIntent>> {
         Box::pin(async move { Platform::take_external_intents(self).await })
     }
@@ -147,6 +153,68 @@ fn safe_area_insets_to_dto(insets: SafeAreaInsets) -> SafeAreaInsetsDto {
         right: insets.right,
         bottom: insets.bottom,
         left: insets.left,
+    }
+}
+
+/// Converts a validated platform color scheme into its wire DTO.
+#[must_use]
+fn dynamic_color_scheme_to_dto(scheme: DynamicColorScheme) -> DynamicColorSchemeDto {
+    DynamicColorSchemeDto {
+        primary: scheme.primary,
+        on_primary: scheme.on_primary,
+        primary_container: scheme.primary_container,
+        on_primary_container: scheme.on_primary_container,
+        secondary: scheme.secondary,
+        on_secondary: scheme.on_secondary,
+        secondary_container: scheme.secondary_container,
+        on_secondary_container: scheme.on_secondary_container,
+        tertiary: scheme.tertiary,
+        on_tertiary: scheme.on_tertiary,
+        tertiary_container: scheme.tertiary_container,
+        on_tertiary_container: scheme.on_tertiary_container,
+        error: scheme.error,
+        on_error: scheme.on_error,
+        error_container: scheme.error_container,
+        on_error_container: scheme.on_error_container,
+        background: scheme.background,
+        on_background: scheme.on_background,
+        surface: scheme.surface,
+        on_surface: scheme.on_surface,
+        surface_variant: scheme.surface_variant,
+        on_surface_variant: scheme.on_surface_variant,
+        surface_dim: scheme.surface_dim,
+        surface_bright: scheme.surface_bright,
+        surface_container_lowest: scheme.surface_container_lowest,
+        surface_container_low: scheme.surface_container_low,
+        surface_container: scheme.surface_container,
+        surface_container_high: scheme.surface_container_high,
+        surface_container_highest: scheme.surface_container_highest,
+        outline: scheme.outline,
+        outline_variant: scheme.outline_variant,
+        inverse_surface: scheme.inverse_surface,
+        inverse_on_surface: scheme.inverse_on_surface,
+        inverse_primary: scheme.inverse_primary,
+        shadow: scheme.shadow,
+        scrim: scheme.scrim,
+        surface_tint: scheme.surface_tint,
+    }
+}
+
+/// Converts platform dynamic-color roles into their wire DTO, failing closed
+/// to an unavailable payload when either scheme is missing or malformed.
+#[must_use]
+fn dynamic_color_to_dto(color: DynamicColor) -> DynamicColorDto {
+    let color = color.sanitized();
+    if !color.available {
+        return DynamicColorDto::default();
+    }
+    match (color.light, color.dark) {
+        (Some(light), Some(dark)) => DynamicColorDto {
+            available: true,
+            light: Some(dynamic_color_scheme_to_dto(light)),
+            dark: Some(dynamic_color_scheme_to_dto(dark)),
+        },
+        _ => DynamicColorDto::default(),
     }
 }
 
@@ -513,6 +581,9 @@ enum MobileCommand {
     SafeAreaInsets {
         reply: oneshot::Sender<SafeAreaInsetsDto>,
     },
+    DynamicColor {
+        reply: oneshot::Sender<DynamicColorDto>,
+    },
     Resumed,
     Shutdown {
         reply: oneshot::Sender<()>,
@@ -605,6 +676,22 @@ impl MobileController {
             .is_err()
         {
             return SafeAreaInsetsDto::default();
+        }
+        response.await.unwrap_or_default()
+    }
+
+    /// Returns the Android system dynamic-color roles, or an unavailable
+    /// payload when the actor has stopped, the platform rejects the query, or
+    /// the reported palette is incomplete or malformed.
+    pub async fn dynamic_color(&self) -> DynamicColorDto {
+        let (reply, response) = oneshot::channel();
+        if self
+            .commands
+            .send(MobileCommand::DynamicColor { reply })
+            .await
+            .is_err()
+        {
+            return DynamicColorDto::default();
         }
         response.await.unwrap_or_default()
     }
@@ -813,6 +900,21 @@ impl MobileActor {
                     }
                 };
                 let _ = reply.send(insets);
+                false
+            }
+            MobileCommand::DynamicColor { reply } => {
+                let color = match self.platform.dynamic_color().await {
+                    Ok(color) => dynamic_color_to_dto(color),
+                    Err(error) => {
+                        let rule = platform_error_rule(&error);
+                        warn!(
+                            operation = "mobile_shell",
+                            rule, "system dynamic-color query failed; keeping the seed palette"
+                        );
+                        DynamicColorDto::default()
+                    }
+                };
+                let _ = reply.send(color);
                 false
             }
             MobileCommand::Resumed => {
@@ -1436,6 +1538,8 @@ mod tests {
         permission_states_failure: bool,
         safe_area_insets: SafeAreaInsets,
         safe_area_insets_failure: bool,
+        dynamic_color: DynamicColor,
+        dynamic_color_failure: bool,
         stop_failure: bool,
         permission_gate: Option<Arc<tokio::sync::Notify>>,
         actions: Vec<String>,
@@ -1511,6 +1615,8 @@ mod tests {
                 permission_states_failure: false,
                 safe_area_insets: SafeAreaInsets::default(),
                 safe_area_insets_failure: false,
+                dynamic_color: DynamicColor::default(),
+                dynamic_color_failure: false,
                 stop_failure: false,
                 permission_gate: None,
                 actions: Vec::new(),
@@ -1566,6 +1672,14 @@ mod tests {
 
         fn set_safe_area_insets_failure(&self, failure: bool) {
             self.state().safe_area_insets_failure = failure;
+        }
+
+        fn set_dynamic_color(&self, color: DynamicColor) {
+            self.state().dynamic_color = color;
+        }
+
+        fn set_dynamic_color_failure(&self, failure: bool) {
+            self.state().dynamic_color_failure = failure;
         }
 
         fn set_request_behavior(&self, behavior: PermissionRequestBehavior) {
@@ -1817,6 +1931,20 @@ mod tests {
                     })
                 } else {
                     Ok(state.safe_area_insets)
+                }
+            })
+        }
+
+        fn dynamic_color(&self) -> PlatformFuture<'_, DynamicColor> {
+            Box::pin(async move {
+                let state = self.state();
+                if state.dynamic_color_failure {
+                    Err(PlatformError::Invoke {
+                        command: "getDynamicColor",
+                        message: "CANARY-PLATFORM-TEXT".into(),
+                    })
+                } else {
+                    Ok(state.dynamic_color.clone())
                 }
             })
         }
@@ -2516,6 +2644,100 @@ mod tests {
             controller.safe_area_insets().await,
             SafeAreaInsetsDto::default()
         );
+    }
+
+    const DYNAMIC_COLOR_ROLES: [&str; 37] = [
+        "primary",
+        "onPrimary",
+        "primaryContainer",
+        "onPrimaryContainer",
+        "secondary",
+        "onSecondary",
+        "secondaryContainer",
+        "onSecondaryContainer",
+        "tertiary",
+        "onTertiary",
+        "tertiaryContainer",
+        "onTertiaryContainer",
+        "error",
+        "onError",
+        "errorContainer",
+        "onErrorContainer",
+        "background",
+        "onBackground",
+        "surface",
+        "onSurface",
+        "surfaceVariant",
+        "onSurfaceVariant",
+        "surfaceDim",
+        "surfaceBright",
+        "surfaceContainerLowest",
+        "surfaceContainerLow",
+        "surfaceContainer",
+        "surfaceContainerHigh",
+        "surfaceContainerHighest",
+        "outline",
+        "outlineVariant",
+        "inverseSurface",
+        "inverseOnSurface",
+        "inversePrimary",
+        "shadow",
+        "scrim",
+        "surfaceTint",
+    ];
+
+    fn dynamic_color_fixture(light: &str, dark: &str) -> DynamicColor {
+        let scheme = |hex: &str| {
+            serde_json::Value::Object(
+                DYNAMIC_COLOR_ROLES
+                    .iter()
+                    .map(|role| ((*role).to_owned(), serde_json::json!(hex)))
+                    .collect(),
+            )
+        };
+        serde_json::from_value(serde_json::json!({
+            "available": true,
+            "light": scheme(light),
+            "dark": scheme(dark),
+        }))
+        .expect("dynamic color fixture deserializes")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dynamic_color_is_sanitized_and_falls_back_when_unavailable_or_failed() {
+        let platform = FakePlatform::new();
+        let core = FakeCore::new(settings(false, false), work(0, 0, 0));
+        let controller = spawn_controller(&platform, &core);
+        assert_eq!(controller.dynamic_color().await, DynamicColorDto::default());
+
+        platform.set_dynamic_color(dynamic_color_fixture("#AABBCC", "#ddeeff"));
+        let color = controller.dynamic_color().await;
+        assert!(color.available);
+        let light = color.light.as_ref().expect("light scheme");
+        assert_eq!(light.primary, "#aabbcc");
+        assert_eq!(light.surface_container_highest, "#aabbcc");
+        assert_eq!(light.surface_tint, "#aabbcc");
+        let dark = color.dark.as_ref().expect("dark scheme");
+        assert_eq!(dark.on_primary_container, "#ddeeff");
+
+        platform.set_dynamic_color(DynamicColor {
+            available: true,
+            light: Some(DynamicColorScheme::default()),
+            dark: Some(DynamicColorScheme::default()),
+        });
+        assert_eq!(controller.dynamic_color().await, DynamicColorDto::default());
+
+        platform.set_dynamic_color_failure(true);
+        assert_eq!(controller.dynamic_color().await, DynamicColorDto::default());
+        let status = controller.status().await.expect("controller still answers");
+        assert!(status.supported);
+
+        platform.set_dynamic_color_failure(false);
+        platform.set_dynamic_color(dynamic_color_fixture("#112233", "#445566"));
+        assert!(controller.dynamic_color().await.available);
+
+        controller.shutdown().await;
+        assert_eq!(controller.dynamic_color().await, DynamicColorDto::default());
     }
 
     #[tokio::test(start_paused = true)]

@@ -440,6 +440,18 @@ export const commands = {
 	 */
 	mobileSafeAreaInsets: (options?: InvokeOptions) => __TAURI_INVOKE<SafeAreaInsetsDto_Serialize>("mobile_safe_area_insets", undefined, options),
 	/**
+	 * Returns the Android Material You system dynamic-color roles.
+	 * 
+	 * Returns an unavailable payload on desktop, on Android releases before 14,
+	 * and when the platform palette is unavailable or malformed, so the UI can
+	 * call it unconditionally and keep the seed palette as its fallback.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the mobile controller error envelope when startup failed.
+	 */
+	mobileDynamicColor: (options?: InvokeOptions) => __TAURI_INVOKE<DynamicColorDto_Serialize>("mobile_dynamic_color", undefined, options),
+	/**
 	 * Returns the application version and bundled third-party license notices.
 	 * 
 	 * The notices are compiled from the generated report so an installed build
@@ -965,6 +977,224 @@ export type DesktopSettingsDto = {
 	startOnLogin: boolean,
 	/**  Whether closing the main window hides it to the tray instead of exiting. */
 	hideToTrayOnClose: boolean,
+};
+
+/**
+ *  Android system dynamic-color roles returned by `mobile_dynamic_color`.
+ * 
+ *  `available` is false on desktop, on Android releases before 14, and when
+ *  the palette is unavailable or failed validation; the UI keeps the default
+ *  seed palette in that case.
+ */
+export type DynamicColorDto = DynamicColorDto_Serialize | DynamicColorDto_Deserialize;
+
+/**
+ *  Android system dynamic-color roles returned by `mobile_dynamic_color`.
+ * 
+ *  `available` is false on desktop, on Android releases before 14, and when
+ *  the palette is unavailable or failed validation; the UI keeps the default
+ *  seed palette in that case.
+ */
+export type DynamicColorDto_Deserialize = {
+	/**  Whether both system schemes are present and valid. */
+	available?: boolean,
+	/**  Roles for the system light scheme. */
+	light?: DynamicColorSchemeDto_Deserialize | null,
+	/**  Roles for the system dark scheme. */
+	dark?: DynamicColorSchemeDto_Deserialize | null,
+};
+
+/**
+ *  Android system dynamic-color roles returned by `mobile_dynamic_color`.
+ * 
+ *  `available` is false on desktop, on Android releases before 14, and when
+ *  the palette is unavailable or failed validation; the UI keeps the default
+ *  seed palette in that case.
+ */
+export type DynamicColorDto_Serialize = {
+	/**  Whether both system schemes are present and valid. */
+	available: boolean,
+	/**  Roles for the system light scheme. */
+	light: DynamicColorSchemeDto_Serialize | null,
+	/**  Roles for the system dark scheme. */
+	dark: DynamicColorSchemeDto_Serialize | null,
+};
+
+/**
+ *  Color roles for one Android system dynamic-color scheme.
+ * 
+ *  Each role is a lowercase `#rrggbb` RGB value taken from the platform's
+ *  Material You system palette and validated by the shell. The camelCase role
+ *  names match the design-system color-role names.
+ */
+export type DynamicColorSchemeDto = DynamicColorSchemeDto_Serialize | DynamicColorSchemeDto_Deserialize;
+
+/**
+ *  Color roles for one Android system dynamic-color scheme.
+ * 
+ *  Each role is a lowercase `#rrggbb` RGB value taken from the platform's
+ *  Material You system palette and validated by the shell. The camelCase role
+ *  names match the design-system color-role names.
+ */
+export type DynamicColorSchemeDto_Deserialize = {
+	/**  Primary accent role. */
+	primary?: string,
+	/**  Content color placed on `primary`. */
+	onPrimary?: string,
+	/**  Primary container role. */
+	primaryContainer?: string,
+	/**  Content color placed on `primary_container`. */
+	onPrimaryContainer?: string,
+	/**  Secondary accent role. */
+	secondary?: string,
+	/**  Content color placed on `secondary`. */
+	onSecondary?: string,
+	/**  Secondary container role. */
+	secondaryContainer?: string,
+	/**  Content color placed on `secondary_container`. */
+	onSecondaryContainer?: string,
+	/**  Tertiary accent role. */
+	tertiary?: string,
+	/**  Content color placed on `tertiary`. */
+	onTertiary?: string,
+	/**  Tertiary container role. */
+	tertiaryContainer?: string,
+	/**  Content color placed on `tertiary_container`. */
+	onTertiaryContainer?: string,
+	/**  Error accent role. */
+	error?: string,
+	/**  Content color placed on `error`. */
+	onError?: string,
+	/**  Error container role. */
+	errorContainer?: string,
+	/**  Content color placed on `error_container`. */
+	onErrorContainer?: string,
+	/**  Background role behind surfaces. */
+	background?: string,
+	/**  Content color placed on `background`. */
+	onBackground?: string,
+	/**  Default surface role. */
+	surface?: string,
+	/**  Content color placed on `surface`. */
+	onSurface?: string,
+	/**  Alternate surface variant role. */
+	surfaceVariant?: string,
+	/**  Content color placed on `surface_variant`. */
+	onSurfaceVariant?: string,
+	/**  Dimmed surface role. */
+	surfaceDim?: string,
+	/**  Bright surface role. */
+	surfaceBright?: string,
+	/**  Lowest surface container role. */
+	surfaceContainerLowest?: string,
+	/**  Low surface container role. */
+	surfaceContainerLow?: string,
+	/**  Default surface container role. */
+	surfaceContainer?: string,
+	/**  High surface container role. */
+	surfaceContainerHigh?: string,
+	/**  Highest surface container role. */
+	surfaceContainerHighest?: string,
+	/**  Outline role. */
+	outline?: string,
+	/**  Variant outline role. */
+	outlineVariant?: string,
+	/**  Inverse surface role. */
+	inverseSurface?: string,
+	/**  Content color placed on `inverse_surface`. */
+	inverseOnSurface?: string,
+	/**  Inverse primary role. */
+	inversePrimary?: string,
+	/**  Shadow role. */
+	shadow?: string,
+	/**  Scrim role. */
+	scrim?: string,
+	/**  Surface tint role. */
+	surfaceTint?: string,
+};
+
+/**
+ *  Color roles for one Android system dynamic-color scheme.
+ * 
+ *  Each role is a lowercase `#rrggbb` RGB value taken from the platform's
+ *  Material You system palette and validated by the shell. The camelCase role
+ *  names match the design-system color-role names.
+ */
+export type DynamicColorSchemeDto_Serialize = {
+	/**  Primary accent role. */
+	primary: string,
+	/**  Content color placed on `primary`. */
+	onPrimary: string,
+	/**  Primary container role. */
+	primaryContainer: string,
+	/**  Content color placed on `primary_container`. */
+	onPrimaryContainer: string,
+	/**  Secondary accent role. */
+	secondary: string,
+	/**  Content color placed on `secondary`. */
+	onSecondary: string,
+	/**  Secondary container role. */
+	secondaryContainer: string,
+	/**  Content color placed on `secondary_container`. */
+	onSecondaryContainer: string,
+	/**  Tertiary accent role. */
+	tertiary: string,
+	/**  Content color placed on `tertiary`. */
+	onTertiary: string,
+	/**  Tertiary container role. */
+	tertiaryContainer: string,
+	/**  Content color placed on `tertiary_container`. */
+	onTertiaryContainer: string,
+	/**  Error accent role. */
+	error: string,
+	/**  Content color placed on `error`. */
+	onError: string,
+	/**  Error container role. */
+	errorContainer: string,
+	/**  Content color placed on `error_container`. */
+	onErrorContainer: string,
+	/**  Background role behind surfaces. */
+	background: string,
+	/**  Content color placed on `background`. */
+	onBackground: string,
+	/**  Default surface role. */
+	surface: string,
+	/**  Content color placed on `surface`. */
+	onSurface: string,
+	/**  Alternate surface variant role. */
+	surfaceVariant: string,
+	/**  Content color placed on `surface_variant`. */
+	onSurfaceVariant: string,
+	/**  Dimmed surface role. */
+	surfaceDim: string,
+	/**  Bright surface role. */
+	surfaceBright: string,
+	/**  Lowest surface container role. */
+	surfaceContainerLowest: string,
+	/**  Low surface container role. */
+	surfaceContainerLow: string,
+	/**  Default surface container role. */
+	surfaceContainer: string,
+	/**  High surface container role. */
+	surfaceContainerHigh: string,
+	/**  Highest surface container role. */
+	surfaceContainerHighest: string,
+	/**  Outline role. */
+	outline: string,
+	/**  Variant outline role. */
+	outlineVariant: string,
+	/**  Inverse surface role. */
+	inverseSurface: string,
+	/**  Content color placed on `inverse_surface`. */
+	inverseOnSurface: string,
+	/**  Inverse primary role. */
+	inversePrimary: string,
+	/**  Shadow role. */
+	shadow: string,
+	/**  Scrim role. */
+	scrim: string,
+	/**  Surface tint role. */
+	surfaceTint: string,
 };
 
 /**

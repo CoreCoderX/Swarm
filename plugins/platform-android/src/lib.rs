@@ -20,9 +20,9 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 pub use model::{
-    BatteryStatus, DeviceInfo, ExternalIntent, ExternalIntents, ForegroundRequest, LaunchConfig,
-    MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus, NetworkTransport, PermissionState,
-    PermissionStates, SafeAreaInsets, ServiceState, StorageInfo,
+    BatteryStatus, DeviceInfo, DynamicColor, DynamicColorScheme, ExternalIntent, ExternalIntents,
+    ForegroundRequest, LaunchConfig, MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus,
+    NetworkTransport, PermissionState, PermissionStates, SafeAreaInsets, ServiceState, StorageInfo,
 };
 #[cfg(target_os = "android")]
 use serde::{Deserialize, Serialize};
@@ -409,6 +409,28 @@ impl<R: Runtime> Platform<R> {
         #[cfg(not(target_os = "android"))]
         {
             Ok(SafeAreaInsets::default())
+        }
+    }
+
+    /// Android Material You system dynamic-color roles (Android 14+).
+    ///
+    /// Returns complete light and dark palettes when the platform reports
+    /// valid `#rrggbb` role values; older Android releases, malformed bridge
+    /// payloads, and non-Android targets return an unavailable payload so the
+    /// UI keeps the seed palette.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn dynamic_color(&self) -> Result<DynamicColor, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            let color: DynamicColor = self.call("getDynamicColor", ()).await?;
+            Ok(color.sanitized())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ok(DynamicColor::default())
         }
     }
 
