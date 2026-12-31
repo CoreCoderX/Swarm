@@ -1298,7 +1298,7 @@ impl MobileActor {
             },
             storage: MobileStorageDto {
                 available_bytes: available,
-                low: available.is_some_and(|bytes| bytes < LOW_STORAGE_THRESHOLD_BYTES),
+                low: available.is_none_or(|bytes| bytes < LOW_STORAGE_THRESHOLD_BYTES),
                 threshold_bytes: LOW_STORAGE_THRESHOLD_BYTES,
             },
             permissions: MobilePermissionsDto {
@@ -1537,6 +1537,7 @@ mod tests {
         update_behavior: UpdateBehavior,
         request_behavior: PermissionRequestBehavior,
         network_failure: bool,
+        storage_failure: bool,
         permission_states_failure: bool,
         safe_area_insets: SafeAreaInsets,
         safe_area_insets_failure: bool,
@@ -1615,6 +1616,7 @@ mod tests {
                 update_behavior: UpdateBehavior::Ok,
                 request_behavior: PermissionRequestBehavior::Grant,
                 network_failure: false,
+                storage_failure: false,
                 permission_states_failure: false,
                 safe_area_insets: SafeAreaInsets::default(),
                 safe_area_insets_failure: false,
@@ -1663,6 +1665,10 @@ mod tests {
 
         fn set_network_failure(&self, failure: bool) {
             self.state().network_failure = failure;
+        }
+
+        fn set_storage_failure(&self, failure: bool) {
+            self.state().storage_failure = failure;
         }
 
         fn set_permission_states_failure(&self, failure: bool) {
@@ -1785,7 +1791,16 @@ mod tests {
         }
 
         fn storage_info(&self) -> PlatformFuture<'_, StorageInfo> {
-            Box::pin(async move { Ok(self.state().storage.clone()) })
+            Box::pin(async move {
+                let state = self.state();
+                if state.storage_failure {
+                    return Err(PlatformError::Invoke {
+                        command: "getStorageInfo",
+                        message: "CANARY-PLATFORM-TEXT".into(),
+                    });
+                }
+                Ok(state.storage.clone())
+            })
         }
 
         fn permission_states(&self) -> PlatformFuture<'_, PermissionStates> {
@@ -2313,6 +2328,37 @@ mod tests {
         assert!(!status.foreground.running);
         assert_eq!(platform.action_count("start"), 1);
         assert_eq!(platform.action_count("stop"), 1);
+        controller.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn storage_failure_fails_closed_with_low_storage_until_storage_recovers() {
+        let platform = FakePlatform::new();
+        platform.set_storage_failure(true);
+        let core = FakeCore::new(settings(false, false), work(1, 1, 0));
+        let controller = spawn_controller(&platform, &core);
+        let status = controller.status().await.expect("status");
+        assert_eq!(status.blockers, vec![MobileBlockerDto::LowStorage]);
+        assert_eq!(status.storage.available_bytes, None);
+        assert!(status.storage.low);
+        assert_eq!(core.conditions().available_storage_bytes, None);
+        let request = platform.last_request().expect("start request");
+        assert_eq!(request.waiting_reason, "low_storage");
+        assert!(status.foreground.running);
+        let rendered = format!("{status:?}");
+        assert!(!rendered.contains("CANARY-PLATFORM-TEXT"));
+
+        platform.set_storage_failure(false);
+        let status = controller.refresh().await.expect("refresh");
+        assert_eq!(status.blockers, Vec::new());
+        assert_eq!(status.storage.available_bytes, Some(2_000_000_000));
+        assert!(!status.storage.low);
+        assert_eq!(
+            core.conditions().available_storage_bytes,
+            Some(2_000_000_000)
+        );
+        let request = platform.last_request().expect("update request");
+        assert_eq!(request.waiting_reason, "");
         controller.shutdown().await;
     }
 

@@ -1576,3 +1576,38 @@ restoredFromSavedState, alreadyCaptured)` is a pure decision: a cold intent
   Bindings were regenerated (`deviceIdle`, `"device_idle"`). Real-device Doze
   transitions remain **Needs human verification**; emulator `force-idle`
   coverage is part of slice d.
+
+### 21.3 Low-storage handling (slice c)
+
+- **Unknown free space fails closed:** `transfer_blockers` now emits
+  `TransferBlocker::LowStorage` when `MobileConditions.available_storage_bytes`
+  is `None` (unknown) as well as when it is below
+  `LOW_STORAGE_THRESHOLD_BYTES`. `MobileConditions::unrestricted()`, used by
+  desktop startup, sets `available_storage_bytes: Some(u64::MAX)` so desktop
+  transfers are never held back by the mobile guard, while
+  `MobileConditions::default()` keeps unknown storage and now engages the
+  low-storage gate. On Android, `bootstrap_android` starts the core with the
+  default conditions before the mobile controller receives platform facts, so
+  restored active torrents stay paused until a real free-space value arrives
+  and resume afterward if the volume is above the threshold. A
+  `getStorageInfo` failure falls back to `StorageInfo::default()`, whose
+  unknown free bytes now produce the `low_storage` blocker instead of allowing
+  writes.
+- **Status and UI:** `MobileStatusDto.storage.low` is now
+  `available.is_none_or(|bytes| bytes < threshold)` (unknown counts as an
+  active low-storage guard), while unsupported desktop status keeps
+  `low = false`. The settings screen already renders "Free space unknown
+  (threshold ...)" with the "Low storage" suffix when `low` is true, and a new
+  test covers that combination. Only the generated binding doc comment changed;
+  no DTO shape changed.
+- **Verification (slice c):** `swarm-core` mobile unit tests (12) cover the
+  unknown-storage blocker, unrestricted `Some(u64::MAX)`, and default
+  fail-closed behavior; the full `swarm-core` lib suite (105 tests, including
+  the new `startup_with_unknown_storage_keeps_restored_active_torrents_paused_until_facts_arrive`)
+  passes; `swarm-ipc` mobile tests (8) pass; `swarm-app` mobile tests (24,
+  including the new `storage_failure_fails_closed_with_low_storage_until_storage_recovers`)
+  pass; `MobileSection` tests (7, including unknown-storage rendering) and
+  `svelte-check` pass; clippy is clean on the changed crates. The core test
+  harness now establishes a known ample-storage baseline after startup so
+  tests that are not about mobile gating keep their previous behavior.
+  Real-device low-storage behavior remains **Needs human verification**.

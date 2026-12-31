@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile hardening (Phase 7, T7.3 slice c - low-storage handling):
+  unknown free storage now fails closed as an active `low_storage` transfer
+  blocker instead of bypassing the guard, while desktop conditions report
+  ample storage so desktop transfers are unaffected. On Android this keeps
+  restored active torrents paused at startup until the platform reports real
+  storage facts and causes a failed storage-info query to block rather than
+  allow writes; the mobile status marks unknown storage as low and the
+  settings screen shows the unknown-space and low-storage labels. Core policy,
+  startup/restart recovery, controller failure, and UI tests cover the new
+  behavior. Real-device low-storage verification remains pending.
 - Android mobile hardening (Phase 7, T7.3 slice b - Doze behavior): Android's
   `PowerManager.isDeviceIdleMode` is now reported as `deviceIdle` through the
   battery status bridge and mapped to a new always-on `device_idle` transfer

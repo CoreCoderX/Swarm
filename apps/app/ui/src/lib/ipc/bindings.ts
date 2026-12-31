@@ -1517,7 +1517,10 @@ export type MobileStorageDto = MobileStorageDto_Serialize | MobileStorageDto_Des
 export type MobileStorageDto_Deserialize = {
 	/**  Free bytes on the download volume, when known. */
 	availableBytes?: number | null,
-	/**  Whether free storage is below the low-storage threshold. */
+	/**
+	 *  Whether free storage is below the low-storage threshold or unknown
+	 *  (the low-storage guard is active).
+	 */
 	low: boolean,
 	/**  Free-space threshold below which transfers are held back. */
 	thresholdBytes: number,
@@ -1527,7 +1530,10 @@ export type MobileStorageDto_Deserialize = {
 export type MobileStorageDto_Serialize = {
 	/**  Free bytes on the download volume, when known. */
 	availableBytes: number | null,
-	/**  Whether free storage is below the low-storage threshold. */
+	/**
+	 *  Whether free storage is below the low-storage threshold or unknown
+	 *  (the low-storage guard is active).
+	 */
 	low: boolean,
 	/**  Free-space threshold below which transfers are held back. */
 	thresholdBytes: number,

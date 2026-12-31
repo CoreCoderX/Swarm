@@ -328,7 +328,8 @@ pub struct MobileStorageDto {
     /// Free bytes on the download volume, when known.
     #[specta(type = Option<specta_typescript::Number>)]
     pub available_bytes: Option<u64>,
-    /// Whether free storage is below the low-storage threshold.
+    /// Whether free storage is below the low-storage threshold or unknown
+    /// (the low-storage guard is active).
     pub low: bool,
     /// Free-space threshold below which transfers are held back.
     #[specta(type = specta_typescript::Number)]

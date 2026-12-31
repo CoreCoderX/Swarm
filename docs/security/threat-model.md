@@ -206,6 +206,15 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.3 slice (c) low-storage handling (ADR-0003):** Unknown free space is
+  now treated as low storage (`TransferBlocker::LowStorage`) instead of
+  bypassing the storage guard, so a failed Android storage query
+  (`StorageInfo::default()`) or pre-refresh startup cannot let transfers write
+  past a nearly full volume. Desktop uses `MobileConditions::unrestricted()`
+  with `Some(u64::MAX)` and is unaffected. `MobileStatusDto.storage.low` marks
+  unknown storage as an active guard; no new command, JavaScript surface, or
+  user-text logging is added. Real-device low-storage behavior remains
+  **Needs human verification**.
 - **T7.3 slice (b) Doze behavior (ADR-0003):** `getBatteryStatus` reads
   `PowerManager.isDeviceIdleMode` and reports `deviceIdle` (default `false`);
   the core always blocks active transfers during Doze regardless of user

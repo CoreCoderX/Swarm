@@ -71,8 +71,9 @@ impl TransferBlocker {
 /// Platform facts evaluated by the transfer gate.
 ///
 /// The default is deliberately fail-closed: metered network, not charging, no
-/// known battery percentage and no known free space, so enabling a mobile
-/// restriction before the platform reports facts never permits traffic.
+/// known battery percentage, and no known free space (which engages the
+/// low-storage guard), so before the platform reports facts no mobile
+/// restriction can be bypassed.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MobileConditions {
@@ -114,7 +115,7 @@ impl MobileConditions {
             charging: true,
             battery_percent: Some(100),
             battery_saver: false,
-            available_storage_bytes: None,
+            available_storage_bytes: Some(u64::MAX),
             device_idle: false,
         }
     }
@@ -131,9 +132,10 @@ impl MobileConditions {
 
 /// Evaluates every configured mobile restriction against current conditions.
 ///
-/// Low storage and Doze always apply, even when the user disabled the mobile
-/// toggles: writing past a nearly full volume risks data loss, and the system
-/// defers network traffic and ignores wake locks while the device is idle.
+/// Low storage (including unknown free space, which fails closed) and Doze
+/// always apply, even when the user disabled the mobile toggles: writing past
+/// a nearly full volume risks data loss, and the system defers network traffic
+/// and ignores wake locks while the device is idle.
 #[must_use]
 pub fn transfer_blockers(
     settings: &MobileSettings,
@@ -148,7 +150,7 @@ pub fn transfer_blockers(
     }
     if conditions
         .available_storage_bytes
-        .is_some_and(|available| available < LOW_STORAGE_THRESHOLD_BYTES)
+        .is_none_or(|available| available < LOW_STORAGE_THRESHOLD_BYTES)
     {
         blockers.push(TransferBlocker::LowStorage);
     }
@@ -217,42 +219,49 @@ mod tests {
     }
 
     #[test]
-    fn default_conditions_fail_closed_for_both_restrictions() {
+    fn default_conditions_fail_closed_including_unknown_storage() {
         let conditions = MobileConditions::default();
         assert!(conditions.metered);
         assert!(!conditions.charging);
         assert!(!conditions.device_idle);
         assert_eq!(conditions.battery_percent, None);
+        assert_eq!(conditions.available_storage_bytes, None);
         assert_eq!(
             transfer_blockers(&rules(true, false), &conditions),
-            vec![TransferBlocker::WifiOnly]
+            vec![TransferBlocker::WifiOnly, TransferBlocker::LowStorage]
         );
         assert_eq!(
             transfer_blockers(&rules(false, true), &conditions),
-            vec![TransferBlocker::Battery]
+            vec![TransferBlocker::Battery, TransferBlocker::LowStorage]
         );
         assert_eq!(
             transfer_blockers(&rules(true, true), &conditions),
-            vec![TransferBlocker::WifiOnly, TransferBlocker::Battery]
+            vec![
+                TransferBlocker::WifiOnly,
+                TransferBlocker::Battery,
+                TransferBlocker::LowStorage
+            ]
         );
     }
 
     #[test]
     fn unrestricted_conditions_never_block_even_both_restrictions() {
+        let conditions = MobileConditions::unrestricted();
+        assert_eq!(conditions.available_storage_bytes, Some(u64::MAX));
         assert_eq!(
-            transfer_blockers(&rules(true, true), &MobileConditions::unrestricted()),
+            transfer_blockers(&rules(true, true), &conditions),
             Vec::new()
         );
     }
 
     #[test]
-    fn unrestricted_settings_allow_metered_and_low_battery_without_storage_fact() {
+    fn unrestricted_settings_allow_metered_and_low_battery_with_known_storage() {
         let conditions = MobileConditions {
             metered: true,
             charging: false,
             battery_percent: Some(5),
             battery_saver: true,
-            available_storage_bytes: None,
+            available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES),
             device_idle: false,
         };
         assert_eq!(
@@ -262,16 +271,34 @@ mod tests {
     }
 
     #[test]
+    fn unknown_storage_fails_closed_even_with_settings_off() {
+        let conditions = MobileConditions::default();
+        assert_eq!(
+            transfer_blockers(&rules(false, false), &conditions),
+            vec![TransferBlocker::LowStorage]
+        );
+        assert_eq!(
+            transfer_blockers(&rules(true, true), &conditions),
+            vec![
+                TransferBlocker::WifiOnly,
+                TransferBlocker::Battery,
+                TransferBlocker::LowStorage
+            ]
+        );
+    }
+
+    #[test]
     fn wifi_only_blocks_only_metered_networks() {
         let settings = rules(true, false);
         let unmetered = MobileConditions {
             metered: false,
+            available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES),
             ..MobileConditions::default()
         };
         assert_eq!(transfer_blockers(&settings, &unmetered), Vec::new());
         let metered = MobileConditions {
             metered: true,
-            ..MobileConditions::default()
+            ..unmetered
         };
         assert_eq!(
             transfer_blockers(&settings, &metered),
@@ -287,7 +314,7 @@ mod tests {
             charging: false,
             battery_percent: Some(BATTERY_AWARE_MIN_PERCENT - 1),
             battery_saver: false,
-            available_storage_bytes: None,
+            available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES),
             device_idle: false,
         };
         assert_eq!(
@@ -314,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn low_storage_always_blocks_below_threshold() {
+    fn low_storage_always_blocks_below_threshold_or_when_unknown() {
         let settings = rules(false, false);
         let mut conditions = MobileConditions {
             metered: false,
@@ -323,6 +350,11 @@ mod tests {
         };
         assert_eq!(transfer_blockers(&settings, &conditions), Vec::new());
         conditions.available_storage_bytes = Some(LOW_STORAGE_THRESHOLD_BYTES - 1);
+        assert_eq!(
+            transfer_blockers(&settings, &conditions),
+            vec![TransferBlocker::LowStorage]
+        );
+        conditions.available_storage_bytes = None;
         assert_eq!(
             transfer_blockers(&settings, &conditions),
             vec![TransferBlocker::LowStorage]

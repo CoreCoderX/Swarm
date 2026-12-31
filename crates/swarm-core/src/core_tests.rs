@@ -926,9 +926,18 @@ async fn start_core_with(
     let engine_dyn: Arc<dyn TorrentEngine> = engine.clone();
     let store_dyn: Arc<dyn Store> = store.clone();
     let clock_dyn: Arc<dyn Clock> = clock.clone();
-    Core::start(engine_dyn, store_dyn, clock_dyn, options)
+    let (core, report) = Core::start(engine_dyn, store_dyn, clock_dyn, options)
         .await
-        .expect("core starts")
+        .expect("core starts");
+    // Most tests model a core whose download volume is known to have ample
+    // free space; storage facts are exercised explicitly by mobile tests.
+    core.set_transfer_conditions(MobileConditions {
+        available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 4),
+        ..MobileConditions::default()
+    })
+    .await
+    .expect("test transfer conditions");
+    (core, report)
 }
 
 #[allow(clippy::expect_used)]
@@ -3126,7 +3135,8 @@ async fn mobile_gate_pauses_active_torrents_and_resumes_after_unblock() {
         .await
         .expect("mobile settings");
     assert!(settings.mobile.wifi_only && settings.mobile.battery_aware);
-    // Default conditions fail closed: metered, discharging, unknown battery.
+    // Default conditions fail closed: metered, discharging, unknown battery,
+    // and unknown storage.
     let blocked = core.snapshot(h0).await.expect("h0");
     assert_eq!(blocked.state, TorrentState::Paused);
     assert_eq!(
@@ -3142,7 +3152,11 @@ async fn mobile_gate_pauses_active_torrents_and_resumes_after_unblock() {
         .await;
     assert_eq!(
         errors.expect("default conditions"),
-        vec![TransferBlocker::WifiOnly, TransferBlocker::Battery]
+        vec![
+            TransferBlocker::WifiOnly,
+            TransferBlocker::Battery,
+            TransferBlocker::LowStorage
+        ]
     );
 
     // A torrent added while gated stays paused and is not started.
@@ -3280,9 +3294,93 @@ async fn mobile_settings_validate_and_round_trip_through_store() {
     assert_eq!(loaded.mobile, saved.mobile);
     assert_eq!(
         transfer_blockers(&loaded.mobile, &MobileConditions::default()),
-        vec![TransferBlocker::WifiOnly]
+        vec![TransferBlocker::WifiOnly, TransferBlocker::LowStorage]
     );
     core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn startup_with_unknown_storage_keeps_restored_active_torrents_paused_until_facts_arrive() {
+    let (engine, store, clock, log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let (h0, added) = add_torrent(&core, 0, "alpha", false).await;
+    assert_eq!(added.state, TorrentState::Downloading);
+    core.shutdown().await.expect("shutdown");
+    engine.clear_shutdown_for_restart();
+    log.clear();
+
+    let engine_dyn: Arc<dyn TorrentEngine> = engine.clone();
+    let store_dyn: Arc<dyn Store> = store.clone();
+    let clock_dyn: Arc<dyn Clock> = clock.clone();
+    let (restarted, report) = Core::start(
+        engine_dyn,
+        store_dyn,
+        clock_dyn,
+        CoreOptions {
+            sample_interval: None,
+        },
+    )
+    .await
+    .expect("restarted core starts");
+    assert_eq!(report.restored, vec![h0]);
+    assert_eq!(
+        restarted.transfer_blockers().await.expect("blockers"),
+        vec![TransferBlocker::LowStorage]
+    );
+    assert_eq!(
+        restarted.snapshot(h0).await.expect("h0").state,
+        TorrentState::Paused
+    );
+    assert_eq!(
+        engine.stats_of(h0).map(|stats| stats.state),
+        Some(TorrentState::Paused)
+    );
+    assert!(
+        !log.entries().contains(&engine_call("resume", h0)),
+        "restored torrent must not start before storage facts arrive"
+    );
+
+    let low_storage = MobileConditions {
+        metered: false,
+        charging: true,
+        battery_percent: Some(80),
+        battery_saver: false,
+        available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES - 1),
+        device_idle: false,
+    };
+    assert_eq!(
+        restarted
+            .set_transfer_conditions(low_storage)
+            .await
+            .expect("low storage conditions"),
+        vec![TransferBlocker::LowStorage]
+    );
+    assert!(
+        !log.entries().contains(&engine_call("resume", h0)),
+        "low storage reported by the platform must keep the torrent paused"
+    );
+
+    let ready = MobileConditions {
+        available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 4),
+        ..low_storage
+    };
+    assert_eq!(
+        restarted
+            .set_transfer_conditions(ready)
+            .await
+            .expect("ready conditions"),
+        vec![]
+    );
+    assert_eq!(
+        restarted.snapshot(h0).await.expect("h0").state,
+        TorrentState::Downloading
+    );
+    assert_eq!(
+        engine.stats_of(h0).map(|stats| stats.state),
+        Some(TorrentState::Downloading)
+    );
+    assert!(log.entries().contains(&engine_call("resume", h0)));
+    restarted.shutdown().await.expect("shutdown restarted");
 }
 
 #[tokio::test]

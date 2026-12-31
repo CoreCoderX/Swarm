@@ -930,3 +930,27 @@ restoredFromSavedState)`. A restored activity still carries the original
   Real-device Doze transitions remain **Needs human verification**; the
   emulator smoke test in slice (d) exercises `cmd deviceidle force-idle` and
   `unforce`.
+
+### Slice (c): low-storage handling
+
+- **Fail-closed unknown storage.** `transfer_blockers` treats unknown free
+  space (`available_storage_bytes: None`) the same as below-threshold space
+  and emits `TransferBlocker::LowStorage`; previously an absent storage fact
+  skipped the guard. `MobileConditions::unrestricted()` now reports
+  `Some(u64::MAX)` so desktop cores (which call `set_transfer_conditions` with
+  it at startup) never block, while `MobileConditions::default()` keeps the
+  gate engaged. On Android, `bootstrap_android` starts with the default
+  conditions so restored active torrents stay paused until the controller's
+  first platform refresh supplies real free space, and a failed
+  `getStorageInfo` call falls back to `StorageInfo::default()` (unknown) and
+  blocks with `low_storage`. `MobileStatusDto.storage.low` reflects unknown
+  space as low; the UI already shows the unknown-space text with the low
+  storage suffix.
+- **Tests and limits.** Core policy tests cover unknown storage, desktop
+  unrestricted storage, and blocker ordering; a new core restart test
+  (`startup_with_unknown_storage_keeps_restored_active_torrents_paused_until_facts_arrive`)
+  verifies restored active torrents do not resume until ample storage is
+  reported; a controller test covers the storage-info failure fallback; and a
+  UI test covers unknown-storage rendering. The core test harness sets a known
+  ample-storage baseline after startup for non-mobile tests. Real-device
+  low-storage conditions remain **Needs human verification**.

@@ -3169,3 +3169,47 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `docs/security/threat-model.md`.
 - Commit: this commit.
 - Next: T7.3 slice (c) low-storage handling.
+
+## 2027-01-01 01:46 - T7.3 mobile hardening slice (c): low-storage handling - In progress
+
+- Last job done: made unknown free storage fail closed. `transfer_blockers`
+  now emits `TransferBlocker::LowStorage` when `available_storage_bytes` is
+  `None` or below `LOW_STORAGE_THRESHOLD_BYTES`;
+  `MobileConditions::unrestricted()` sets `Some(u64::MAX)` so desktop never
+  blocks, while the default keeps unknown storage and now engages the gate at
+  Android startup before the controller supplies platform facts. A
+  `getStorageInfo` failure falls back to `StorageInfo::default()` (unknown)
+  and blocks. `MobileStorageDto.low` is now
+  `available.is_none_or(|bytes| bytes < threshold)` (doc updated, bindings
+  comment regenerated) and the settings screen already renders unknown space
+  with the low-storage suffix. Updated core unit tests and the core test
+  harness baseline (known ample storage for non-mobile tests), added the
+  restart test
+  `startup_with_unknown_storage_keeps_restored_active_torrents_paused_until_facts_arrive`,
+  added the controller test
+  `storage_failure_fails_closed_with_low_storage_until_storage_recovers`,
+  and added the UI test `shows unknown storage as an active low-storage
+  guard`. Updated ADR-0003 (slice c), architecture 21.3, threat model,
+  changelog, and this log.
+- Files: `crates/swarm-core/src/{mobile.rs,core_tests.rs}`,
+  `crates/swarm-ipc/src/mobile.rs`, `apps/app/src-tauri/src/mobile.rs`,
+  `apps/app/ui/src/lib/features/settings/MobileSection.test.ts`,
+  `apps/app/ui/src/lib/ipc/bindings.ts`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo test -p swarm-core --lib -j 2` 105 passed (including new
+  startup test); `cargo test -p swarm-core --lib -j 2 mobile` 12 passed;
+  `cargo test -p swarm-ipc --lib -j 2 mobile` 8 passed;
+  `cargo test -p swarm-app --lib -j 2 mobile` 24 passed (including new
+  storage-failure test); `cargo clippy -p swarm-core -p swarm-ipc
+  -p tauri-plugin-platform-android -p swarm-app --all-targets -j 2 -- -D
+  warnings` clean; `just bindings` regenerated `bindings.ts` (doc comment
+  update only); `MobileSection` vitest 7 passed; `svelte-check` 0 errors/0
+  warnings; ESLint clean. All Cargo commands used `-j 2`/`CARGO_BUILD_JOBS=2`.
+- Not verified: real-device low-storage/disk-full behavior; no emulator or
+  device run for this slice. Slices (d) and (e) and T7.4 remain pending;
+  Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 0/4/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`.
+- Commit: this commit.
+- Next: T7.3 slice (d) emulator smoke tests in CI.

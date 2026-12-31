@@ -291,6 +291,41 @@ describe("MobileSection", () => {
     ).not.toBeInTheDocument();
   });
 
+  test("shows unknown storage as an active low-storage guard", async () => {
+    const store = new SettingsStore({
+      api: {
+        getMobileStatus: vi.fn(async () =>
+          statusFixture({
+            blockers: ["low_storage"],
+            storage: {
+              availableBytes: null,
+              low: true,
+              thresholdBytes: 256 * 1024 * 1024,
+            },
+          }),
+        ),
+      },
+      applyAppearance: vi.fn(),
+      reportError: vi.fn(),
+    });
+    store.settings = settingsFixture(mobileSettings());
+    render(MobileSection, { props: { store, platform: "android" } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mobile-storage")).toHaveTextContent(
+        t("settings.mobile.storage.unknown", {
+          threshold: formatBytes(256 * 1024 * 1024),
+        }),
+      );
+    });
+    expect(screen.getByTestId("mobile-storage")).toHaveTextContent(
+      t("settings.mobile.storage.low"),
+    );
+    expect(screen.getByTestId("mobile-blockers")).toHaveTextContent(
+      t("settings.mobile.blocker.low_storage"),
+    );
+  });
+
   test("shows an inline error when status cannot be loaded", async () => {
     const failure: AppError = {
       code: "mobile_unavailable",
