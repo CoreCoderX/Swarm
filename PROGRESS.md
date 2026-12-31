@@ -3248,3 +3248,42 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `docs/architecture.md`; `docs/security/threat-model.md`; local AVD run.
 - Commit: this commit.
 - Next: T7.3 slice (e) APK/AAB size budget.
+
+## 2027-01-01 05:22 - T7.3 mobile hardening slice (e): APK/AAB size budget - Needs human verification
+
+- Last job done: measured the unsigned x86_64 release artifacts and added a
+  CI-enforced size budget. `pnpm --dir apps/app exec tauri android build
+  --target x86_64 --apk --aab` (release profile: thin LTO, codegen-units 1,
+  strip symbols; `CARGO_BUILD_JOBS=2`) produced
+  `app-universal-release-unsigned.apk` at 26,711,302 bytes (25.47 MiB) and
+  `app-universal-release.aab` at 13,795,397 bytes (13.16 MiB), both single-ABI
+  x86_64 and unsigned. Added `scripts/android-size-budget.mjs` recording these
+  baselines and enforcing baseline + 10% (APK <= 29,382,433 bytes / 28.02 MiB,
+  AAB <= 15,174,937 bytes / 14.47 MiB), a `just android-size` recipe running
+  the script with `--build`, an `android-size` CI job that builds the unsigned
+  release artifacts and runs the check (existing pinned actions only, no keys,
+  no uploads), an AGENTS.md section 9 budget row, and updated ADR-0003 (slice
+  e), architecture 21.5 (plus status summary), threat model, changelog, and
+  TASK.md (T7.3 -> Needs human verification).
+- Files: `scripts/android-size-budget.mjs`, `justfile`,
+  `.github/workflows/ci.yml`, `AGENTS.md`, `TASK.md`, `CHANGELOG.md`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`.
+- Verified: release build exit 0; `node scripts/android-size-budget.mjs`
+  reported both artifacts within budget and exited 0; a 30.00 MiB dummy APK
+  and a missing AAB path both exited 1 with clear messages; `--help`;
+  ESLint/Prettier clean on the script and workflow; workflow YAML parsed
+  (`android-size` job 10 steps, actions all pinned); `just --dry-run
+  android-size`. All Cargo/Tauri builds used `-j 2`/`CARGO_BUILD_JOBS=2`.
+- Not verified: green GitHub Actions run of the `android` smoke and
+  `android-size` jobs; physical-device low-storage, Doze, permission, and
+  Media3 behavior; signed AAB/APK and full multi-ABI release sizes (T7.4,
+  blocked on H5 distribution and H6 signing decisions). Phase 7 gate remains
+  pending T7.4 and owner confirmation.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 9/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`; local release
+  build measurement.
+- Commit: this commit.
+- Next: run remaining feasible Phase 7 gate checks and clean build caches;
+  ask the owner to confirm `Swarm / dev.swarm.client / 0.1.0` and H5/H6 before
+  any T7.4 release work.

@@ -7,15 +7,12 @@
 > plugin (ADR-0020), playback state/playlists, and external-player handoff.
 > Phase 6 delivered desktop integration (ADR-0021), packaging/licensing/SBOM
 > (ADR-0022), signed updates (ADR-0023), and the performance pass (ADR-0024).
-> Phase 7 (Android) is in progress: T7.1 Android platform plugin is implemented
-> and headlessly verified — foreground service with structured localized
-> notifications and throttling, `NetworkCallback`, wake/Wi-Fi locks, Android
-> Keystore `SecretStore`, external-to-internal storage fallback, runtime
-> permission aliases/requests, and the Wi-Fi-only/battery-aware/low-storage
-> transfer gate (ADR-0003 follow-up resolution) — and the x86_64 debug APK
-> builds, while on-device/emulator runtime behavior remains **Needs human
-> verification** (T7.3 adds emulator smoke tests). T7.2–T7.4 are not yet
-> implemented. Still **Needs human verification** from earlier phases: macOS /
+> Phase 7 (Android) is in progress: T7.1 Android platform plugin, T7.2 mobile
+> UX, and T7.3 mobile hardening are implemented (ADR-0003) and verified by
+> host tests plus a local headless emulator smoke run, while on-device behavior
+> and a green run of the new CI emulator and release-size jobs remain **Needs
+> human verification**. T7.4 (signed AAB/APK, F-Droid metadata, store listing)
+> is not started pending H5/H6 decisions. Still **Needs human verification** from earlier phases: macOS /
 > Linux runtime and installers/Flatpak, physical Android devices, API 37
 > `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
 > screen-reader passes, live Prowlarr/Torznab, signed updater keys/endpoints
@@ -1646,3 +1643,37 @@ reset`). Each phase asserts the activity is resumed, the process is alive,
   task in a new pid, and the forced deep-Doze cycle, with battery/Doze state
   restored afterwards. Real-device behavior and a green run of the new CI
   steps remain **Needs human verification**.
+
+### 21.5 APK/AAB size budget (slice e)
+
+- **Measurements:** On 2027-01-01 an unsigned x86_64 release build
+  (`pnpm --dir apps/app exec tauri android build --target x86_64 --apk --aab`
+  with `CARGO_BUILD_JOBS=2`, JDK 21, NDK 28.2.13676358, and the workspace
+  release profile: thin LTO, one codegen unit, stripped symbols) produced:
+  - `app-universal-release-unsigned.apk`: 26,711,302 bytes (25.47 MiB),
+    universal x86_64, with `lib/x86_64/libswarm_app_lib.so` at 24,426,712
+    bytes stored uncompressed, 2,542,540 bytes of DEX, and resources.
+  - `app-universal-release.aab`: 13,795,397 bytes (13.16 MiB), single x86_64
+    ABI, with the native library compressed to 9,785,514 bytes (the AAB also
+    carries AGP's `BUNDLE-METADATA` mapping file).
+    The debug APK is not budgeted: it carries unstripped debug symbols and Gradle
+    incremental-packaging padding (about 801 MB observed), which is not
+    representative of release artifacts.
+- **Budget and enforcement:** `scripts/android-size-budget.mjs` records those
+  bytes as baselines and enforces each artifact at baseline + 10%
+  (AGENTS.md section 9): APK ? 29,382,433 bytes (28.02 MiB) and AAB ?
+  15,174,937 bytes (14.47 MiB). `just android-size` runs
+  `node scripts/android-size-budget.mjs --build`, which spawns the unsigned
+  release build with `CARGO_BUILD_JOBS=2`, then reports both sizes and fails on
+  a missing, empty, or over-budget artifact. The script can also check
+  existing artifacts and accepts `--apk`/`--aab` overrides. Updating a
+  baseline requires a new measurement and an ADR update.
+- **CI and verification (slice e):** a new `android-size` job in
+  `.github/workflows/ci.yml` initializes the generated Android project and
+  runs `just android-size` on ubuntu-latest; it uses only existing pinned
+  actions, uses no signing keys, and publishes no artifacts. Locally the
+  unsigned release build and `node scripts/android-size-budget.mjs` passed
+  (25.47 MiB APK vs 28.02 MiB budget, 13.16 MiB AAB vs 14.47 MiB budget);
+  the over-budget (30 MiB dummy APK) and missing-artifact paths both exited
+  nonzero with clear messages. A green CI run, full multi-ABI release
+  measurements, and signed T7.4 artifacts remain **Needs human verification**.

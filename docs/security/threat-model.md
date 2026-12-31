@@ -206,6 +206,13 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.3 slice (e) APK/AAB size budget (ADR-0003):** A dedicated CI job builds
+  unsigned x86_64 release APK/AAB artifacts and runs
+  `scripts/android-size-budget.mjs`, which only reads artifact file sizes
+  against measured baselines plus a 10% allowance. No signing keys are used or
+  produced, no release artifact is uploaded or published, and no new actions,
+  dependencies, commands, or JavaScript surface are added; the job prints only
+  artifact sizes and pass/fail status.
 - **T7.3 slice (d) emulator smoke tests (ADR-0003):** The CI Android job boots
   a headless API 36 `google_apis` x86_64 emulator and runs
   `scripts/android-smoke.mjs` using adb only. The script installs only the

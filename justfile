@@ -131,6 +131,11 @@ android target="x86_64" debug="true":
 android-smoke:
     node scripts/android-smoke.mjs
 
+# Build the unsigned x86_64 release APK and AAB and enforce the T7.3 Android
+# size budget (AGENTS.md section 9).
+android-size:
+    node scripts/android-size-budget.mjs --build
+
 # Run Rust tests for one package (default: whole workspace) plus UI tests.
 test pkg="": (test-rust pkg) ui-test
 

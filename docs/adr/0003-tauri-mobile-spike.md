@@ -978,3 +978,37 @@ restoredFromSavedState)`. A restored activity still carries the original
   physical-device verification (real Doze transitions, low storage, permission
   flows, Media3 rendering), and a green GitHub Actions run must be confirmed
   on the next push.
+
+### Slice (e): APK/AAB size budget
+
+- **Measured artifacts.** Unsigned x86_64 release build on 2027-01-01 on
+  Windows (branch `phase/7-android`, commit `f678df5`;
+  `tauri android build --target x86_64 --apk --aab`, `CARGO_BUILD_JOBS=2`,
+  JDK 21, NDK 28.2.13676358, workspace release profile with thin LTO,
+  codegen-units 1, and stripped symbols):
+  - `app-universal-release-unsigned.apk`: 26,711,302 bytes (25.47 MiB);
+    `lib/x86_64/libswarm_app_lib.so` is 24,426,712 bytes stored uncompressed;
+    single x86_64 ABI.
+  - `app-universal-release.aab`: 13,795,397 bytes (13.16 MiB); the native
+    library compresses to 9,785,514 bytes; single x86_64 ABI; includes AGP's
+    `BUNDLE-METADATA` mapping file.
+    No signing configuration or keys were used. The debug APK (~801 MB with
+    debug symbols and an incremental-packaging gap) is not representative and is
+    not budgeted.
+- **Budget and enforcement.** `scripts/android-size-budget.mjs` records these
+  measured sizes as baselines and enforces each artifact at baseline + 10%
+  (AGENTS.md section 9): APK <= 29,382,433 bytes (28.02 MiB) and AAB <=
+  15,174,937 bytes (14.47 MiB). `just android-size` runs the script with
+  `--build`, which invokes the Tauri CLI build with `CARGO_BUILD_JOBS=2` and
+  then checks both outputs; the script also accepts existing artifacts and
+  `--apk`/`--aab` overrides, and fails on missing, empty, or over-budget
+  files. A dedicated `android-size` CI job builds the unsigned release
+  artifacts and runs the check; no new GitHub Actions were added and no
+  artifacts are uploaded or published.
+- **Verification and limits.** The local check passed for both measured
+  artifacts, and the over-budget (30 MiB dummy APK) and missing-artifact
+  failure paths were exercised (both exited 1). The budget covers single-ABI
+  x86_64 unsigned release artifacts measured on Windows; T7.4 must report
+  full multi-ABI signed AAB/APK sizes against this baseline and update the
+  budget (with an ADR note) if a justified regression occurs. A green CI run
+  of the new job remains **Needs human verification**.

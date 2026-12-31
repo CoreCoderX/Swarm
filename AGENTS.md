@@ -224,6 +224,7 @@ Standards:
 | CPU while idle | < 1% (no busy loops, no timers faster than needed) |
 | Android battery | no wake locks outside active transfers; foreground service only while work exists |
 | Installers | track and report size per release; regressions > 10% need justification |
+| Android release artifacts | x86_64 unsigned release APK ≤ 28.02 MiB (29,382,433 bytes) and AAB ≤ 14.47 MiB (15,174,937 bytes): measured 2027-01-01 baseline + 10% allowance, enforced by `scripts/android-size-budget.mjs` in CI (ADR-0003 T7.3 slice e) |
 
 Measure before optimizing. Attach profiles/benchmarks to perf PRs. Do not make speculative micro-optimizations.
 

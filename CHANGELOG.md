@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile hardening (Phase 7, T7.3 slice e - APK/AAB size budget):
+  measured the unsigned x86_64 release artifacts (APK 25.47 MiB, AAB 13.16
+  MiB) and added `scripts/android-size-budget.mjs` plus `just android-size` to
+  report and enforce each artifact at its baseline + 10% (APK <= 28.02 MiB,
+  AAB <= 14.47 MiB; AGENTS.md section 9). A dedicated `android-size` CI job
+  builds the unsigned release artifacts and runs the budget check without
+  signing keys or publishing artifacts. Local checks and failure paths passed;
+  a green CI run, multi-ABI release measurements, and signed T7.4 artifacts
+  remain pending.
 - Android mobile hardening (Phase 7, T7.3 slice d - emulator smoke tests in
   CI): added `scripts/android-smoke.mjs` and `just android-smoke`, an
   adb-only Node script that installs the debug APK on a booted emulator,
