@@ -39,7 +39,11 @@ modules:
       - find /app/lib/Swarm -type f -exec chmod 644 {} \;
       - sed -i 's/^Icon=.*/Icon=dev.swarm.client/' deb-extract/usr/share/applications/Swarm.desktop
       - install -Dm644 deb-extract/usr/share/applications/Swarm.desktop /app/share/applications/dev.swarm.client.desktop
-      - install -Dm644 deb-extract/usr/share/icons/hicolor/32x32/apps/swarm-app.png /app/share/icons/hicolor/32x32/apps/dev.swarm.client.png
-      - install -Dm644 deb-extract/usr/share/icons/hicolor/128x128/apps/swarm-app.png /app/share/icons/hicolor/128x128/apps/dev.swarm.client.png
-      - install -Dm644 deb-extract/usr/share/icons/hicolor/128x128@2x/apps/swarm-app.png /app/share/icons/hicolor/128x128@2x/apps/dev.swarm.client.png
+      - |
+        set -e
+        for icon in deb-extract/usr/share/icons/hicolor/*/apps/swarm-app.png; do
+          [ -f "$icon" ] || continue
+          size="$(basename "$(dirname "$(dirname "$icon")")")"
+          install -Dm644 "$icon" "/app/share/icons/hicolor/$size/apps/dev.swarm.client.png"
+        done
       - install -Dm644 deb-extract/usr/share/metainfo/dev.swarm.client.metainfo.xml /app/share/metainfo/dev.swarm.client.metainfo.xml
