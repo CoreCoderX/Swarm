@@ -38,7 +38,7 @@ swarm-engine = { path = "../../../crates/swarm-engine", version = "0.1.0" }
 swarm-ipc = { path = "../../../crates/swarm-ipc", version = "0.1.0" }
 swarm-store = { path = "../../../crates/swarm-store", version = "0.1.0" }
 swarm-stream = { path = "../../../crates/swarm-stream", version = "0.1.0" }
-tokio = { version = "1", features = ["macros", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tracing = "0.1"
 # `tauri::generate_context!` expands plugin configuration to `::serde_json`
 # values, so the app crate needs a direct dependency on it.
@@ -53,10 +53,20 @@ tauri-plugin-deep-link = { version = "2.6.3", default-features = false }
 tauri-plugin-notification = { version = "2.8.1", default-features = false }
 tauri-plugin-single-instance = { version = "2.5.5", default-features = false }
 tauri-plugin-window-state = { version = "2.5.1", default-features = false }
+# Signed in-app updates. The plugin's default features pull in system proxy
+# discovery and the legacy zip extractor; Swarm only accepts raw NSIS/MSI
+# installers on Windows and never uses the plugin's downloader.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
+# Direct artifact downloads with the user's configured proxy/interface and a
+# hard size cap. `rustls-no-provider` shares the ring provider installed by the
+# updater plugin.
+reqwest = { version = "0.13.5", default-features = false, features = ["socks", "rustls-no-provider"] }
+time = { version = "0.3", default-features = false, features = ["formatting"] }
 
 [dev-dependencies]
 tauri = { version = "2.13.1", features = ["test"] }
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 
 [lints]
 workspace = true

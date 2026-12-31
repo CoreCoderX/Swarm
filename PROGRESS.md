@@ -2486,3 +2486,57 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: T6.3 signed, channel-aware, user-switchable updater and rollback
   guidance; then T6.4 performance pass against AGENTS.md §9.
+
+## 2026-12-31 12:10 — T6.3 signed channels/updater — Needs human verification
+- Last job done: implemented the signed, user-switchable, channel-aware updater
+  with rollback guidance (ADR-0023). Added desktop-only `tauri-plugin-updater`
+  2.14.1 registration from Rust (no JS updater permissions), fail-closed
+  compile-time provisioning (`SWARM_UPDATER_PUBKEY`,
+  `SWARM_UPDATER_STABLE_ENDPOINT`, `SWARM_UPDATER_BETA_ENDPOINT`; trimmed
+  validation with `*_missing`/`*_invalid` tokens only), `UpdateBackend` seam
+  and single-owner update controller (bounded channels, 512 MiB cap, minisign
+  verify after download and before install, 250 ms progress coalescing,
+  cancellation semantics, explicit SOCKS5 proxy/no system fallback, Unix
+  interface binding and Windows fail-closed `interface_unsupported`,
+  HTTPS-only, bounded timeouts/redirects, `requireSignedVersion: true`, no
+  downgrades). Added persisted `settings.update.v1` (`enabled` default false,
+  `channel` stable/beta, no channel fallback), six IPC commands (68 total),
+  update DTOs/error codes/rule tokens, typed bindings, strict UI update
+  projection + store, Settings -> Update section (optimistic save/revert,
+  phase/status, Check/Download and install/Cancel, progress with bytes,
+  plain-text version/date/notes, manual rollback guidance), dev mock parity,
+  and updater ADR/runbook/reproducible-build notes. Regenerated
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` (577,424 bytes).
+- Files: `apps/app/src-tauri/src/{update.rs,desktop/updater.rs,ipc.rs,state.rs,lib.rs,desktop.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `crates/swarm-core/src/{settings.rs,core.rs,core_tests.rs,lib.rs}`,
+  `crates/swarm-ipc/src/{update.rs,torrent.rs,lib.rs}`,
+  `apps/app/ui/src/lib/{ipc/{index.ts,updateProjection.ts,mock.ts,errors.ts,bindings.ts,*.test.ts},state/{update.svelte.ts,settings.svelte.ts,*.test.ts},features/settings/{UpdateSection.svelte,SettingsScreen.svelte,*.test.ts},i18n/messages.ts}`,
+  `docs/adr/0023-signed-updater.md`, `docs/runbooks/{release.md,reproducible-builds.md}`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, `CHANGELOG.md`,
+  `docs/licenses/THIRD-PARTY-NOTICES.txt`, `TASK.md`.
+- Verified: `cargo fmt --all`; `cargo clippy -p swarm-core -p swarm-ipc -p swarm-app --all-targets --all-features -j 2 -- -D warnings` passed;
+  `cargo test -p swarm-core -p swarm-ipc -j 2` -> 89 core + 1 phase3_e2e + 44 ipc passed, 0 failed;
+  `cargo test -p swarm-app --lib -j 2` -> 34 passed;
+  `cargo test -p swarm-app --test ipc_roundtrip -j 2` -> 16 passed;
+  `just bindings-check` passed; `cargo run -p xtask -j 2 -- hygiene` -> OK (410 files);
+  `cargo run -p xtask -j 2 -- secrets` -> OK (544 files);
+  `just licenses-check` -> licenses: OK (6 JS production packages, report 577424 bytes);
+  `just sbom-check` -> sbom: deterministic (744374 bytes);
+  `pnpm lint` passed; `pnpm typecheck` -> 0 errors/warnings;
+  `pnpm --dir apps/app/ui test` -> 31 files, 280 tests passed;
+  `pnpm --dir apps/app/ui build` -> production-bundle OK (30 files, no mock IPC markers);
+  `pnpm exec prettier --check` on changed docs passed (after `--write`).
+- Not verified: real signed update check/download/install, signature-tamper
+  rejection, restart/exit into installer, channel manifest hosting,
+  proxy/interface behavior on live endpoints, and rollback via previous
+  release require H5/H6 signing-key/endpoint provisioning and real release
+  builds; the updater plugin is never exercised against a live signed release
+  here. macOS/Linux updater behavior untested; Windows host only.
+- Sources: TASK.md T6.3; AGENTS.md §5/§8/§9/§12/§16; `tauri-plugin-updater`
+  2.14.1 source in cargo registry (`updater.rs`, `config.rs`); `reqwest` 0.13.5
+  source; Tauri CLI 2.13.1 help/signer commands and config schema; ADR-0023;
+  `docs/runbooks/release.md`.
+- Commit: this commit.
+- Next: T6.4 performance pass against AGENTS.md §9 budgets with profiles
+  attached; then Phase 6 gate/report.

@@ -35,9 +35,10 @@ These are checked locally by `just check` (and therefore CI):
   validates dependency reachability, and derives the CycloneDX serial number
   from the normalized content.
 
-Observed on 2026-12-31 (Windows host): `just licenses-check` passed
-(6 JavaScript production packages, 519,329-byte report); `just sbom-check`
-reported `sbom: deterministic (735622 bytes)` across five consecutive passes.
+Observed on 2026-12-31 (Windows host, after T6.3 added
+`tauri-plugin-updater 2.14.1` and the desktop update transport dependencies):
+`just licenses-check` passed (6 JavaScript production packages, 577,424-byte
+report); `just sbom-check` reported `sbom: deterministic (744374 bytes)`.
 The release SBOM is not committed; it is generated per release at
 `dist/sbom/swarm-<version>.cdx.json`.
 
@@ -62,6 +63,8 @@ builds of the same commit are expected to match in content (license notices,
 excluded libmpv DLL, app binary inputs) but may differ in bytes because of:
 
 - code signing and notarization timestamps (not configured yet; H6);
+- signed updater artifacts and `.sig` files (T6.3; require key provisioning
+  H5/H6) inherit the installer reproducibility limits above;
 - MSI/NSIS metadata (cabinet/PE timestamps, randomized component identifiers)
   and WiX/NSIS tool versions installed on the runner;
 - deb/rpm archive timestamps, compression, and package ordering;

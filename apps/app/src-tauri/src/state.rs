@@ -22,6 +22,7 @@ use tauri_plugin_player_windows::WindowsPlayer;
 use tracing::warn;
 
 use crate::desktop::ShellDesktop;
+use crate::update::{UnsupportedBackend, UpdateBackend, UpdateController};
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
@@ -30,6 +31,7 @@ pub struct AppState {
     player: Option<Arc<Player<tauri::Wry>>>,
     windows_player: Option<Arc<WindowsPlayer>>,
     desktop: Arc<ShellDesktop>,
+    update: Arc<UpdateController>,
 }
 
 impl AppState {
@@ -41,7 +43,27 @@ impl AppState {
     /// Returns an [`AppError`] envelope when a directory cannot be created,
     /// the store or engine cannot start, or core startup reconciliation fails.
     pub async fn start(data_dir: impl AsRef<Path>) -> Result<Self, AppError> {
-        Self::start_inner(data_dir.as_ref(), None, None).await
+        Self::start_inner(
+            data_dir.as_ref(),
+            None,
+            None,
+            Arc::new(UnsupportedBackend::default()),
+        )
+        .await
+    }
+
+    /// Opens the store, starts the engine with persisted settings, and starts
+    /// the core actor under `data_dir` with the given update backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AppError`] envelope when a directory cannot be created,
+    /// the store or engine cannot start, or core startup reconciliation fails.
+    pub async fn start_with_updater(
+        data_dir: impl AsRef<Path>,
+        updater: Arc<dyn UpdateBackend>,
+    ) -> Result<Self, AppError> {
+        Self::start_inner(data_dir.as_ref(), None, None, updater).await
     }
 
     /// Opens the store, starts the engine with persisted settings, and starts
@@ -58,7 +80,13 @@ impl AppState {
         data_dir: impl AsRef<Path>,
         player: Option<Arc<Player<tauri::Wry>>>,
     ) -> Result<Self, AppError> {
-        Self::start_inner(data_dir.as_ref(), player, None).await
+        Self::start_inner(
+            data_dir.as_ref(),
+            player,
+            None,
+            Arc::new(UnsupportedBackend::default()),
+        )
+        .await
     }
 
     /// Opens the store, starts the engine with persisted settings, and starts
@@ -74,14 +102,16 @@ impl AppState {
     pub async fn start_with_windows_player(
         data_dir: impl AsRef<Path>,
         windows_player: Option<Arc<WindowsPlayer>>,
+        updater: Arc<dyn UpdateBackend>,
     ) -> Result<Self, AppError> {
-        Self::start_inner(data_dir.as_ref(), None, windows_player).await
+        Self::start_inner(data_dir.as_ref(), None, windows_player, updater).await
     }
 
     async fn start_inner(
         data_dir: &Path,
         player: Option<Arc<Player<tauri::Wry>>>,
         windows_player: Option<Arc<WindowsPlayer>>,
+        updater: Arc<dyn UpdateBackend>,
     ) -> Result<Self, AppError> {
         let data_dir = data_dir.to_path_buf();
         let downloads_default = default_download_root();
@@ -138,12 +168,14 @@ impl AppState {
                 let core = Arc::new(core);
                 let desktop = Arc::new(ShellDesktop::new(Arc::clone(&core), desktop_settings));
                 desktop.start_workers();
+                let update = UpdateController::start(updater, settings.update, settings.network);
                 Ok(Self {
                     core,
                     data_dir,
                     player,
                     windows_player,
                     desktop,
+                    update,
                 })
             }
             Err(error) => {
@@ -161,17 +193,24 @@ impl AppState {
             DesktopSettings::default(),
         ));
         desktop.start_workers();
+        let update = UpdateController::start(
+            Arc::new(UnsupportedBackend::default()),
+            swarm_core::UpdateSettings::default(),
+            swarm_core::NetworkSettings::default(),
+        );
         Self {
             core,
             data_dir,
             player: None,
             windows_player: None,
             desktop,
+            update,
         }
     }
 
-    /// Stops the desktop workers and shuts down the core actor.
+    /// Stops update work, the desktop workers, and the core actor.
     pub async fn shutdown(&self) {
+        self.update.shutdown().await;
         self.desktop.shutdown().await;
         if self.core.shutdown().await.is_err() {
             warn!("core shutdown failed");
@@ -188,6 +227,12 @@ impl AppState {
     #[must_use]
     pub fn desktop(&self) -> &Arc<ShellDesktop> {
         &self.desktop
+    }
+
+    /// Returns the application update controller.
+    #[must_use]
+    pub fn update(&self) -> &Arc<UpdateController> {
+        &self.update
     }
 
     /// Returns the native player plugin handle when this platform injected one.

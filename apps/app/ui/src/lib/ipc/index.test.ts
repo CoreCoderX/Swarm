@@ -14,11 +14,18 @@ import type {
   SampleResponse,
   SampleStreamEvent,
   SettingsDto_Serialize,
+  UpdateSettingsDto,
+  UpdateStatusDto_Serialize,
+  UpdateStreamEvent_Serialize,
 } from "./bindings";
 import {
   IPC_PROTOCOL_VERSION,
+  cancelUpdate,
+  checkForUpdate,
+  downloadAndInstallUpdate,
   formatError,
   getAppPlatform,
+  getUpdateStatus,
   playbackClose,
   playbackControl,
   playbackExternal,
@@ -30,8 +37,10 @@ import {
   runSampleRoundtrip,
   setDesktopLabels,
   setDesktopSettings,
+  setUpdateSettings,
   subscribeExternalSources,
   subscribePlayback,
+  subscribeUpdate,
   toAppError,
 } from "./index";
 
@@ -406,6 +415,7 @@ describe("desktop IPC wrappers", () => {
   test("forwards desktop settings, platform, and shell-label commands", async () => {
     const settings = {
       desktop: { startOnLogin: true, hideToTrayOnClose: false },
+      update: { enabled: false, channel: "stable" },
     } as unknown as SettingsDto_Serialize;
     const calls: Array<{ cmd: string; payload: unknown }> = [];
     mockIPC((cmd, payload) => {
@@ -438,6 +448,121 @@ describe("desktop IPC wrappers", () => {
     expect(calls[0]).toEqual({ cmd: "settings_set_desktop", payload: { desktop } });
     expect(calls[1]?.cmd).toBe("app_platform");
     expect(calls[2]).toEqual({ cmd: "desktop_set_labels", payload: { labels } });
+  });
+
+  test("subscribes to the update stream and forwards update commands", async () => {
+    const idle = {
+      phase: "idle",
+      currentVersion: "0.1.0",
+      availableVersion: null,
+      releaseNotes: null,
+      releaseDate: null,
+      downloadedBytes: 0,
+      totalBytes: null,
+      error: null,
+    } as UpdateStatusDto_Serialize;
+    const available = {
+      ...idle,
+      phase: "available",
+      availableVersion: "0.2.0",
+    } as UpdateStatusDto_Serialize;
+    const settings = {
+      update: { enabled: true, channel: "beta" },
+    } as unknown as SettingsDto_Serialize;
+    let channelId = -1;
+    const calls: Array<{ cmd: string; payload: unknown }> = [];
+    mockIPC((cmd, payload) => {
+      calls.push({ cmd, payload });
+      switch (cmd) {
+        case "update_subscribe": {
+          if (typeof payload !== "object" || payload === null) {
+            throw new Error("invoke payload is not an object");
+          }
+          const { onEvent } = payload as Record<string, unknown>;
+          if (!(onEvent instanceof Channel)) {
+            throw new Error("onEvent is not a Channel");
+          }
+          channelId = onEvent.id;
+          deliver(channelId, 0, {
+            protocolVersion: IPC_PROTOCOL_VERSION,
+            seq: 1,
+            emittedAtMs: 1_798_425_600_000,
+            payload: { type: "snapshot", status: idle },
+          });
+          return idle;
+        }
+        case "settings_set_update":
+          return settings;
+        case "update_status":
+          return idle;
+        case "update_check":
+          return available;
+        case "update_download_and_install":
+          return { ...available, phase: "downloading" };
+        case "update_cancel":
+          return idle;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    const received: unknown[] = [];
+    const subscription = await subscribeUpdate((envelope) => received.push(envelope));
+    expect(subscription.snapshot).toBe(idle);
+    expect(received).toHaveLength(1);
+
+    const next: EventEnvelope<UpdateStreamEvent_Serialize> = {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 2,
+      emittedAtMs: 1_798_425_600_001,
+      payload: { type: "status", status: available },
+    };
+    deliver(channelId, 1, next);
+    expect(received).toHaveLength(2);
+
+    subscription.close();
+    deliver(channelId, 2, {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 3,
+      emittedAtMs: 1_798_425_600_002,
+      payload: { type: "status", status: idle },
+    });
+    expect(received).toHaveLength(2);
+
+    const update: UpdateSettingsDto = { enabled: true, channel: "beta" };
+    await expect(setUpdateSettings(update)).resolves.toBe(settings);
+    await expect(getUpdateStatus()).resolves.toBe(idle);
+    await expect(checkForUpdate()).resolves.toBe(available);
+    await expect(downloadAndInstallUpdate()).resolves.toMatchObject({ phase: "downloading" });
+    await expect(cancelUpdate()).resolves.toBe(idle);
+
+    expect(calls.find((call) => call.cmd === "settings_set_update")?.payload).toEqual({ update });
+    expect(calls.find((call) => call.cmd === "update_status")).toBeDefined();
+    expect(calls.find((call) => call.cmd === "update_check")).toBeDefined();
+    expect(calls.find((call) => call.cmd === "update_download_and_install")).toBeDefined();
+    expect(calls.find((call) => call.cmd === "update_cancel")).toBeDefined();
+
+    const typedError = {
+      code: "update_unconfigured",
+      message_key: "error.update.unconfigured",
+      details: { rule: "unconfigured" },
+    };
+    mockIPC(() => {
+      throw typedError;
+    });
+    await expect(checkForUpdate()).rejects.toEqual(typedError);
+    await expect(downloadAndInstallUpdate()).rejects.toEqual(typedError);
+    await expect(cancelUpdate()).rejects.toEqual(typedError);
+    await expect(getUpdateStatus()).rejects.toEqual(typedError);
+
+    mockIPC(() => {
+      throw new Error("transport down");
+    });
+    await expect(subscribeUpdate(() => undefined)).rejects.toEqual({
+      code: "ipc_unavailable",
+      message_key: "error.ipc.unavailable",
+      details: {},
+    });
   });
 });
 

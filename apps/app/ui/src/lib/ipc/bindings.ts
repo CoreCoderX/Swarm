@@ -328,6 +328,56 @@ export const commands = {
 	 */
 	settingsSetDesktop: (desktop: DesktopSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_desktop", { desktop }, options),
 	/**
+	 * Persists update preferences and applies them to the update controller.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns persistence error envelopes when settings cannot be saved.
+	 */
+	settingsSetUpdate: (update: UpdateSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_update", { update }, options),
+	/**
+	 * Returns the current update status.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the update controller is stopped.
+	 */
+	updateStatus: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_status", undefined, options),
+	/**
+	 * Subscribes the UI to update status envelopes and returns the snapshot.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the channel cannot be registered.
+	 */
+	updateSubscribe: (onEvent: Channel<EventEnvelope<UpdateStreamEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_subscribe", { onEvent }, options),
+	/**
+	 * Checks the selected release channel for an update.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns a disabled, unconfigured, unsupported, busy, or not-ready update
+	 * envelope.
+	 */
+	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_check", undefined, options),
+	/**
+	 * Downloads and installs the announced update.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns a disabled, unconfigured, unsupported, busy, or not-ready update
+	 * envelope.
+	 */
+	updateDownloadAndInstall: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_download_and_install", undefined, options),
+	/**
+	 * Cancels an active update check or download.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns a disabled, unconfigured, unsupported, or not-ready update envelope.
+	 */
+	updateCancel: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_cancel", undefined, options),
+	/**
 	 * Returns the platform family the UI is running on.
 	 * 
 	 * The UI uses this to show the desktop-only integration settings on desktop
@@ -1921,6 +1971,8 @@ export type SettingsDto_Deserialize = {
 	search: SearchSettingsDto_Deserialize,
 	/**  Desktop shell integration preferences. */
 	desktop: DesktopSettingsDto,
+	/**  Application update preferences. */
+	update: UpdateSettingsDto,
 };
 
 /**  Complete settings DTO returned by every settings command. */
@@ -1947,6 +1999,8 @@ export type SettingsDto_Serialize = {
 	search: SearchSettingsDto_Serialize,
 	/**  Desktop shell integration preferences. */
 	desktop: DesktopSettingsDto,
+	/**  Application update preferences. */
+	update: UpdateSettingsDto,
 };
 
 /**
@@ -2226,6 +2280,114 @@ export type UiSettingsDto = {
 	/**  `ltr` or `rtl`. */
 	direction: string,
 };
+
+/**  Release channel DTO. */
+export type UpdateChannelDto = 
+/**  Stable releases only. */
+"stable" | 
+/**  Beta releases (may include pre-releases). */
+"beta";
+
+/**  Lifecycle phase of the updater. */
+export type UpdatePhaseDto = 
+/**  Updates are disabled in settings. */
+"disabled" | 
+/**  The build has no valid update key or endpoint configured. */
+"unconfigured" | 
+/**  Updates are unsupported on this platform. */
+"unsupported" | 
+/**  Enabled and ready to check. */
+"idle" | 
+/**  A release manifest is being fetched. */
+"checking" | 
+/**  The current release is the newest on the selected channel. */
+"up_to_date" | 
+/**  A newer release is available. */
+"available" | 
+/**  The update artifact is being downloaded and verified. */
+"downloading" | 
+/**  The download is verified and ready to install. */
+"ready" | 
+/**  The platform installer is running. */
+"installing" | 
+/**  The last operation failed; details are in `error`. */
+"error";
+
+/**  Update preferences DTO. */
+export type UpdateSettingsDto = {
+	/**  Whether the user has enabled update checks. */
+	enabled: boolean,
+	/**  Release channel queried when the user checks for updates. */
+	channel: UpdateChannelDto,
+};
+
+/**  Live update status DTO. */
+export type UpdateStatusDto = UpdateStatusDto_Serialize | UpdateStatusDto_Deserialize;
+
+/**  Live update status DTO. */
+export type UpdateStatusDto_Deserialize = {
+	/**  Current lifecycle phase. */
+	phase: UpdatePhaseDto,
+	/**  Version of the running application. */
+	currentVersion: string,
+	/**  Newer version announced by the selected channel, when known. */
+	availableVersion?: string | null,
+	/**  Release notes for the available update, sanitized as plain text. */
+	releaseNotes?: string | null,
+	/**  Release publish date for the available update, when supplied. */
+	releaseDate?: string | null,
+	/**  Bytes downloaded for the available update so far. */
+	downloadedBytes: number,
+	/**  Total artifact size when announced by the server. */
+	totalBytes?: number | null,
+	/**  Last operation failure for the `error` phase. */
+	error?: AppError | null,
+};
+
+/**  Live update status DTO. */
+export type UpdateStatusDto_Serialize = {
+	/**  Current lifecycle phase. */
+	phase: UpdatePhaseDto,
+	/**  Version of the running application. */
+	currentVersion: string,
+	/**  Newer version announced by the selected channel, when known. */
+	availableVersion: string | null,
+	/**  Release notes for the available update, sanitized as plain text. */
+	releaseNotes: string | null,
+	/**  Release publish date for the available update, when supplied. */
+	releaseDate: string | null,
+	/**  Bytes downloaded for the available update so far. */
+	downloadedBytes: number,
+	/**  Total artifact size when announced by the server. */
+	totalBytes: number | null,
+	/**  Last operation failure for the `error` phase. */
+	error: AppError | null,
+};
+
+/**  Payload of an [`crate::EventEnvelope`] on the update channel. */
+export type UpdateStreamEvent = UpdateStreamEvent_Serialize | UpdateStreamEvent_Deserialize;
+
+/**  Payload of an [`crate::EventEnvelope`] on the update channel. */
+export type UpdateStreamEvent_Deserialize = 
+/**  First message on the channel; replaces the update projection. */
+{ type: "snapshot"; 
+/**  Current update status. */
+status: UpdateStatusDto_Deserialize } | 
+/**  Update status changed (state transition or coalesced progress). */
+{ type: "status"; 
+/**  Current update status. */
+status: UpdateStatusDto_Deserialize };
+
+/**  Payload of an [`crate::EventEnvelope`] on the update channel. */
+export type UpdateStreamEvent_Serialize = 
+/**  First message on the channel; replaces the update projection. */
+{ type: "snapshot"; 
+/**  Current update status. */
+status: UpdateStatusDto_Serialize } | 
+/**  Update status changed (state transition or coalesced progress). */
+{ type: "status"; 
+/**  Current update status. */
+status: UpdateStatusDto_Serialize };
 
 /**  Watch-folder settings DTO. */
 export type WatchSettingsDto = WatchSettingsDto_Serialize | WatchSettingsDto_Deserialize;

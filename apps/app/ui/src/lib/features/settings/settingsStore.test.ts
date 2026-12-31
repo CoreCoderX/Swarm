@@ -46,6 +46,7 @@ function settingsFixture(ui?: UiSettingsDto): SettingsDto {
       torznabUrl: null,
     },
     desktop: { startOnLogin: false, hideToTrayOnClose: false },
+    update: { enabled: false, channel: "stable" },
   };
 }
 

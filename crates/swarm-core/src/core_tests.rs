@@ -32,8 +32,9 @@ use crate::settings::{
     AdvancedSettings, AppSettings, DesktopSettings, ListenModeSetting, NetworkSettings,
     PathsSettings, SETTING_COMPLETION_KEY, SETTING_DESKTOP_KEY, SETTING_NETWORK_KEY,
     SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
-    SETTING_TORRENT_LIMITS_KEY, SettingsService, SpeedLimits, SpeedSettings, UiDensity,
-    UiDirection, UiSettings, UiTheme, WatchSettings, engine_config_from_settings,
+    SETTING_TORRENT_LIMITS_KEY, SETTING_UPDATE_KEY, SettingsService, SpeedLimits, SpeedSettings,
+    UiDensity, UiDirection, UiSettings, UiTheme, UpdateChannel, UpdateSettings, WatchSettings,
+    engine_config_from_settings,
 };
 
 const NOW_MS: u64 = 1_700_000_000_000;
@@ -2752,6 +2753,25 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
             .get_setting(SETTING_DESKTOP_KEY)
             .await
             .expect("desktop setting")
+            .is_some()
+    );
+
+    let update = UpdateSettings {
+        enabled: true,
+        channel: UpdateChannel::Beta,
+    };
+    assert_eq!(
+        core.set_update_settings(update)
+            .await
+            .expect("update")
+            .update,
+        update
+    );
+    assert!(
+        store
+            .get_setting(SETTING_UPDATE_KEY)
+            .await
+            .expect("update setting")
             .is_some()
     );
 

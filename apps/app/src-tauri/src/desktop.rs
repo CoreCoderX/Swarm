@@ -37,6 +37,8 @@ use tracing::{debug, info, warn};
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 pub(crate) mod platform;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+pub(crate) mod updater;
 
 /// Maximum completion notifications held while the UI has not supplied shell
 /// labels yet; newer notifications are dropped when the queue is full.

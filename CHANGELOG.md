@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Signed, user-switchable updates (Phase 6, T6.3; ADR-0023): Settings -> Update
+  with an off-by-default enable switch, stable/beta release channels (no
+  channel fallback), Check for updates, Download and install, Cancel, progress
+  with byte counts, plain-text release notes/date, localized errors, and manual
+  rollback guidance. Added six IPC commands (`settings_set_update`,
+  `update_status`, `update_subscribe`, `update_check`,
+  `update_download_and_install`, `update_cancel`; 68 total) and persisted
+  `settings.update.v1` settings. Update checks are user-initiated only, send no
+  user or install identifiers, honor the configured SOCKS5 proxy and Unix
+  interface binding (Windows interface binding fails closed), enforce HTTPS,
+  bound timeouts/redirects, cap downloads at 512 MiB, and verify minisign
+  signatures before install with `requireSignedVersion` and no downgrades.
+  Provisioning (`SWARM_UPDATER_PUBKEY`, `SWARM_UPDATER_STABLE_ENDPOINT`,
+  `SWARM_UPDATER_BETA_ENDPOINT`) is compile-time, validated fail-closed, and
+  absent in current builds, so the UI truthfully reports Unconfigured; the
+  updater plugin is invoked only from Rust with no JavaScript updater
+  permissions. Real signed release verification requires key/endpoint
+  provisioning (H5/H6) and remains **Needs human verification**.
 - Packaging, licensing, and release metadata (Phase 6, T6.2; ADR-0022):
   platform installer configuration for Windows MSI/NSIS (`allowDowngrades =
 false`, fixed WiX upgrade code, per-user NSIS), macOS app + DMG (minimum

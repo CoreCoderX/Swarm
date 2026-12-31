@@ -47,6 +47,7 @@ function settingsFixture(desktop: DesktopSettingsDto): SettingsDto {
       torznabUrl: null,
     },
     desktop,
+    update: { enabled: false, channel: "stable" },
   };
 }
 

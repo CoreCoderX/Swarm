@@ -10,6 +10,7 @@
 pub mod desktop;
 pub mod ipc;
 pub mod state;
+pub mod update;
 
 use std::path::PathBuf;
 #[cfg(any(target_os = "android", target_os = "windows"))]
@@ -73,7 +74,8 @@ pub fn run() -> tauri::Result<()> {
         .plugin(desktop::platform::autostart_plugin())
         .plugin(desktop::platform::notification_plugin())
         .plugin(desktop::platform::window_state_plugin())
-        .plugin(desktop::platform::deep_link_plugin());
+        .plugin(desktop::platform::deep_link_plugin())
+        .plugin(desktop::updater::plugin());
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     let builder = builder.on_window_event(desktop::platform::on_window_event);
     let app = builder
@@ -87,12 +89,28 @@ pub fn run() -> tauri::Result<()> {
             #[cfg(target_os = "windows")]
             let state = {
                 let windows_player = windows_player(app);
+                let updater = desktop::updater::desktop_backend(app.handle());
                 tauri::async_runtime::block_on(AppState::start_with_windows_player(
                     &data_dir,
                     windows_player,
+                    updater,
                 ))
             };
-            #[cfg(not(any(target_os = "android", target_os = "windows")))]
+            #[cfg(all(
+                not(target_os = "android"),
+                not(target_os = "windows"),
+                any(target_os = "macos", target_os = "linux")
+            ))]
+            let state = {
+                let updater = desktop::updater::desktop_backend(app.handle());
+                tauri::async_runtime::block_on(AppState::start_with_updater(&data_dir, updater))
+            };
+            #[cfg(not(any(
+                target_os = "android",
+                target_os = "windows",
+                target_os = "macos",
+                target_os = "linux"
+            )))]
             let state = tauri::async_runtime::block_on(AppState::start(&data_dir));
             let state = state.map_err(|error| format!("core startup failed: {}", error.code))?;
             app.manage(state);

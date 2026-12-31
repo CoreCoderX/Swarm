@@ -14,10 +14,17 @@ use swarm_app_lib::desktop::{
 };
 use swarm_app_lib::ipc;
 use swarm_app_lib::state::AppState;
+use swarm_app_lib::update::{
+    AvailableUpdate, DownloadProgress, DownloadSummary, UpdateBackend, UpdateFuture, UpdateSupport,
+};
+use swarm_core::{NetworkSettings, UpdateChannel};
 use swarm_ipc::desktop::{DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto};
 use swarm_ipc::search::{SearchProviderInfoDto, SearchSettingsDto};
 use swarm_ipc::torrent::{
     CoreSnapshotDto, CoreStreamEvent, GlobalStatsDto, SettingsDto, TorrentDto,
+};
+use swarm_ipc::update::{
+    UpdateChannelDto, UpdatePhaseDto, UpdateSettingsDto, UpdateStatusDto, UpdateStreamEvent,
 };
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, PlaybackStreamEvent, SampleDelta, SampleResponse,
@@ -31,6 +38,7 @@ use tauri::test::{
 use tauri::webview::InvokeRequest;
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tempfile::TempDir;
+use tokio::sync::watch;
 
 type Captured = Arc<Mutex<Vec<(u32, usize, Value)>>>;
 
@@ -70,6 +78,18 @@ fn build_stateful_app() -> (
     let dir = tempfile::tempdir().expect("temp data dir");
     let state = tauri::async_runtime::block_on(AppState::start(dir.path()))
         .expect("application state starts");
+    let (app, window, captured) = build_mock_app_with_state(state);
+    (dir, app, window, captured)
+}
+
+#[allow(clippy::expect_used)]
+fn build_mock_app_with_state(
+    state: AppState,
+) -> (
+    tauri::App<MockRuntime>,
+    WebviewWindow<MockRuntime>,
+    Captured,
+) {
     let captured: Captured = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&captured);
     let app = mock_builder()
@@ -92,7 +112,7 @@ fn build_stateful_app() -> (
     let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
         .build()
         .expect("window builds");
-    (dir, app, window, captured)
+    (app, window, captured)
 }
 
 #[allow(clippy::expect_used)]
@@ -1297,4 +1317,300 @@ fn playback_report_validation_rejects_invalid_fields_before_core() {
     assert_eq!(json_str(&error, "/details/rule"), "invalid");
 
     shutdown(&app);
+}
+
+#[test]
+fn update_settings_stream_and_fail_closed_commands_through_real_state() {
+    let (_dir, app, window, captured) = build_stateful_app();
+
+    let settings = invoke(&window, "settings_get", json!({})).expect("settings readable");
+    let settings: SettingsDto = serde_json::from_value(settings).expect("typed settings");
+    assert_eq!(
+        settings.update,
+        UpdateSettingsDto {
+            enabled: false,
+            channel: UpdateChannelDto::Stable,
+        }
+    );
+
+    let status = invoke(&window, "update_status", json!({})).expect("status readable");
+    let status: UpdateStatusDto = serde_json::from_value(status).expect("typed status");
+    assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+    assert_eq!(status.current_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(status.available_version, None);
+    assert_eq!(status.release_notes, None);
+    assert_eq!(status.release_date, None);
+    assert_eq!(status.downloaded_bytes, 0);
+    assert_eq!(status.total_bytes, None);
+    assert_eq!(status.error, None);
+
+    for (command, body) in [
+        ("update_check", json!({})),
+        ("update_download_and_install", json!({})),
+        ("update_cancel", json!({})),
+    ] {
+        let error = invoke(&window, command, body).expect_err("disabled command rejected");
+        assert_eq!(json_str(&error, "/code"), "update_disabled");
+        assert_eq!(json_str(&error, "/message_key"), "error.update.disabled");
+    }
+
+    let subscribed = invoke(
+        &window,
+        "update_subscribe",
+        json!({ "onEvent": "__CHANNEL__:71" }),
+    )
+    .expect("update subscription starts");
+    let subscribed: UpdateStatusDto =
+        serde_json::from_value(subscribed).expect("typed subscription status");
+    assert_eq!(subscribed.phase, UpdatePhaseDto::Disabled);
+
+    let events = wait_for_events(&captured, 1);
+    let (callback_id, index, raw) = events.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (71, 0));
+    let snapshot: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update snapshot envelope");
+    assert_eq!(snapshot.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(snapshot.seq, 1);
+    let UpdateStreamEvent::Snapshot { status } = snapshot.payload else {
+        panic!("first update event must be a snapshot");
+    };
+    assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+
+    // Enabling on the default (unsupported) backend fails closed and streams
+    // a transition to Unsupported; the setting persists for the next launch.
+    let updated = invoke(
+        &window,
+        "settings_set_update",
+        json!({ "update": { "enabled": true, "channel": "beta" } }),
+    )
+    .expect("update settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert_eq!(
+        updated.update,
+        UpdateSettingsDto {
+            enabled: true,
+            channel: UpdateChannelDto::Beta,
+        }
+    );
+    let events = wait_for_events(&captured, 2);
+    let (callback_id, index, raw) = events.get(1).expect("status update captured");
+    assert_eq!((*callback_id, *index), (71, 1));
+    let transition: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update status envelope");
+    assert_eq!(transition.seq, 2);
+    let UpdateStreamEvent::Status { status } = transition.payload else {
+        panic!("second update event must be a status update");
+    };
+    assert_eq!(status.phase, UpdatePhaseDto::Unsupported);
+
+    let reloaded = invoke(&window, "settings_get", json!({})).expect("settings reloaded");
+    let reloaded: SettingsDto = serde_json::from_value(reloaded).expect("typed settings");
+    assert_eq!(reloaded.update, updated.update);
+
+    let error = invoke(&window, "update_check", json!({})).expect_err("unsupported check rejected");
+    assert_eq!(json_str(&error, "/code"), "update_unsupported");
+    assert_eq!(json_str(&error, "/message_key"), "error.update.unsupported");
+    assert_eq!(json_str(&error, "/details/rule"), "unsupported");
+
+    let disabled = invoke(
+        &window,
+        "settings_set_update",
+        json!({ "update": { "enabled": false, "channel": "beta" } }),
+    )
+    .expect("update settings disabled");
+    let disabled: SettingsDto = serde_json::from_value(disabled).expect("typed settings");
+    assert!(!disabled.update.enabled);
+    let events = wait_for_events(&captured, 3);
+    let (_, _, raw) = events.get(2).expect("disabled status captured");
+    let transition: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update status envelope");
+    assert_eq!(transition.seq, 3);
+    let UpdateStreamEvent::Status { status } = transition.payload else {
+        panic!("third update event must be a status update");
+    };
+    assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+
+    shutdown(&app);
+}
+
+#[test]
+fn ready_updater_check_subscribe_and_install_round_trip() {
+    let dir = tempfile::tempdir().expect("temp data dir");
+    let backend = Arc::new(FakeUpdater::default());
+    let updater: Arc<dyn UpdateBackend> = backend.clone();
+    let state = tauri::async_runtime::block_on(AppState::start_with_updater(dir.path(), updater))
+        .expect("application state starts");
+    let (app, window, captured) = build_mock_app_with_state(state);
+
+    let enabled = invoke(
+        &window,
+        "settings_set_update",
+        json!({ "update": { "enabled": true, "channel": "beta" } }),
+    )
+    .expect("update settings saved");
+    let enabled: SettingsDto = serde_json::from_value(enabled).expect("typed settings");
+    assert!(enabled.update.enabled);
+
+    let subscribed = invoke(
+        &window,
+        "update_subscribe",
+        json!({ "onEvent": "__CHANNEL__:72" }),
+    )
+    .expect("update subscription starts");
+    let subscribed: UpdateStatusDto =
+        serde_json::from_value(subscribed).expect("typed subscription status");
+    assert_eq!(subscribed.phase, UpdatePhaseDto::Idle);
+    assert_eq!(subscribed.current_version, "1.0.0");
+
+    let events = wait_for_events(&captured, 1);
+    let (callback_id, index, raw) = events.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (72, 0));
+    let snapshot: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update snapshot envelope");
+    assert_eq!(snapshot.seq, 1);
+    assert!(matches!(
+        snapshot.payload,
+        UpdateStreamEvent::Snapshot { status } if status.phase == UpdatePhaseDto::Idle
+    ));
+
+    let checking = invoke(&window, "update_check", json!({})).expect("update check starts");
+    let checking: UpdateStatusDto =
+        serde_json::from_value(checking).expect("typed checking status");
+    assert_eq!(checking.phase, UpdatePhaseDto::Checking);
+
+    let available = wait_for_update_phase(&captured, UpdatePhaseDto::Available);
+    assert_eq!(available.available_version.as_deref(), Some("2.0.0"));
+    assert_eq!(available.release_notes.as_deref(), Some("Line 1\nLine 2"));
+    assert_eq!(
+        available.release_date.as_deref(),
+        Some("2026-12-31T12:00:00Z")
+    );
+    assert_eq!(backend.channels(), vec![UpdateChannel::Beta]);
+
+    let downloading =
+        invoke(&window, "update_download_and_install", json!({})).expect("download starts");
+    let downloading: UpdateStatusDto =
+        serde_json::from_value(downloading).expect("typed downloading status");
+    assert_eq!(downloading.phase, UpdatePhaseDto::Downloading);
+    assert_eq!(downloading.available_version.as_deref(), Some("2.0.0"));
+
+    let installing = wait_for_update_phase(&captured, UpdatePhaseDto::Installing);
+    assert_eq!(installing.phase, UpdatePhaseDto::Installing);
+    assert_eq!(installing.available_version.as_deref(), Some("2.0.0"));
+    assert_eq!(installing.downloaded_bytes, 100);
+    assert_eq!(installing.total_bytes, Some(100));
+
+    let events = captured.lock().expect("channel capture lock").clone();
+    let ready_seen = events.iter().any(|(_, _, raw)| {
+        let Ok(envelope) = serde_json::from_value::<EventEnvelope<UpdateStreamEvent>>(raw.clone())
+        else {
+            return false;
+        };
+        matches!(
+            envelope.payload,
+            UpdateStreamEvent::Status { status }
+                if status.phase == UpdatePhaseDto::Ready
+                    && status.downloaded_bytes == 100
+                    && status.total_bytes == Some(100)
+        )
+    });
+    assert!(ready_seen, "Ready transition streamed before install");
+
+    let error =
+        invoke(&window, "update_cancel", json!({})).expect_err("install is not cancellable");
+    assert_eq!(json_str(&error, "/code"), "update_not_ready");
+    assert_eq!(json_str(&error, "/message_key"), "error.update.not_ready");
+
+    shutdown(&app);
+}
+
+#[derive(Default)]
+struct FakeUpdater {
+    channels: Mutex<Vec<UpdateChannel>>,
+}
+
+impl FakeUpdater {
+    fn channels(&self) -> Vec<UpdateChannel> {
+        self.channels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl UpdateBackend for FakeUpdater {
+    fn support(&self) -> UpdateSupport {
+        UpdateSupport::Ready
+    }
+
+    fn current_version(&self) -> String {
+        "1.0.0".to_owned()
+    }
+
+    fn check<'a>(
+        &'a self,
+        channel: UpdateChannel,
+        _network: &'a NetworkSettings,
+        _cancel: watch::Receiver<bool>,
+    ) -> UpdateFuture<'a, Option<AvailableUpdate>> {
+        self.channels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(channel);
+        Box::pin(async {
+            Ok(Some(AvailableUpdate {
+                version: "2.0.0".to_owned(),
+                release_notes: Some("Line 1\r\nLine 2".to_owned()),
+                release_date: Some("2026-12-31T12:00:00Z".to_owned()),
+            }))
+        })
+    }
+
+    fn download(
+        &self,
+        progress: DownloadProgress,
+        _cancel: watch::Receiver<bool>,
+    ) -> UpdateFuture<'_, DownloadSummary> {
+        Box::pin(async move {
+            progress.report(40, Some(100));
+            progress.report(100, Some(100));
+            Ok(DownloadSummary {
+                downloaded_bytes: 100,
+                total_bytes: Some(100),
+            })
+        })
+    }
+
+    fn install(&self) -> UpdateFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn clear(&self) {}
+}
+
+#[allow(clippy::expect_used)]
+fn wait_for_update_phase(captured: &Captured, expected: UpdatePhaseDto) -> UpdateStatusDto {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = captured.lock().expect("channel capture lock").clone();
+        let last = events.iter().rev().find_map(|(_, _, raw)| {
+            let envelope =
+                serde_json::from_value::<EventEnvelope<UpdateStreamEvent>>(raw.clone()).ok()?;
+            match envelope.payload {
+                UpdateStreamEvent::Snapshot { status } | UpdateStreamEvent::Status { status } => {
+                    Some(status)
+                }
+            }
+        });
+        if let Some(status) = &last
+            && status.phase == expected
+        {
+            return status.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out after 5 s waiting for update phase {expected:?}; last status: {last:?}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

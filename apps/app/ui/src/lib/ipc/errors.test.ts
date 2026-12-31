@@ -192,6 +192,49 @@ describe("typed error presentation", () => {
     ).toBe(t("error.rule.scheme"));
   });
 
+  test("maps update error keys and rules added for Phase 6", () => {
+    const keys = [
+      "error.update.unconfigured",
+      "error.update.disabled",
+      "error.update.unsupported",
+      "error.update.check_failed",
+      "error.update.download_failed",
+      "error.update.install_failed",
+      "error.update.cancelled",
+      "error.update.busy",
+      "error.update.not_ready",
+    ] as const;
+    for (const key of keys) {
+      expect(errorMessageKey({ code: "update_code", message_key: key, details: {} })).toBe(key);
+    }
+    const rules = [
+      "unconfigured",
+      "unsupported",
+      "disabled",
+      "network",
+      "timeout",
+      "http",
+      "invalid_response",
+      "signature",
+      "unsupported_format",
+      "download_size",
+      "interface_unsupported",
+      "install",
+      "busy",
+      "not_ready",
+      "cancelled",
+    ] as const;
+    for (const rule of rules) {
+      const error = {
+        code: "update_download_failed",
+        message_key: "error.update.download_failed",
+        details: { rule },
+      };
+      expect(describeError(error)).toBe(t(`error.rule.${rule}`));
+      expect(describeError(error)).not.toBe(t("error.update.download_failed"));
+    }
+  });
+
   test("normalizes unknown error shapes to the unavailable transport error", () => {
     expect(
       errorMessageKey({

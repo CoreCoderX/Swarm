@@ -32,6 +32,7 @@ use swarm_store::StoreError;
 use crate::desktop::{DesktopSettingsDto, desktop_to_dto};
 use crate::playback::playback_core_error;
 use crate::search::{SearchSettingsDto, search_core_error, search_settings_to_dto};
+use crate::update::{UpdateSettingsDto, update_settings_to_dto};
 
 /// Maximum number of bytes accepted for an in-memory `.torrent` file.
 pub const MAX_TORRENT_FILE_DTO_BYTES: usize = 16 * 1024 * 1024;
@@ -619,6 +620,8 @@ pub struct SettingsDto {
     pub search: SearchSettingsDto,
     /// Desktop shell integration preferences.
     pub desktop: DesktopSettingsDto,
+    /// Application update preferences.
+    pub update: UpdateSettingsDto,
 }
 
 /// Label with its usage count.
@@ -1256,6 +1259,7 @@ pub fn settings_to_dto(settings: &AppSettings) -> SettingsDto {
         },
         search: search_settings_to_dto(&settings.search),
         desktop: desktop_to_dto(&settings.desktop),
+        update: update_settings_to_dto(&settings.update),
     }
 }
 

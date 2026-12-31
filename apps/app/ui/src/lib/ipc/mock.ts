@@ -68,6 +68,9 @@ import {
   type TorrentPreviewDto,
   type TrackerStatusDto_Serialize,
   type UiSettingsDto,
+  type UpdateSettingsDto,
+  type UpdateStatusDto_Serialize,
+  type UpdateStreamEvent_Serialize,
   type WatchSettingsDto_Deserialize,
 } from "./bindings";
 
@@ -202,6 +205,11 @@ interface Subscriber {
 
 interface PlaybackSubscriber {
   readonly channel: Channel<EventEnvelope<PlaybackStreamEvent_Serialize>>;
+  seq: number;
+}
+
+interface UpdateSubscriber {
+  readonly channel: Channel<EventEnvelope<UpdateStreamEvent_Serialize>>;
   seq: number;
 }
 
@@ -1061,6 +1069,7 @@ function defaultSettings(): SettingsDto_Serialize {
       torznabUrl: null,
     },
     desktop: { startOnLogin: false, hideToTrayOnClose: false },
+    update: { enabled: false, channel: "stable" },
   };
 }
 
@@ -1314,6 +1323,9 @@ class MockBackend {
   private readonly playbackSubscribers: PlaybackSubscriber[] = [];
   private playbackSession: MockPlaybackSession | null = null;
   private playbackTokenCounter = 0;
+  // Update mirror state: the mock build is fail-closed (no signing key or
+  // endpoint), so enabled builds report Unconfigured exactly like Rust.
+  private readonly updateSubscribers: UpdateSubscriber[] = [];
 
   constructor() {
     const scope = typeof window === "undefined" ? undefined : window.location.search;
@@ -1421,6 +1433,8 @@ class MockBackend {
         return this.setSearchSettings(body["search"] as SearchSettingsDto_Deserialize);
       case "settings_set_desktop":
         return this.setDesktop(body["desktop"]);
+      case "settings_set_update":
+        return this.setUpdate(body["update"]);
       case "app_platform":
         return "desktop" satisfies AppPlatformDto;
       case "third_party_notices":
@@ -1481,6 +1495,16 @@ class MockBackend {
         return this.playbackExternal(body["infoHash"], body["fileIndex"], body["source"]);
       case "playback_surface":
         return this.playbackSurface(body["rect"]);
+      case "update_status":
+        return this.updateStatusSnapshot();
+      case "update_subscribe":
+        return this.updateSubscribe(body);
+      case "update_check":
+        return this.updateUnavailable();
+      case "update_download_and_install":
+        return this.updateUnavailable();
+      case "update_cancel":
+        return this.updateUnavailable();
 
       default:
         throw new Error(`${MOCK_IPC_MARKER}: unsupported command ${cmd}`);
@@ -3337,6 +3361,7 @@ class MockBackend {
   }
 
   private setNetwork(network: NetworkSettingsDto_Deserialize): SettingsDto_Serialize {
+    const previous = JSON.stringify(this.settings.network);
     if (network.listenMode !== "tcpAndUtp" && network.listenMode !== "tcpOnly") {
       fail("listen_mode", "invalid");
     }
@@ -3376,6 +3401,9 @@ class MockBackend {
       bindDeviceName: bindDeviceName.length > 0 ? bindDeviceName : null,
       killSwitch: network.killSwitch,
     };
+    if (JSON.stringify(this.settings.network) !== previous) {
+      this.emitUpdate();
+    }
     return cloneJson(this.settings);
   }
 
@@ -3450,6 +3478,88 @@ class MockBackend {
     }
     this.settings.desktop = { startOnLogin, hideToTrayOnClose };
     return cloneJson(this.settings);
+  }
+
+  private setUpdate(raw: unknown): SettingsDto_Serialize {
+    const update =
+      typeof raw === "object" && raw !== null
+        ? (raw as Partial<Record<keyof UpdateSettingsDto, unknown>>)
+        : undefined;
+    const enabled = update?.enabled;
+    if (typeof enabled !== "boolean") {
+      fail("enabled", "invalid");
+    }
+    const channel = update?.channel;
+    if (channel !== "stable" && channel !== "beta") {
+      fail("channel", "invalid");
+    }
+    const changed =
+      this.settings.update.enabled !== enabled || this.settings.update.channel !== channel;
+    this.settings.update = { enabled, channel };
+    if (changed) {
+      this.emitUpdate();
+    }
+    return cloneJson(this.settings);
+  }
+
+  private updateStatusSnapshot(): UpdateStatusDto_Serialize {
+    const enabled = this.settings.update.enabled;
+    return {
+      phase: enabled ? "unconfigured" : "disabled",
+      currentVersion: "0.1.0",
+      availableVersion: null,
+      releaseNotes: null,
+      releaseDate: null,
+      downloadedBytes: 0,
+      totalBytes: null,
+      error: null,
+    };
+  }
+
+  private updateSubscribe(body: Record<string, unknown>): UpdateStatusDto_Serialize {
+    const channel = body["onEvent"];
+    if (!isChannelLike<EventEnvelope<UpdateStreamEvent_Serialize>>(channel)) {
+      throw new Error(`${MOCK_IPC_MARKER}: missing update channel`);
+    }
+    const status = this.updateStatusSnapshot();
+    const envelope: EventEnvelope<UpdateStreamEvent_Serialize> = {
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 1,
+      emittedAtMs: Date.now(),
+      payload: { type: "snapshot", status: cloneJson(status) },
+    };
+    deliver(channel, 0, envelope);
+    this.updateSubscribers.push({ channel, seq: 1 });
+    return status;
+  }
+
+  private updateUnavailable(): never {
+    if (!this.settings.update.enabled) {
+      throw {
+        code: "update_disabled",
+        message_key: "error.update.disabled",
+        details: { rule: "disabled" },
+      } satisfies AppError;
+    }
+    throw {
+      code: "update_unconfigured",
+      message_key: "error.update.unconfigured",
+      details: { rule: "unconfigured" },
+    } satisfies AppError;
+  }
+
+  private emitUpdate(): void {
+    const status = this.updateStatusSnapshot();
+    for (const subscriber of this.updateSubscribers) {
+      subscriber.seq += 1;
+      const envelope: EventEnvelope<UpdateStreamEvent_Serialize> = {
+        protocolVersion: IPC_PROTOCOL_VERSION,
+        seq: subscriber.seq,
+        emittedAtMs: Date.now(),
+        payload: { type: "status", status: cloneJson(status) },
+      };
+      deliver(subscriber.channel, subscriber.seq - 1, envelope);
+    }
   }
 
   private externalSourcesSubscribe(body: Record<string, unknown>): null {

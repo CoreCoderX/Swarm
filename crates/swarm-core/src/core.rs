@@ -40,7 +40,7 @@ use crate::playback::{
 use crate::queue::{QueueFacts, QueueIntent, QueueLimits, QueueManager, SlotClass};
 use crate::settings::{
     AdvancedSettings, AppSettings, DesktopSettings, NetworkSettings, PathsSettings, SearchSettings,
-    SettingsService, SpeedLimits, SpeedSettings, UiSettings, WatchSettings,
+    SettingsService, SpeedLimits, SpeedSettings, UiSettings, UpdateSettings, WatchSettings,
 };
 
 mod search;
@@ -694,6 +694,15 @@ impl Core {
             .await
     }
 
+    /// Persists application update preferences.
+    pub async fn set_update_settings(
+        &self,
+        update: UpdateSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetUpdateSettings { update, reply })
+            .await
+    }
+
     /// Returns the natural-sorted playable playlist for a managed torrent,
     /// annotated with stored positions and watched flags.
     pub async fn playback_playlist(
@@ -1087,6 +1096,10 @@ enum Command {
         desktop: DesktopSettings,
         reply: Reply<AppSettings>,
     },
+    SetUpdateSettings {
+        update: UpdateSettings,
+        reply: Reply<AppSettings>,
+    },
     PlaybackPlaylist {
         info_hash: InfoHash,
         reply: Reply<Vec<PlaybackPlaylistEntry>>,
@@ -1446,6 +1459,9 @@ impl ActorState {
             }
             Command::SetDesktopSettings { desktop, reply } => {
                 send_reply(reply, self.handle_set_desktop_settings(desktop).await);
+            }
+            Command::SetUpdateSettings { update, reply } => {
+                send_reply(reply, self.handle_set_update_settings(update).await);
             }
             Command::PlaybackPlaylist { info_hash, reply } => {
                 send_reply(reply, self.handle_playback_playlist(info_hash).await);
@@ -2755,6 +2771,18 @@ impl ActorState {
             .save_desktop(self.store.as_ref(), &desktop, now)
             .await?;
         self.settings.desktop = desktop;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_update_settings(
+        &mut self,
+        update: UpdateSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_update(self.store.as_ref(), &update, now)
+            .await?;
+        self.settings.update = update;
         Ok(self.settings.clone())
     }
 

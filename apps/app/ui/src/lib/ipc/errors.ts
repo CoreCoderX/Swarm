@@ -41,6 +41,15 @@ const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   "error.playback.player_failed": "error.playback.player_failed",
   "error.playback.external_launch_failed": "error.playback.external_launch_failed",
   "error.desktop.autostart_failed": "error.desktop.autostart_failed",
+  "error.update.unconfigured": "error.update.unconfigured",
+  "error.update.disabled": "error.update.disabled",
+  "error.update.unsupported": "error.update.unsupported",
+  "error.update.check_failed": "error.update.check_failed",
+  "error.update.download_failed": "error.update.download_failed",
+  "error.update.install_failed": "error.update.install_failed",
+  "error.update.cancelled": "error.update.cancelled",
+  "error.update.busy": "error.update.busy",
+  "error.update.not_ready": "error.update.not_ready",
 };
 
 /** Localized explanations keyed by the `details.rule` tokens Rust emits. */
@@ -104,6 +113,21 @@ const RULE_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   unavailable: "error.rule.unavailable",
   invalid_content_type: "error.rule.invalid_content_type",
   random: "error.rule.random",
+  unconfigured: "error.rule.unconfigured",
+  unsupported: "error.rule.unsupported",
+  disabled: "error.rule.disabled",
+  network: "error.rule.network",
+  timeout: "error.rule.timeout",
+  http: "error.rule.http",
+  invalid_response: "error.rule.invalid_response",
+  signature: "error.rule.signature",
+  unsupported_format: "error.rule.unsupported_format",
+  download_size: "error.rule.download_size",
+  interface_unsupported: "error.rule.interface_unsupported",
+  install: "error.rule.install",
+  busy: "error.rule.busy",
+  not_ready: "error.rule.not_ready",
+  cancelled: "error.rule.cancelled",
 };
 
 /**

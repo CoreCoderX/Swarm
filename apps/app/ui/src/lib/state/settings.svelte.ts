@@ -21,6 +21,7 @@ import {
   setSpeedSettings as setSpeedCommand,
   setTorznabKey as setTorznabKeyCommand,
   setUiSettings as setUiCommand,
+  setUpdateSettings as setUpdateCommand,
   setWatchSettings as setWatchCommand,
   testProwlarrConnection as testProwlarrCommand,
   testTorznabConnection as testTorznabCommand,
@@ -40,6 +41,7 @@ import {
   type SettingsDto,
   type SpeedSettingsDto,
   type UiSettingsDto,
+  type UpdateSettingsDto,
   type WatchSettingsDto_Deserialize,
 } from "#lib/ipc/index.ts";
 import { errorToasts } from "./errors.svelte.ts";
@@ -60,6 +62,7 @@ export interface SettingsApi {
   setAdvancedSettings: (advanced: AdvancedSettingsDto) => Promise<SettingsDto>;
   setWatchSettings: (watch: WatchSettingsDto_Deserialize) => Promise<SettingsDto>;
   setDesktopSettings: (desktop: DesktopSettingsDto) => Promise<SettingsDto>;
+  setUpdateSettings: (update: UpdateSettingsDto) => Promise<SettingsDto>;
   setSearchSettings: (search: SearchSettingsDto_Deserialize) => Promise<SettingsDto>;
   getSearchProviders: () => Promise<SearchProviderInfoDto_Serialize[]>;
   setProwlarrKey: (apiKey: string) => Promise<void>;
@@ -105,6 +108,7 @@ function resolveApi(overrides: Partial<SettingsApi> | undefined): SettingsApi {
     setAdvancedSettings: overrides?.setAdvancedSettings ?? setAdvancedCommand,
     setWatchSettings: overrides?.setWatchSettings ?? setWatchCommand,
     setDesktopSettings: overrides?.setDesktopSettings ?? setDesktopCommand,
+    setUpdateSettings: overrides?.setUpdateSettings ?? setUpdateCommand,
     setSearchSettings: overrides?.setSearchSettings ?? setSearchCommand,
     getSearchProviders: overrides?.getSearchProviders ?? getSearchProvidersCommand,
     setProwlarrKey: overrides?.setProwlarrKey ?? setProwlarrKeyCommand,
@@ -195,6 +199,11 @@ export class SettingsStore {
   /** Persists desktop shell preferences and reconciles the OS login item. */
   saveDesktop(desktop: DesktopSettingsDto): Promise<SaveOutcome> {
     return this.save(() => this.api.setDesktopSettings(desktop));
+  }
+
+  /** Persists update preferences and applies them to the update controller. */
+  saveUpdate(update: UpdateSettingsDto): Promise<SaveOutcome> {
+    return this.save(() => this.api.setUpdateSettings(update));
   }
 
   /** Persists search provider toggles and optional URLs (never API keys). */

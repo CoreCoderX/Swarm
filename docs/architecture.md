@@ -12,8 +12,13 @@
 > parity; ADR-0021) is implemented and headlessly tested, while real tray,
 > notification, login-item, single-instance, file-association/deep-link, and
 > window-state behavior on Windows/macOS/Linux remains **Needs human
-> verification**; T6.2–T6.4 are in progress and tracked in `PROGRESS.md` and
-> `TASK.md`. Still **Needs human
+> verification**; T6.2 packaging, licensing, and SBOM (ADR-0022) is implemented
+> and headlessly verified with Windows installers built, while
+> macOS/Linux/Flatpak packaging and installer signing remain **Needs human
+> verification**; T6.3 signed updates (ADR-0023) is implemented and headlessly
+> verified, but updater key/endpoint provisioning (H5/H6) and real signed
+> release verification remain **Needs human verification**; T6.4 performance
+> is in progress and tracked in `PROGRESS.md` and `TASK.md`. Still **Needs human
 > verification** (see `docs/reviews/phase-5/README.md`): macOS/Linux Tier 1
 > hosts, physical Android devices, the `cargo-fuzz` run locally/CI result,
 > manual screen-reader passes, and release installer bundling/signing with the
@@ -41,22 +46,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                                                           |
-| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                                                           |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                      |
-| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                                                               |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                                                          |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                                                           |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, startup/shutdown                                            | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016)                                                  |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs                                        |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                                                           |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop shell seams), command forwarding, binding export                                  | present: Phase 4/5 commands incl. search/key/connection, 9 playback commands and 4 desktop/integration commands, `core_subscribe`, graceful shutdown, `export_bindings` |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings and player screens, shell, gallery, Vitest/Playwright                                   |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                     |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                                                 |
-| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                                                               |
-| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T0.3), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                              |
+| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                                                                                                      |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                                                                                                      |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                                                                 |
+| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                                                                                                          |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                                                                                                     |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                                                                                                      |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, startup/shutdown                                            | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016)                                                                                             |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs, Phase 6 desktop/settings/update DTOs                                             |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                                                                                                      |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop/updater seams), command forwarding, binding export                                | present: Phase 4–6 commands incl. search/key/connection, 9 playback commands, 4 desktop/integration commands, `third_party_notices`, and 6 update commands, `core_subscribe`, graceful shutdown, `export_bindings` |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings and player screens, shell, gallery, Vitest/Playwright                                                                              |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                                                                                            |
+| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                                                                                                          |
+| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T0.3), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                                                                         |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -72,7 +77,12 @@ platform code; `apps/app/src-tauri` is a thin wiring layer over
 `tauri-plugin-player-windows`, the desktop-only pinned plugins
 (`tauri-plugin-autostart` 2.7.0, `tauri-plugin-deep-link` 2.6.3,
 `tauri-plugin-notification` 2.8.1, `tauri-plugin-single-instance` 2.5.5,
-`tauri-plugin-window-state` 2.5.1; ADR-0021), Specta, and Tokio `sync`.
+`tauri-plugin-window-state` 2.5.1, `tauri-plugin-updater` 2.14.1; ADR-0021,
+ADR-0023), plus desktop-only `reqwest` 0.13.5 (`socks`,
+`rustls-no-provider`) and `time` for the updater transport/release dates,
+Specta, and Tokio `sync`. The updater plugin is registered only from Rust on
+desktop with no JavaScript updater permissions; the WebView talks to it only
+through Swarm's own update IPC commands.
 `plugins/player-windows` depends on `swarm-stream` (the `PlayerBackend` seam)
 and keeps its `unsafe` libmpv/Win32 FFI confined to `mpv.rs`/`window.rs` per
 ADR-0020; `crates/swarm-core` also depends on `swarm-stream` for playback
@@ -175,7 +185,16 @@ is the only crate that imports `librqbit`; its public API is expressed in
   of validated `magnet:` links and `.torrent` files opened through the OS;
   pending queue capacity 32, snapshot `seq = 1`, live sources `seq = 2+`).
   T6.2 adds `third_party_notices` (62 registered commands in total), returning
-  the shell version and compiled-in third-party notices text.
+  the shell version and compiled-in third-party notices text. Phase 6 T6.3 adds
+  6 update commands (68 registered commands in total):
+  `settings_set_update` (persists the enabled flag/channel in core, then applies
+  it to the updater controller), `update_status`, `update_subscribe`
+  (snapshot + live `UpdateStreamEvent` stream), `update_check`,
+  `update_download_and_install`, and `update_cancel`. Update failures use stable
+  codes `update_unconfigured`, `update_disabled`, `update_unsupported`,
+  `update_check_failed`, `update_download_failed`, `update_install_failed`,
+  `update_cancelled`, `update_busy`, and `update_not_ready` with
+  `error.update.*` message keys and short rule tokens only.
 - **Events** (Rust → UI): streaming commands take a per-call
   `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
   domain streams. The envelope is
@@ -904,3 +923,91 @@ WS_EX_NOACTIVATE`, hit-test transparent, no activate) placed from the
   hygiene, secrets, typecheck, ESLint, Prettier, and production UI build
   passed. Details are in `PROGRESS.md`; macOS/Linux/Flatpak packaging, Flatpak
   linting, and signed installers remain **Needs human verification**.
+
+## 17. Phase 6 signed updates T6.3 (ADR-0023)
+
+- **Seam and ownership:** `apps/app/src-tauri/src/update.rs` defines the
+  `UpdateBackend` seam (support/provisioning, check, download, install, clear)
+  and a single owner actor (`UpdateActor`) with bounded channels (commands 64,
+  completions 8, progress 8), cancellation tokens, and a join path on shutdown
+  (`AppState::shutdown` shuts the updater down first). `tauri-plugin-updater`
+  2.14.1 and `reqwest` stay inside the desktop adapter
+  `apps/app/src-tauri/src/desktop/updater.rs`; third-party types never cross
+  the seam. The plugin is registered from Rust on desktop only, after the
+  deep-link plugin, with capabilities unchanged (`core:default` only; no JS
+  updater permissions). The desktop adapter module is compiled only for
+  Windows/macOS/Linux (`cfg(any(target_os = "windows", target_os = "macos",
+target_os = "linux"))`), not for Android.
+- **Provisioning (fail closed):** `SWARM_UPDATER_PUBKEY`,
+  `SWARM_UPDATER_STABLE_ENDPOINT`, and `SWARM_UPDATER_BETA_ENDPOINT` are
+  compile-time `option_env!` values, trimmed in memory. A build is `Ready` only
+  when the pubkey is non-empty printable ASCII ≤ 256 bytes and at least one
+  channel endpoint is a valid absolute `https` URL with a host, no
+  credentials, no fragment, ≤ 2048 bytes, and no control/internal whitespace.
+  Missing/whitespace-only and invalid values log fixed `*_missing`/`*_invalid`
+  tokens only. `tauri.conf.json` carries `requireSignedVersion: true`,
+  `allowDowngrades: false`, empty `pubkey`/`endpoints` and no
+  `createUpdaterArtifacts` in the base config; signed release builds overlay
+  `createUpdaterArtifacts: true` with secrets supplied by CI/operator
+  (runbook §5). There is no channel fallback: selecting beta requires a beta
+  endpoint and stable requires a stable endpoint, otherwise the action fails
+  closed with `update_unconfigured`.
+- **State machine:** persisted `settings.update.v1` defaults to disabled and
+  stable. Public phases are `disabled`, `unconfigured`, `unsupported`, `idle`,
+  `available`, `downloading`, `ready`, `installing`, and `error`; runtime phases
+  are visible only when provisioning is `Ready`, and enabled+unprovisioned shows
+  `unconfigured`. Check sends a request only on user action and only with the
+  plugin's fixed user agent and standard headers (no user/install id, no
+  background polling, no telemetry). Download sends
+  `Accept: application/octet-stream` and `User-Agent: Swarm/<currentVersion>`.
+  Bytes are capped at 512 MiB and verified with the plugin's minisign signature
+  check (`Update::verify`) on a blocking thread after download and again on
+  install (`Update::install` on a blocking thread). Progress is coalesced to at
+  most one status event per 250 ms (state transitions publish immediately);
+  the stream sends a snapshot (`seq = 1`) then `seq = 2+` status events.
+  Cancelling a check returns to `idle` and clears backend state/metadata;
+  cancelling a download retains the announced release and resets progress to 0
+  (partial bytes discarded). Install success stays in `installing` until the
+  process restarts/exits; install is not cancellable (`update_not_ready`).
+  Changing update or network settings to a different value cancels any active
+  operation, clears the pending payload, resets runtime state, and publishes;
+  the same value is a no-op returning the current status. Persistence happens
+  in core before the controller is updated.
+- **Network policy:** update check/download honor the configured explicit
+  SOCKS5 proxy (`socks5`/`socks5h`, no system/environment proxy fallback) and
+  interface binding. On Linux/macOS the bound interface name is passed to
+  `reqwest`; on Windows interface binding fails closed with
+  `update_unsupported`/rule `interface_unsupported`. Check timeout is 30 s,
+  connect 15 s, read 30 s, redirects capped at 5; endpoints and download URLs
+  must be HTTPS. Errors carry only stable codes/message keys and short rule
+  tokens (`unconfigured`, `unsupported`, `disabled`, `network`, `timeout`,
+  `http`, `invalid_response`, `signature`, `unsupported_format`,
+  `download_size`, `interface_unsupported`, `install`, `busy`, `not_ready`,
+  `cancelled`).
+- **UI:** `UpdateStore` projects the update stream with strict envelope
+  validation (protocol version, positive safe-integer `seq`, finite
+  `emittedAtMs`, allowed phase set, nullable metadata, bounded byte counts,
+  typed error shape, snapshot/delta sequencing) and marks stale on invalid or
+  gap events. Settings → Update (`UpdateSection.svelte`) has the enable switch
+  and stable/beta radios (optimistic save through core with revert on failure,
+  radios disabled while updates are off/saving), status text, Check and
+  Download and install buttons gated on a current enabled stream and actionable
+  phase, Cancel, inline action error and status error (`describeError`),
+  release version/date/plain-text notes (never HTML), determinate progress (or
+  indeterminate while total is unknown) with formatted byte counts, and manual
+  rollback guidance. Dev/mock IPC mirrors disabled/unconfigured fail-closed
+  behavior, snapshot+status streaming, and validation.
+- **Tests and verification:** `swarm-core` 89 lib tests (update settings
+  persistence/default/round trip), `swarm-ipc` 44 lib tests (update DTOs,
+  serialization shape, sanitizers, error helpers), `swarm-app` 34 lib tests
+  (config validation, controller phases/cancellation/coalescing/network policy,
+  desktop adapter unit tests) and 16 `ipc_roundtrip` tests (update stream,
+  settings/network propagation, fail-closed commands), UI 31 files/280 tests
+  (update projection, store, IPC wrappers, mock fail-closed/stream/validation,
+  error mapping, `UpdateSection` interactions), plus bindings check, hygiene,
+  secrets, license report freshness (`docs/licenses/THIRD-PARTY-NOTICES.txt`
+  regenerated, 577,424 bytes), SBOM determinism (744,374 bytes), typecheck,
+  ESLint, Prettier, and production UI build (30 files, no mock IPC markers).
+  Real signed update checks/downloads/installs, endpoint hosting, channel
+  manifests, and tamper verification require H5/H6 provisioning and remain
+  **Needs human verification**.

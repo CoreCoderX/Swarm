@@ -45,6 +45,9 @@ use swarm_ipc::torrent::{
     speed_settings_from_dto, torrent_dto, tracker_status_to_dto, ui_from_dto, watch_from_dto,
     web_seed_to_dto,
 };
+use swarm_ipc::update::{
+    UpdateSettingsDto, UpdateStatusDto, UpdateStreamEvent, update_settings_from_dto,
+};
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, SampleRequest, SampleResponse, SampleStreamEvent,
     sample_roundtrip,
@@ -55,6 +58,7 @@ use tauri::ipc::Channel;
 use tauri_specta::{Builder, collect_commands};
 
 use crate::state::AppState;
+use crate::update::{ChannelEventSink, UpdateEventSink};
 
 /// Committed TypeScript bindings, resolved from the crate root so the path is
 /// independent of the working directory the generator runs in.
@@ -110,6 +114,12 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             settings_set_watch,
             settings_set_search,
             settings_set_desktop,
+            settings_set_update,
+            update_status,
+            update_subscribe,
+            update_check,
+            update_download_and_install,
+            update_cancel,
             app_platform,
             third_party_notices,
             desktop_set_labels,
@@ -144,6 +154,8 @@ pub fn builder<R: Runtime>() -> Builder<R> {
         .typ::<EventEnvelope<PlaybackStreamEvent>>()
         .typ::<ExternalSourceEvent>()
         .typ::<EventEnvelope<ExternalSourceEvent>>()
+        .typ::<UpdateStreamEvent>()
+        .typ::<EventEnvelope<UpdateStreamEvent>>()
         .constant("IPC_PROTOCOL_VERSION", IPC_PROTOCOL_VERSION)
 }
 
@@ -986,6 +998,7 @@ pub async fn settings_set_network(
         .set_network_settings(network)
         .await
         .map_err(|error| core_error(&error))?;
+    state.update().set_network(settings.network.clone()).await?;
     Ok(settings_to_dto(&settings))
 }
 
@@ -1096,6 +1109,83 @@ pub async fn settings_set_desktop(
         .set_settings(desktop_from_dto(desktop))
         .await?;
     Ok(settings_to_dto(&settings))
+}
+
+/// Persists update preferences and applies them to the update controller.
+///
+/// # Errors
+///
+/// Returns persistence error envelopes when settings cannot be saved.
+#[tauri::command]
+pub async fn settings_set_update(
+    state: State<'_, AppState>,
+    update: UpdateSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .set_update_settings(update_settings_from_dto(update))
+        .await
+        .map_err(|error| core_error(&error))?;
+    state.update().set_settings(settings.update).await?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Returns the current update status.
+///
+/// # Errors
+///
+/// Returns an internal error envelope when the update controller is stopped.
+#[tauri::command]
+pub async fn update_status(state: State<'_, AppState>) -> Result<UpdateStatusDto, AppError> {
+    state.update().status().await
+}
+
+/// Subscribes the UI to update status envelopes and returns the snapshot.
+///
+/// # Errors
+///
+/// Returns an internal error envelope when the channel cannot be registered.
+#[tauri::command]
+pub async fn update_subscribe(
+    state: State<'_, AppState>,
+    on_event: Channel<EventEnvelope<UpdateStreamEvent>>,
+) -> Result<UpdateStatusDto, AppError> {
+    let sink: Arc<dyn UpdateEventSink> = Arc::new(ChannelEventSink::new(on_event));
+    state.update().subscribe(sink).await
+}
+
+/// Checks the selected release channel for an update.
+///
+/// # Errors
+///
+/// Returns a disabled, unconfigured, unsupported, busy, or not-ready update
+/// envelope.
+#[tauri::command]
+pub async fn update_check(state: State<'_, AppState>) -> Result<UpdateStatusDto, AppError> {
+    state.update().check().await
+}
+
+/// Downloads and installs the announced update.
+///
+/// # Errors
+///
+/// Returns a disabled, unconfigured, unsupported, busy, or not-ready update
+/// envelope.
+#[tauri::command]
+pub async fn update_download_and_install(
+    state: State<'_, AppState>,
+) -> Result<UpdateStatusDto, AppError> {
+    state.update().download_and_install().await
+}
+
+/// Cancels an active update check or download.
+///
+/// # Errors
+///
+/// Returns a disabled, unconfigured, unsupported, or not-ready update envelope.
+#[tauri::command]
+pub async fn update_cancel(state: State<'_, AppState>) -> Result<UpdateStatusDto, AppError> {
+    state.update().cancel().await
 }
 
 /// Returns the platform family the UI is running on.

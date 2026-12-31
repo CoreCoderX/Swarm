@@ -52,6 +52,8 @@ pub const SETTING_TORRENT_LIMITS_KEY: &str = "settings.torrent_limits.v1";
 pub const SETTING_SEARCH_KEY: &str = "settings.search.v1";
 /// Persisted settings key for desktop shell integration (format version 1).
 pub const SETTING_DESKTOP_KEY: &str = "settings.desktop.v1";
+/// Persisted settings key for application updates (format version 1).
+pub const SETTING_UPDATE_KEY: &str = "settings.update.v1";
 
 /// Minimum accepted pending incoming handshake check budget.
 pub const MIN_PENDING_HANDSHAKE_CHECKS: usize = 16;
@@ -367,6 +369,31 @@ pub struct DesktopSettings {
     pub hide_to_tray_on_close: bool,
 }
 
+/// Release channel followed by update checks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    /// Stable releases only.
+    #[default]
+    Stable,
+    /// Beta releases (may include pre-releases).
+    Beta,
+}
+
+/// Update preferences persisted as `settings.update.v1`.
+///
+/// Updates are off by default and checks run only after an explicit user
+/// action. The channel selects which compile-time release endpoint is queried;
+/// there is no fallback between channels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct UpdateSettings {
+    /// Whether the user has enabled update checks.
+    pub enabled: bool,
+    /// Release channel queried when the user checks for updates.
+    pub channel: UpdateChannel,
+}
+
 /// Advanced settings applied when the engine starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -531,6 +558,8 @@ pub struct AppSettings {
     pub search: SearchSettings,
     /// Desktop shell integration preferences.
     pub desktop: DesktopSettings,
+    /// Application update preferences.
+    pub update: UpdateSettings,
 }
 
 impl Default for AppSettings {
@@ -547,6 +576,7 @@ impl Default for AppSettings {
             watch: WatchSettings::default(),
             search: SearchSettings::default(),
             desktop: DesktopSettings::default(),
+            update: UpdateSettings::default(),
         }
     }
 }
@@ -682,6 +712,12 @@ impl SettingsService {
         let desktop_section =
             load_section::<DesktopSettings>(store, SETTING_DESKTOP_KEY, "desktop").await?;
         let desktop = desktop_section.unwrap_or_default();
+        let update_section =
+            load_section::<UpdateSettings>(store, SETTING_UPDATE_KEY, "update").await?;
+        let update = match update_section {
+            Some(update) => update,
+            None => invalid_section("update", UpdateSettings::default()),
+        };
         Ok(AppSettings {
             queue,
             speed,
@@ -694,6 +730,7 @@ impl SettingsService {
             watch,
             search,
             desktop,
+            update,
         })
     }
 
@@ -825,6 +862,16 @@ impl SettingsService {
     ) -> Result<(), CoreError> {
         search.validate()?;
         write_section(store, SETTING_SEARCH_KEY, "search", search, updated_at_ms).await
+    }
+
+    /// Persists the application update preferences.
+    pub async fn save_update(
+        &self,
+        store: &dyn Store,
+        update: &UpdateSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        write_section(store, SETTING_UPDATE_KEY, "update", update, updated_at_ms).await
     }
 
     /// Persists the desktop shell integration preferences.
@@ -1008,8 +1055,8 @@ mod tests {
     use super::{
         AppSettings, CompletionActions, CoreError, DesktopSettings, QueueLimits,
         SETTING_COMPLETION_KEY, SETTING_DESKTOP_KEY, SETTING_QUEUE_KEY, SETTING_SEARCH_KEY,
-        SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SearchSettings, SeedGoal, SettingsService,
-        SpeedLimits, SpeedSettings,
+        SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_UPDATE_KEY, SearchSettings, SeedGoal,
+        SettingsService, SpeedLimits, SpeedSettings, UpdateChannel, UpdateSettings,
     };
     use crate::clock::{LocalTime, Weekday};
     use crate::goals::SeedGoalAction;
@@ -1410,6 +1457,58 @@ mod tests {
             .expect("write unknown field desktop");
         let loaded = service.load(&store).await.expect("load unknown field");
         assert_eq!(loaded.desktop, DesktopSettings::default());
+    }
+
+    #[tokio::test]
+    async fn update_settings_default_off_and_round_trip_with_fallbacks() {
+        let store = SqliteStore::open_in_memory().await.expect("store");
+        let service = SettingsService::new();
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.update, UpdateSettings::default());
+        assert!(!defaults.update.enabled);
+        assert_eq!(defaults.update.channel, UpdateChannel::Stable);
+
+        let update = UpdateSettings {
+            enabled: true,
+            channel: UpdateChannel::Beta,
+        };
+        service
+            .save_update(&store, &update, 10)
+            .await
+            .expect("save update");
+        let raw = store
+            .get_setting(SETTING_UPDATE_KEY)
+            .await
+            .expect("read update")
+            .expect("update persisted");
+        assert_eq!(raw, r#"{"enabled":true,"channel":"beta"}"#);
+        let loaded = service.load(&store).await.expect("load");
+        assert_eq!(loaded.update, update);
+
+        store
+            .set_setting(SETTING_UPDATE_KEY, r#"{"enabled":"yes"}"#, 20)
+            .await
+            .expect("write malformed update");
+        let loaded = service.load(&store).await.expect("load malformed");
+        assert_eq!(loaded.update, UpdateSettings::default());
+
+        store
+            .set_setting(
+                SETTING_UPDATE_KEY,
+                r#"{"enabled":true,"unknownField":1}"#,
+                30,
+            )
+            .await
+            .expect("write unknown field update");
+        let loaded = service.load(&store).await.expect("load unknown field");
+        assert_eq!(loaded.update, UpdateSettings::default());
+
+        store
+            .set_setting(SETTING_UPDATE_KEY, r#"{"channel":"nightly"}"#, 40)
+            .await
+            .expect("write unknown channel");
+        let loaded = service.load(&store).await.expect("load unknown channel");
+        assert_eq!(loaded.update, UpdateSettings::default());
     }
 
     #[tokio::test]

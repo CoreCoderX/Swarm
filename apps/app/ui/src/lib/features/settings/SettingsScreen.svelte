@@ -16,6 +16,7 @@
   import SearchSection from "#lib/features/settings/SearchSection.svelte";
   import SeedingSection from "#lib/features/settings/SeedingSection.svelte";
   import SpeedSection from "#lib/features/settings/SpeedSection.svelte";
+  import UpdateSection from "#lib/features/settings/UpdateSection.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
   import {
     describeError,
@@ -99,6 +100,7 @@
       <PathsSection {store} paths={store.settings.paths} watch={store.settings.watch} />
       <AppearanceSection {store} />
       <DesktopSection {store} {platform} />
+      <UpdateSection {store} />
       <SearchSection {store} search={store.settings.search} />
       <AdvancedSection {store} advanced={store.settings.advanced} />
       <LabelsSection {store} />

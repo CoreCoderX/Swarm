@@ -6,21 +6,28 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   IPC_PROTOCOL_VERSION,
   cancelSearch,
+  cancelUpdate,
+  checkForUpdate,
   clearProwlarrKey,
+  downloadAndInstallUpdate,
   downloadSearchResult,
   formatError,
   getAppPlatform,
   getSearchProviders,
   getSettings,
+  getUpdateStatus,
   listTorrents,
   runSampleRoundtrip,
   runSearch,
   setDesktopLabels,
   setDesktopSettings,
+  setNetworkSettings,
   setProwlarrKey,
   setSearchSettings,
   setTorznabKey,
+  setUpdateSettings,
   subscribeExternalSources,
+  subscribeUpdate,
   testProwlarrConnection,
   testTorznabConnection,
   toAppError,
@@ -470,6 +477,92 @@ describe("dev mock IPC", () => {
       emittedAtMs: expect.any(Number),
       payload: { type: "snapshot", pending: [] },
     });
+    subscription.close();
+  });
+
+  test("update settings and fail-closed status mirror the shell", async () => {
+    const settings = await getSettings();
+    expect(settings.update).toEqual({ enabled: false, channel: "stable" });
+    await expect(getUpdateStatus()).resolves.toEqual({
+      phase: "disabled",
+      currentVersion: "0.1.0",
+      availableVersion: null,
+      releaseNotes: null,
+      releaseDate: null,
+      downloadedBytes: 0,
+      totalBytes: null,
+      error: null,
+    });
+
+    await expect(checkForUpdate()).rejects.toMatchObject({
+      code: "update_disabled",
+      message_key: "error.update.disabled",
+      details: { rule: "disabled" },
+    });
+    await expect(downloadAndInstallUpdate()).rejects.toMatchObject({
+      code: "update_disabled",
+    });
+    await expect(cancelUpdate()).rejects.toMatchObject({ code: "update_disabled" });
+
+    const received: unknown[] = [];
+    const subscription = await subscribeUpdate((envelope) => received.push(envelope));
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      seq: 1,
+      emittedAtMs: expect.any(Number),
+      payload: { type: "snapshot", status: { phase: "disabled", currentVersion: "0.1.0" } },
+    });
+
+    const updated = await setUpdateSettings({ enabled: true, channel: "beta" });
+    expect(updated.update).toEqual({ enabled: true, channel: "beta" });
+    expect((await getSettings()).update).toEqual({ enabled: true, channel: "beta" });
+    expect(received).toHaveLength(2);
+    expect(received[1]).toMatchObject({
+      seq: 2,
+      payload: { type: "status", status: { phase: "unconfigured" } },
+    });
+    await expect(getUpdateStatus()).resolves.toMatchObject({ phase: "unconfigured" });
+    await expect(checkForUpdate()).rejects.toMatchObject({
+      code: "update_unconfigured",
+      message_key: "error.update.unconfigured",
+      details: { rule: "unconfigured" },
+    });
+    await expect(downloadAndInstallUpdate()).rejects.toMatchObject({
+      code: "update_unconfigured",
+    });
+    await expect(cancelUpdate()).rejects.toMatchObject({ code: "update_unconfigured" });
+
+    // Saving identical settings does not publish a redundant transition.
+    await setUpdateSettings({ enabled: true, channel: "beta" });
+    expect(received).toHaveLength(2);
+
+    // Changing network settings publishes a status transition like the controller.
+    const network = (await getSettings()).network;
+    await setNetworkSettings({ ...network, enableUpnp: true });
+    expect(received).toHaveLength(3);
+    expect(received[2]).toMatchObject({
+      seq: 3,
+      payload: { type: "status", status: { phase: "unconfigured" } },
+    });
+
+    await expect(
+      invoke("settings_set_update", { update: { enabled: true, channel: "nightly" } }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "channel", rule: "invalid" },
+    });
+    await expect(
+      invoke("settings_set_update", { update: { enabled: "yes", channel: "stable" } }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "enabled", rule: "invalid" },
+    });
+    await expect(invoke("settings_set_update", { update: "invalid" })).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "enabled", rule: "invalid" },
+    });
+
     subscription.close();
   });
 });

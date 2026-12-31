@@ -52,6 +52,9 @@ import {
   type TorrentDto_Serialize,
   type TorrentPreviewDto,
   type UiSettingsDto,
+  type UpdateSettingsDto,
+  type UpdateStatusDto_Serialize,
+  type UpdateStreamEvent_Serialize,
   type WatchSettingsDto_Deserialize,
 } from "./bindings";
 import { toAppError } from "./errors";
@@ -141,6 +144,15 @@ export type {
   TrackerStatusDto,
   TrackerStatusDto_Serialize,
   UiSettingsDto,
+  UpdateChannelDto,
+  UpdatePhaseDto,
+  UpdateSettingsDto,
+  UpdateStatusDto,
+  UpdateStatusDto_Deserialize,
+  UpdateStatusDto_Serialize,
+  UpdateStreamEvent,
+  UpdateStreamEvent_Deserialize,
+  UpdateStreamEvent_Serialize,
   WatchSettingsDto,
   WatchSettingsDto_Deserialize,
   WebSeedDto,
@@ -172,6 +184,12 @@ export {
   resetTorrentStream,
 } from "./torrentProjection";
 export type { TorrentEnvelopeResult, TorrentProjection } from "./torrentProjection";
+export {
+  EMPTY_UPDATE_PROJECTION,
+  applyUpdateEnvelope,
+  resetUpdateStream,
+} from "./updateProjection";
+export type { UpdateEnvelopeResult, UpdateProjection } from "./updateProjection";
 
 /** Transport the UI is currently talking to. */
 export type IpcRuntime = "tauri" | "mock" | "unavailable";
@@ -527,6 +545,63 @@ export function setWatchSettings(watch: WatchSettingsDto_Deserialize): Promise<S
 /** Persists desktop shell preferences and reconciles the OS login item. */
 export function setDesktopSettings(desktop: DesktopSettingsDto): Promise<SettingsDto> {
   return normalized(() => commands.settingsSetDesktop(desktop));
+}
+
+/** Persists update preferences and applies them to the update controller. */
+export function setUpdateSettings(update: UpdateSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetUpdate(update));
+}
+
+/** Returns the current update status without subscribing to changes. */
+export function getUpdateStatus(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateStatus());
+}
+
+/** Snapshot returned by {@link subscribeUpdate} alongside the live channel. */
+export interface UpdateSubscription {
+  /** Initial update status also delivered on the channel at sequence 1. */
+  snapshot: UpdateStatusDto_Serialize;
+  /** Stops forwarding further envelopes to the handler. */
+  close(): void;
+}
+
+/**
+ * Opens the update stream: delivers the current status at seq 1 on the
+ * channel and forwards transitions and coalesced download progress. Every
+ * envelope must be fed into `applyUpdateEnvelope`.
+ */
+export async function subscribeUpdate(
+  onEnvelope: (envelope: unknown) => void,
+): Promise<UpdateSubscription> {
+  const channel = new Channel<EventEnvelope<UpdateStreamEvent_Serialize>>();
+  let closed = false;
+  channel.onmessage = (envelope) => {
+    if (!closed) {
+      onEnvelope(envelope);
+    }
+  };
+  const snapshot = await normalized(() => commands.updateSubscribe(channel));
+  return {
+    snapshot,
+    close: () => {
+      closed = true;
+    },
+  };
+}
+
+/** Starts a release check on the selected channel. */
+export function checkForUpdate(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateCheck());
+}
+
+/** Downloads, verifies, and starts installing the announced update. */
+export function downloadAndInstallUpdate(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateDownloadAndInstall());
+}
+
+/** Cancels an active update check or download. */
+export function cancelUpdate(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateCancel());
 }
 
 /** Returns the platform family the UI is running on (`desktop` or `android`). */
