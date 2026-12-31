@@ -499,6 +499,11 @@ export const enMessages = {
   "shell.appearance.direction.rtl": "Right to left",
   "shell.appearance.reset": "Reset to defaults",
   "shell.appearance.done": "Done",
+  "shell.tray.tooltip": "Swarm",
+  "shell.tray.show": "Show Swarm",
+  "shell.tray.quit": "Quit Swarm",
+  "shell.notification.title": "Download complete",
+  "shell.notification.body": "{name} finished downloading.",
   "shell.runtime.label": "Runtime",
   "shell.runtime.tauri": "Tauri core",
   "shell.runtime.mock": "Browser mock IPC",
@@ -568,6 +573,18 @@ export const enMessages = {
   "error.playback.external_rejected": "This file cannot be opened in an external player yet.",
   "error.playback.player_failed": "The media player reported an error.",
   "error.playback.external_launch_failed": "The external player could not be started.",
+  "error.desktop.autostart_failed": "The operating system login item could not be updated.",
+  "error.update.unconfigured":
+    "This build has no update signing key or release endpoint configured.",
+  "error.update.disabled": "Update checks are turned off in settings.",
+  "error.update.unsupported":
+    "In-app updates are not supported on this platform or network configuration.",
+  "error.update.check_failed": "Swarm could not check for updates.",
+  "error.update.download_failed": "The update could not be downloaded or verified.",
+  "error.update.install_failed": "The update could not be installed.",
+  "error.update.cancelled": "The update operation was cancelled.",
+  "error.update.busy": "Another update operation is already running.",
+  "error.update.not_ready": "That update action is not available right now.",
 
   "error.field.proxy_url.scheme": "Only socks5:// and socks5h:// addresses are supported.",
   "error.field.search_url.scheme": "Only http:// and https:// addresses are supported.",
@@ -582,6 +599,12 @@ export const enMessages = {
   "error.rule.invalid": "Value is not valid.",
   "error.rule.invalid_character": "Contains characters that are not allowed.",
   "error.rule.control_character": "Remove control characters from this value.",
+  "error.rule.control_chars": "Remove control characters from this text.",
+  "error.rule.separator": "Enter only a file name, not a folder path.",
+  "error.rule.extension": "The file must be a .torrent file.",
+  "error.rule.unexpected": "This value is not expected for this type of item.",
+  "error.rule.os_error": "The operating system reported an error. Try again.",
+  "error.rule.flatpak": "Start-on-login cannot be changed inside the Flatpak sandbox.",
   "error.rule.relative": "Enter an absolute path.",
   "error.rule.encoding": "Enter a valid UTF-8 path.",
   "error.rule.nul": "Remove the null character from this path.",
@@ -614,7 +637,7 @@ export const enMessages = {
   "error.rule.unsupported_platform": "External players are not supported on this platform.",
   "error.rule.spawn_failed": "The external player could not be started.",
   "error.rule.wait_failed": "The external player could not be monitored.",
-  "error.rule.blocking_failed": "The player worker could not be scheduled.",
+  "error.rule.blocking_failed": "The background task could not be scheduled. Try again.",
   "error.rule.unknown": "An unknown error occurred.",
   "error.rule.stream": "The local stream server could not serve the file.",
   "error.rule.io": "The file could not be read.",
@@ -623,6 +646,25 @@ export const enMessages = {
   "error.rule.unavailable": "The service is not available right now.",
   "error.rule.invalid_content_type": "The media type is not supported.",
   "error.rule.random": "A random token could not be generated.",
+  "error.rule.unconfigured":
+    "This build has no update signing key or release endpoint configured. See the release runbook to provision a signed build.",
+  "error.rule.unsupported": "Updates are not supported on this platform.",
+  "error.rule.disabled": "Turn on update checks before checking for updates.",
+  "error.rule.network":
+    "The update server could not be reached. Check your network connection and try again.",
+  "error.rule.timeout": "The update request timed out. Try again.",
+  "error.rule.http": "The update server returned an error response.",
+  "error.rule.invalid_response": "The update server sent a response that could not be used.",
+  "error.rule.signature": "The downloaded update could not be verified.",
+  "error.rule.unsupported_format": "This update package format is not supported on this platform.",
+  "error.rule.download_size": "The update download is larger than allowed.",
+  "error.rule.interface_unsupported":
+    "Update requests cannot use the configured network interface on this platform.",
+  "error.rule.install": "The installer could not start the update. Download it again and retry.",
+  "error.rule.busy":
+    "Another update operation is already running. Wait for it to finish or cancel it.",
+  "error.rule.not_ready": "That update action is not available right now.",
+  "error.rule.cancelled": "The update was cancelled.",
 
   "filePriority.skip": "Skip",
   "filePriority.low": "Low",
@@ -1030,6 +1072,59 @@ export const enMessages = {
   "settings.section.advancedHint": "Engine tuning. Change these only if you know what they affect.",
   "settings.advanced.handshakes": "Pending incoming handshake checks",
   "settings.advanced.handshakesSupporting": "Between 16 and 65536.",
+  "settings.section.desktop": "Desktop integration",
+  "settings.section.desktopHint":
+    "Startup, tray behavior, file links, and completion notifications.",
+  "settings.desktop.startOnLogin": "Start Swarm when you sign in",
+  "settings.desktop.startOnLoginSupporting":
+    "Launch Swarm automatically when you sign in to this computer.",
+  "settings.desktop.startOnLoginFlatpak":
+    "Start-on-login is not available in the Flatpak sandbox. Swarm cannot register itself to launch when you sign in.",
+  "settings.desktop.hideToTrayOnClose": "Keep running in the tray when the window is closed",
+  "settings.desktop.hideToTrayOnCloseSupporting":
+    "Closing the main window hides it to the tray so active transfers continue. Quit from the tray menu to exit.",
+  "settings.desktop.androidNote":
+    "The tray icon, launch at login, .torrent file association, magnet link handling, and desktop notifications are available only in the Windows, macOS, and Linux desktop app. These controls are hidden here.",
+  "settings.section.updates": "Updates",
+  "settings.section.updatesHint":
+    "Optional signed update checks. Off by default, and no identifying data is sent when you check.",
+  "settings.update.enable": "Check for updates",
+  "settings.update.enableSupporting":
+    "Swarm contacts the configured release feed only when you check for updates. No automatic background checks run.",
+  "settings.update.channel": "Release channel",
+  "settings.update.channel.stable": "Stable",
+  "settings.update.channel.stableSupporting": "Stable releases only.",
+  "settings.update.channel.beta": "Beta",
+  "settings.update.channel.betaSupporting": "Early releases that may include pre-releases.",
+  "settings.update.loading": "Loading update status...",
+  "settings.update.currentVersion": "Current version: {version}",
+  "settings.update.phaseLabel": "Update status",
+  "settings.update.check": "Check for updates",
+  "settings.update.download": "Download and install",
+  "settings.update.cancel": "Cancel",
+  "settings.update.cancelling": "Cancelling...",
+  "settings.update.disabled":
+    "Update checks are turned off. Turn them on to check for updates or choose a channel.",
+  "settings.update.unconfigured":
+    "This build has no update signing key or release endpoint configured. Signed builds with release channels can be provisioned from the release runbook.",
+  "settings.update.unsupported":
+    "In-app updates are not supported on this platform or network configuration.",
+  "settings.update.idle": "Ready to check for updates.",
+  "settings.update.checking": "Checking for updates...",
+  "settings.update.upToDate": "Swarm {version} is up to date.",
+  "settings.update.available": "Version {version} is available.",
+  "settings.update.availableDate": "Released {date}",
+  "settings.update.releaseNotes": "Release notes",
+  "settings.update.downloading": "Downloading and verifying the update...",
+  "settings.update.progress": "{downloaded} of {total} downloaded",
+  "settings.update.progressUnknownTotal": "{downloaded} downloaded",
+  "settings.update.ready": "Verifying and preparing the update...",
+  "settings.update.installing":
+    "Installing the update. Swarm will restart when installation completes.",
+  "settings.update.error": "The last update operation failed.",
+  "settings.update.rollbackTitle": "Rollback",
+  "settings.update.rollbackBody":
+    "Swarm never downgrades automatically. To return to an earlier version, install the previous signed release from the release page. Your torrents, settings, and downloaded files are preserved.",
   "settings.section.labels": "Labels",
   "settings.section.labelsHint":
     "Labels currently attached to torrents. Deleting a label removes it from every torrent.",
@@ -1037,6 +1132,14 @@ export const enMessages = {
   "settings.labels.count": "{count, plural, one {# torrent} other {# torrents}}",
   "settings.labels.delete": "Delete label {name}",
   "settings.labels.deleted": "Deleted label {name}.",
+  "settings.section.about": "About",
+  "settings.section.aboutHint": "App version, license, and third-party notices for this build.",
+  "settings.about.open": "View license notices",
+  "settings.about.dialogTitle": "About Swarm",
+  "settings.about.version": "Swarm {version}",
+  "settings.about.loading": "Loading license notices...",
+  "settings.about.noticesLabel": "Third-party license notices",
+  "settings.about.close": "Close",
 
   "settings.section.search": "Search providers",
   "settings.section.searchHint":

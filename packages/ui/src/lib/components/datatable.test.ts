@@ -23,6 +23,7 @@ interface IsoTableProps {
   onsort?: (columnId: string) => void;
   onrowactivate?: (row: IsoRow, index: number) => void;
   onrowselect?: (row: IsoRow, index: number) => void;
+  onrangechange?: (start: number, end: number) => void;
   emptyText?: string;
   selectedIndex?: number | null;
   class?: string;
@@ -133,6 +134,61 @@ describe("DataTable", () => {
     expect(document.querySelector('[aria-rowindex="2"]')).not.toBeNull();
     expect(renderedRows().length).toBeLessThan(30);
     expect(screen.getByRole("grid")).toHaveAttribute("aria-rowcount", "1001");
+  });
+
+  it("reports the visible half-open row range as the viewport scrolls", async () => {
+    const rows = makeRows(100);
+    const onrangechange = vi.fn();
+    render(IsoTable, {
+      props: {
+        label: "Linux ISO catalogue",
+        columns,
+        rows,
+        height: 320,
+        rowHeight: 44,
+        onrangechange,
+      },
+    });
+    await waitFor(() => expect(onrangechange).toHaveBeenLastCalledWith(0, 7));
+
+    const viewport = document.querySelector<HTMLElement>(".data-table__viewport");
+    if (viewport === null) {
+      throw new Error("viewport missing");
+    }
+    const callsBeforeScroll = onrangechange.mock.calls.length;
+    viewport.scrollTop = 50 * 44;
+    await fireEvent.scroll(viewport);
+    await waitFor(() => expect(onrangechange).toHaveBeenLastCalledWith(50, 57));
+
+    // Repeating the same range does not notify again.
+    await fireEvent.scroll(viewport);
+    expect(onrangechange).toHaveBeenCalledTimes(callsBeforeScroll + 1);
+  });
+
+  it("clamps the visible range for empty and short tables", async () => {
+    const empty = vi.fn();
+    const view = render(IsoTable, {
+      props: {
+        label: "Linux ISO catalogue",
+        columns,
+        rows: [],
+        height: 320,
+        rowHeight: 44,
+        onrangechange: empty,
+      },
+    });
+    await waitFor(() => expect(empty).toHaveBeenLastCalledWith(0, 0));
+
+    const short = vi.fn();
+    await view.rerender({
+      label: "Linux ISO catalogue",
+      columns,
+      rows: makeRows(3),
+      height: 320,
+      rowHeight: 44,
+      onrangechange: short,
+    });
+    await waitFor(() => expect(short).toHaveBeenLastCalledWith(0, 3));
   });
 
   it("reports row selection on click and focus without firing on the header", async () => {

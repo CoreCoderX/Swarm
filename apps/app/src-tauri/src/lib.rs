@@ -7,8 +7,11 @@
 
 #![forbid(unsafe_code)]
 
+mod core_stream;
+pub mod desktop;
 pub mod ipc;
 pub mod state;
+pub mod update;
 
 use std::path::PathBuf;
 #[cfg(any(target_os = "android", target_os = "windows"))]
@@ -61,9 +64,22 @@ fn resolve_data_dir(app: &tauri::App) -> PathBuf {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
     let ipc = ipc::builder::<tauri::Wry>();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(Platform::init())
-        .plugin(Player::init())
+        .plugin(Player::init());
+    // Single-instance must initialize before the other desktop plugins so a
+    // second launch forwards its arguments and exits immediately.
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    let builder = builder
+        .plugin(desktop::platform::single_instance_plugin())
+        .plugin(desktop::platform::autostart_plugin())
+        .plugin(desktop::platform::notification_plugin())
+        .plugin(desktop::platform::window_state_plugin())
+        .plugin(desktop::platform::deep_link_plugin())
+        .plugin(desktop::updater::plugin());
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    let builder = builder.on_window_event(desktop::platform::on_window_event);
+    let app = builder
         .setup(|app| {
             let data_dir = resolve_data_dir(app);
             #[cfg(target_os = "android")]
@@ -74,15 +90,46 @@ pub fn run() -> tauri::Result<()> {
             #[cfg(target_os = "windows")]
             let state = {
                 let windows_player = windows_player(app);
+                let updater = desktop::updater::desktop_backend(app.handle());
                 tauri::async_runtime::block_on(AppState::start_with_windows_player(
                     &data_dir,
                     windows_player,
+                    updater,
                 ))
             };
-            #[cfg(not(any(target_os = "android", target_os = "windows")))]
+            #[cfg(all(
+                not(target_os = "android"),
+                not(target_os = "windows"),
+                any(target_os = "macos", target_os = "linux")
+            ))]
+            let state = {
+                let updater = desktop::updater::desktop_backend(app.handle());
+                tauri::async_runtime::block_on(AppState::start_with_updater(&data_dir, updater))
+            };
+            #[cfg(not(any(
+                target_os = "android",
+                target_os = "windows",
+                target_os = "macos",
+                target_os = "linux"
+            )))]
             let state = tauri::async_runtime::block_on(AppState::start(&data_dir));
             let state = state.map_err(|error| format!("core startup failed: {}", error.code))?;
             app.manage(state);
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+            {
+                let handle = app.handle().clone();
+                let state = app.state::<AppState>();
+                state
+                    .desktop()
+                    .install_seams(desktop::platform::os_seams(&handle));
+                tauri::async_runtime::block_on(state.desktop().sync_autostart());
+                let args: Vec<String> = std::env::args_os()
+                    .skip(1)
+                    .map(|arg| arg.to_string_lossy().into_owned())
+                    .collect();
+                state.desktop().ingest_external_args(&args);
+                desktop::platform::register_deep_links(&handle);
+            }
             Ok(())
         })
         .invoke_handler(ipc.invoke_handler())
@@ -91,7 +138,7 @@ pub fn run() -> tauri::Result<()> {
         if matches!(event, tauri::RunEvent::Exit)
             && let Some(state) = handle.try_state::<AppState>()
         {
-            let _ = tauri::async_runtime::block_on(state.core().shutdown());
+            tauri::async_runtime::block_on(state.shutdown());
         }
     });
     Ok(())

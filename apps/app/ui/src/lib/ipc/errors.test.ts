@@ -154,6 +154,87 @@ describe("typed error presentation", () => {
     ).toBe(t("error.rule.unsupported_platform"));
   });
 
+  test("maps desktop shell error keys and validation rules added for Phase 6", () => {
+    expect(
+      errorMessageKey({
+        code: "desktop_autostart_failed",
+        message_key: "error.desktop.autostart_failed",
+        details: { rule: "os_error" },
+      }),
+    ).toBe("error.desktop.autostart_failed");
+    const ruleError = (rule: string) => ({
+      code: "desktop_autostart_failed",
+      message_key: "error.desktop.autostart_failed",
+      details: { rule },
+    });
+    expect(describeError(ruleError("unavailable"))).toBe(t("error.rule.unavailable"));
+    expect(describeError(ruleError("blocking_failed"))).toBe(
+      "The background task could not be scheduled. Try again.",
+    );
+    expect(describeError(ruleError("os_error"))).toBe(t("error.rule.os_error"));
+    expect(describeError(ruleError("flatpak"))).toBe(t("error.rule.flatpak"));
+
+    const invalid = (field: string, rule: string) => ({
+      code: "invalid_request",
+      message_key: "error.ipc.invalid_request",
+      details: { field, rule },
+    });
+    for (const rule of ["control_chars", "separator", "extension", "unexpected"] as const) {
+      expect(describeError(invalid("file", rule))).toBe(t(`error.rule.${rule}`));
+      expect(describeError(invalid("file", rule))).not.toBe(t("error.ipc.invalid_request"));
+    }
+    expect(
+      describeError({
+        code: "invalid_magnet",
+        message_key: "error.domain.invalid_magnet",
+        details: { field: "source", rule: "scheme" },
+      }),
+    ).toBe(t("error.rule.scheme"));
+  });
+
+  test("maps update error keys and rules added for Phase 6", () => {
+    const keys = [
+      "error.update.unconfigured",
+      "error.update.disabled",
+      "error.update.unsupported",
+      "error.update.check_failed",
+      "error.update.download_failed",
+      "error.update.install_failed",
+      "error.update.cancelled",
+      "error.update.busy",
+      "error.update.not_ready",
+    ] as const;
+    for (const key of keys) {
+      expect(errorMessageKey({ code: "update_code", message_key: key, details: {} })).toBe(key);
+    }
+    const rules = [
+      "unconfigured",
+      "unsupported",
+      "disabled",
+      "network",
+      "timeout",
+      "http",
+      "invalid_response",
+      "signature",
+      "unsupported_format",
+      "download_size",
+      "interface_unsupported",
+      "install",
+      "busy",
+      "not_ready",
+      "cancelled",
+    ] as const;
+    for (const rule of rules) {
+      const error = {
+        code: "update_download_failed",
+        message_key: "error.update.download_failed",
+        details: { rule },
+      };
+      expect(describeError(error)).toBe(t(`error.rule.${rule}`));
+      expect(describeError(error)).not.toBe(t("error.update.download_failed"));
+    }
+  });
+
   test("normalizes unknown error shapes to the unavailable transport error", () => {
     expect(
       errorMessageKey({

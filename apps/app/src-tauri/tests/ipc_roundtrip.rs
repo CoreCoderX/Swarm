@@ -6,17 +6,29 @@
 //! the generated TypeScript bindings target.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use swarm_app_lib::desktop::{
+    AutostartController, DesktopError, DesktopSeams, Notifier, TrayController,
+};
 use swarm_app_lib::ipc;
 use swarm_app_lib::state::AppState;
+use swarm_app_lib::update::{
+    AvailableUpdate, DownloadProgress, DownloadSummary, UpdateBackend, UpdateFuture, UpdateSupport,
+};
+use swarm_core::{NetworkSettings, UpdateChannel};
+use swarm_ipc::desktop::{DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto};
 use swarm_ipc::search::{SearchProviderInfoDto, SearchSettingsDto};
 use swarm_ipc::torrent::{
     CoreSnapshotDto, CoreStreamEvent, GlobalStatsDto, SettingsDto, TorrentDto,
 };
+use swarm_ipc::update::{
+    UpdateChannelDto, UpdatePhaseDto, UpdateSettingsDto, UpdateStatusDto, UpdateStreamEvent,
+};
 use swarm_ipc::{
     EventEnvelope, IPC_PROTOCOL_VERSION, PlaybackStreamEvent, SampleDelta, SampleResponse,
-    SampleSnapshot, SampleStreamEvent,
+    SampleSnapshot, SampleStreamEvent, ThirdPartyNoticesDto,
 };
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
@@ -26,6 +38,7 @@ use tauri::test::{
 use tauri::webview::InvokeRequest;
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tempfile::TempDir;
+use tokio::sync::watch;
 
 type Captured = Arc<Mutex<Vec<(u32, usize, Value)>>>;
 
@@ -65,6 +78,18 @@ fn build_stateful_app() -> (
     let dir = tempfile::tempdir().expect("temp data dir");
     let state = tauri::async_runtime::block_on(AppState::start(dir.path()))
         .expect("application state starts");
+    let (app, window, captured) = build_mock_app_with_state(state);
+    (dir, app, window, captured)
+}
+
+#[allow(clippy::expect_used)]
+fn build_mock_app_with_state(
+    state: AppState,
+) -> (
+    tauri::App<MockRuntime>,
+    WebviewWindow<MockRuntime>,
+    Captured,
+) {
     let captured: Captured = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&captured);
     let app = mock_builder()
@@ -87,13 +112,445 @@ fn build_stateful_app() -> (
     let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
         .build()
         .expect("window builds");
-    (dir, app, window, captured)
+    (app, window, captured)
 }
 
 #[allow(clippy::expect_used)]
 fn shutdown(app: &tauri::App<MockRuntime>) {
     let state = app.state::<AppState>();
-    tauri::async_runtime::block_on(state.core().shutdown()).expect("core shuts down");
+    tauri::async_runtime::block_on(state.shutdown());
+}
+
+#[derive(Default)]
+struct FakeAutostartState {
+    enabled: bool,
+    calls: Vec<&'static str>,
+    fail_enable: Option<&'static str>,
+    fail_is_enabled: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct FakeAutostart {
+    state: Mutex<FakeAutostartState>,
+}
+
+impl FakeAutostart {
+    fn with_enabled(enabled: bool) -> Self {
+        Self {
+            state: Mutex::new(FakeAutostartState {
+                enabled,
+                ..FakeAutostartState::default()
+            }),
+        }
+    }
+
+    #[allow(clippy::expect_used)]
+    fn calls(&self) -> Vec<&'static str> {
+        self.state.lock().expect("autostart lock").calls.clone()
+    }
+
+    #[allow(clippy::expect_used)]
+    fn is_enabled(&self) -> bool {
+        self.state.lock().expect("autostart lock").enabled
+    }
+
+    #[allow(clippy::expect_used)]
+    fn fail_enable(&self, rule: &'static str) {
+        self.state.lock().expect("autostart lock").fail_enable = Some(rule);
+    }
+}
+
+impl AutostartController for FakeAutostart {
+    #[allow(clippy::expect_used)]
+    fn enable(&self) -> Result<(), DesktopError> {
+        let mut state = self.state.lock().expect("autostart lock");
+        state.calls.push("enable");
+        if let Some(rule) = state.fail_enable {
+            return Err(DesktopError::new(rule));
+        }
+        state.enabled = true;
+        Ok(())
+    }
+
+    #[allow(clippy::expect_used)]
+    fn disable(&self) -> Result<(), DesktopError> {
+        let mut state = self.state.lock().expect("autostart lock");
+        state.calls.push("disable");
+        state.enabled = false;
+        Ok(())
+    }
+
+    #[allow(clippy::expect_used)]
+    fn is_enabled(&self) -> Result<bool, DesktopError> {
+        let mut state = self.state.lock().expect("autostart lock");
+        state.calls.push("is_enabled");
+        if let Some(rule) = state.fail_is_enabled {
+            return Err(DesktopError::new(rule));
+        }
+        Ok(state.enabled)
+    }
+}
+
+#[derive(Default)]
+struct FakeTray {
+    applied: Mutex<Vec<ShellLabelsDto>>,
+}
+
+impl TrayController for FakeTray {
+    #[allow(clippy::expect_used)]
+    fn apply_labels(&self, labels: &ShellLabelsDto) -> Result<(), DesktopError> {
+        self.applied.lock().expect("tray lock").push(labels.clone());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FakeNotifier {
+    calls: Mutex<Vec<(String, String)>>,
+}
+
+impl Notifier for FakeNotifier {
+    #[allow(clippy::expect_used)]
+    fn notify(&self, title: &str, body: &str) -> Result<(), DesktopError> {
+        self.calls
+            .lock()
+            .expect("notifier lock")
+            .push((title.to_owned(), body.to_owned()));
+        Ok(())
+    }
+}
+
+#[allow(clippy::expect_used)]
+fn wait_for_events(captured: &Captured, expected: usize) -> Vec<(u32, usize, Value)> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = captured.lock().expect("channel capture lock").clone();
+        if events.len() >= expected {
+            return events;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out after 5 s waiting for {expected} channel events; saw {}",
+            events.len()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn desktop_settings_round_trip_and_autostart_reconciliation() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+
+    // Without OS seams, toggling start-on-login fails closed.
+    let error = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": false }
+        }),
+    )
+    .expect_err("autostart seam unavailable");
+    assert_eq!(json_str(&error, "/code"), "desktop_autostart_failed");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.desktop.autostart_failed"
+    );
+    assert_eq!(json_str(&error, "/details/rule"), "unavailable");
+
+    let defaults = invoke(&window, "settings_get", json!({})).expect("settings readable");
+    let defaults: SettingsDto = serde_json::from_value(defaults).expect("typed settings");
+    assert_eq!(
+        defaults.desktop,
+        DesktopSettingsDto {
+            start_on_login: false,
+            hide_to_tray_on_close: false,
+        }
+    );
+
+    let autostart = Arc::new(FakeAutostart::with_enabled(false));
+    let tray = Arc::new(FakeTray::default());
+    let autostart_seam: Arc<dyn AutostartController> = autostart.clone();
+    let tray_seam: Arc<dyn TrayController> = tray.clone();
+    state.desktop().install_seams(DesktopSeams {
+        autostart: Some(autostart_seam),
+        tray: Some(tray_seam),
+        ..DesktopSeams::default()
+    });
+
+    let updated = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": true }
+        }),
+    )
+    .expect("desktop settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert_eq!(
+        updated.desktop,
+        DesktopSettingsDto {
+            start_on_login: true,
+            hide_to_tray_on_close: true,
+        }
+    );
+    assert_eq!(autostart.calls(), vec!["is_enabled", "enable"]);
+    assert!(autostart.is_enabled());
+
+    // Changing only hide-to-tray leaves the OS login item untouched.
+    let updated = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": false }
+        }),
+    )
+    .expect("desktop settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert!(!updated.desktop.hide_to_tray_on_close);
+    assert_eq!(autostart.calls(), vec!["is_enabled", "enable"]);
+
+    let reloaded = invoke(&window, "settings_get", json!({})).expect("settings reloaded");
+    let reloaded: SettingsDto = serde_json::from_value(reloaded).expect("typed settings");
+    assert_eq!(reloaded.desktop, updated.desktop);
+
+    shutdown(&app);
+}
+
+#[test]
+fn desktop_autostart_failure_is_typed_and_preserves_settings() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let autostart = Arc::new(FakeAutostart::with_enabled(false));
+    autostart.fail_enable("os_error");
+    let seam: Arc<dyn AutostartController> = autostart.clone();
+    state.desktop().install_seams(DesktopSeams {
+        autostart: Some(seam),
+        ..DesktopSeams::default()
+    });
+
+    let error = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": true }
+        }),
+    )
+    .expect_err("autostart failure rejected");
+    assert_eq!(json_str(&error, "/code"), "desktop_autostart_failed");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.desktop.autostart_failed"
+    );
+    assert_eq!(json_str(&error, "/details/rule"), "os_error");
+    assert!(!autostart.is_enabled());
+
+    let settings = invoke(&window, "settings_get", json!({})).expect("settings readable");
+    let settings: SettingsDto = serde_json::from_value(settings).expect("typed settings");
+    assert_eq!(
+        settings.desktop,
+        DesktopSettingsDto {
+            start_on_login: false,
+            hide_to_tray_on_close: false,
+        }
+    );
+
+    shutdown(&app);
+}
+
+#[test]
+fn desktop_autostart_rolls_back_when_core_persistence_fails() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let autostart = Arc::new(FakeAutostart::with_enabled(false));
+    let seam: Arc<dyn AutostartController> = autostart.clone();
+    state.desktop().install_seams(DesktopSeams {
+        autostart: Some(seam),
+        ..DesktopSeams::default()
+    });
+    tauri::async_runtime::block_on(state.core().shutdown()).expect("core shutdown");
+
+    let error = invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": true, "hideToTrayOnClose": false }
+        }),
+    )
+    .expect_err("persistence failure rejected");
+    assert_eq!(json_str(&error, "/code"), "internal");
+    assert_eq!(json_str(&error, "/details/operation"), "core_unavailable");
+    assert_eq!(
+        autostart.calls(),
+        vec!["is_enabled", "enable", "is_enabled", "disable"]
+    );
+    assert!(!autostart.is_enabled());
+
+    shutdown(&app);
+}
+
+#[test]
+fn desktop_labels_validate_apply_to_tray_and_gate_hide_on_close() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let tray = Arc::new(FakeTray::default());
+    let notifier = Arc::new(FakeNotifier::default());
+    let tray_seam: Arc<dyn TrayController> = tray.clone();
+    let notifier_seam: Arc<dyn Notifier> = notifier;
+    state.desktop().install_seams(DesktopSeams {
+        tray: Some(tray_seam),
+        notifier: Some(notifier_seam),
+        ..DesktopSeams::default()
+    });
+
+    let invalid = invoke(
+        &window,
+        "desktop_set_labels",
+        json!({
+            "labels": {
+                "trayTooltip": "   ",
+                "trayShow": "Show Swarm",
+                "trayQuit": "Quit Swarm",
+                "notificationTitle": "Download complete",
+                "notificationBody": "{name} finished downloading."
+            }
+        }),
+    )
+    .expect_err("empty tooltip rejected");
+    assert_eq!(json_str(&invalid, "/code"), "invalid_request");
+    assert_eq!(json_str(&invalid, "/details/field"), "tray_tooltip");
+    assert_eq!(json_str(&invalid, "/details/rule"), "empty");
+    assert!(tray.applied.lock().expect("tray lock").is_empty());
+
+    // Hide-to-tray needs a ready tray (labels applied), not just the setting.
+    invoke(
+        &window,
+        "settings_set_desktop",
+        json!({
+            "desktop": { "startOnLogin": false, "hideToTrayOnClose": true }
+        }),
+    )
+    .expect("desktop settings saved without touching autostart");
+    assert!(!state.desktop().should_hide_on_close());
+
+    let labels = ShellLabelsDto {
+        tray_tooltip: "Swarm".to_owned(),
+        tray_show: "Show Swarm".to_owned(),
+        tray_quit: "Quit Swarm".to_owned(),
+        notification_title: "{name} complete".to_owned(),
+        notification_body: "{name} finished downloading.".to_owned(),
+    };
+    let applied = invoke(&window, "desktop_set_labels", json!({ "labels": labels }))
+        .expect("valid labels applied");
+    assert_eq!(applied, Value::Null);
+    let recorded = tray.applied.lock().expect("tray lock").clone();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded.first(), Some(&labels));
+    assert!(state.desktop().should_hide_on_close());
+
+    state.desktop().mark_quitting();
+    assert!(!state.desktop().should_hide_on_close());
+
+    shutdown(&app);
+}
+
+#[test]
+fn third_party_notices_include_version_and_generated_report() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let value = invoke(&window, "third_party_notices", json!({})).expect("notices returned");
+    let notices: ThirdPartyNoticesDto = serde_json::from_value(value).expect("typed notices");
+    assert_eq!(notices.version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        notices.text,
+        include_str!("../../../../docs/licenses/THIRD-PARTY-NOTICES.txt")
+    );
+    assert!(notices.text.contains("GNU GENERAL PUBLIC LICENSE"));
+    shutdown(&app);
+}
+
+#[test]
+fn external_sources_snapshot_and_stream_magnets_and_torrent_files() {
+    let (dir, app, window, captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let first_hash = "ab".repeat(20);
+    let canonical_magnet = |hash: &str| format!("magnet:?xt=urn%3Abtih%3A{hash}");
+    let raw_magnet = |hash: &str| format!("magnet:?xt=urn:btih:{hash}");
+
+    // Queued before the UI subscribes; unsupported schemes are ignored.
+    state.desktop().ingest_external_args_with_cwd(
+        &[
+            raw_magnet(&first_hash),
+            "https://ignored.example/a.torrent".to_owned(),
+        ],
+        None,
+    );
+    let subscribed = invoke(
+        &window,
+        "external_sources_subscribe",
+        json!({ "onEvent": "__CHANNEL__:61" }),
+    )
+    .expect("subscription starts");
+    assert_eq!(subscribed, Value::Null);
+
+    let events = wait_for_events(&captured, 1);
+    let (callback_id, index, raw) = events.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (61, 0));
+    let snapshot: EventEnvelope<ExternalSourceEvent> =
+        serde_json::from_value(raw.clone()).expect("snapshot envelope");
+    assert_eq!(snapshot.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(snapshot.seq, 1);
+    let ExternalSourceEvent::Snapshot { pending } = snapshot.payload else {
+        panic!("first event must be a snapshot");
+    };
+    assert_eq!(pending.len(), 1);
+    let source = pending.first().expect("pending magnet");
+    assert_eq!(source.kind, "magnet");
+    assert_eq!(source.text, canonical_magnet(&first_hash));
+    assert_eq!(source.file_name, None);
+    assert_eq!(source.file_bytes, None);
+
+    // A magnet opened while the UI is subscribed is streamed immediately.
+    let second_hash = "cd".repeat(20);
+    state
+        .desktop()
+        .ingest_external_args_with_cwd(&[raw_magnet(&second_hash)], None);
+    let events = wait_for_events(&captured, 2);
+    let (callback_id, index, raw) = events.get(1).expect("magnet event captured");
+    assert_eq!((*callback_id, *index), (61, 1));
+    let update: EventEnvelope<ExternalSourceEvent> =
+        serde_json::from_value(raw.clone()).expect("source envelope");
+    assert_eq!(update.seq, 2);
+    let ExternalSourceEvent::Source { source } = update.payload else {
+        panic!("second event must be a source update");
+    };
+    assert_eq!(source.kind, "magnet");
+    assert_eq!(source.text, canonical_magnet(&second_hash));
+
+    // A `.torrent` path is read on a blocking worker and then streamed.
+    let torrent_path = dir.path().join("opened.torrent");
+    std::fs::write(&torrent_path, [0xde_u8, 0xad, 0xbe, 0xef]).expect("write torrent file");
+    let torrent_arg = torrent_path.to_string_lossy().into_owned();
+    state
+        .desktop()
+        .ingest_external_args_with_cwd(&[torrent_arg], None);
+    let events = wait_for_events(&captured, 3);
+    let (callback_id, index, raw) = events.get(2).expect("file event captured");
+    assert_eq!((*callback_id, *index), (61, 2));
+    let update: EventEnvelope<ExternalSourceEvent> =
+        serde_json::from_value(raw.clone()).expect("file envelope");
+    assert_eq!(update.seq, 3);
+    let ExternalSourceEvent::Source { source } = update.payload else {
+        panic!("third event must be a source update");
+    };
+    assert_eq!(source.kind, "file");
+    assert_eq!(source.text, "");
+    assert_eq!(source.file_name.as_deref(), Some("opened.torrent"));
+    assert_eq!(
+        source.file_bytes.as_deref(),
+        Some(&[0xde_u8, 0xad, 0xbe, 0xef][..])
+    );
+
+    shutdown(&app);
 }
 
 #[allow(clippy::expect_used)]
@@ -279,6 +736,66 @@ fn core_stream_snapshot_and_settings_round_trip_through_real_state() {
     let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
     assert_eq!(updated.queue.max_active_downloads, 2);
     assert_eq!(updated.queue.max_active_seeds, 4);
+
+    shutdown(&app);
+}
+
+#[test]
+fn core_set_viewport_validates_bounds_and_dedupes_in_order() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let mut viewport = state.viewport().subscribe();
+    assert!(viewport.borrow_and_update().is_none());
+
+    let too_many: Vec<String> = (0..257).map(|index| format!("{index:040x}")).collect();
+    let error = invoke(
+        &window,
+        "core_set_viewport",
+        json!({ "infoHashes": too_many }),
+    )
+    .expect_err("oversized viewport is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.ipc.invalid_request"
+    );
+    assert_eq!(json_str(&error, "/details/field"), "info_hashes");
+    assert_eq!(json_str(&error, "/details/rule"), "too_many");
+    assert!(!viewport.has_changed().expect("open viewport channel"));
+
+    let error = invoke(
+        &window,
+        "core_set_viewport",
+        json!({ "infoHashes": ["not-a-hash"] }),
+    )
+    .expect_err("malformed info hash is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "info_hash");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+    assert!(!viewport.has_changed().expect("open viewport channel"));
+
+    let first = "a".repeat(40);
+    let second = "b".repeat(40);
+    let accepted = invoke(
+        &window,
+        "core_set_viewport",
+        json!({ "infoHashes": [first, second, first.to_uppercase()] }),
+    )
+    .expect("valid viewport accepted");
+    assert_eq!(accepted, Value::Null);
+    assert!(viewport.has_changed().expect("open viewport channel"));
+    let reported = viewport.borrow_and_update().clone().expect("viewport set");
+    let hexes: Vec<String> = reported.iter().map(|hash| hash.to_hex()).collect();
+    assert_eq!(hexes, vec![first.clone(), second.clone()]);
+
+    let empty = invoke(&window, "core_set_viewport", json!({ "infoHashes": [] }))
+        .expect("empty viewport accepted");
+    assert_eq!(empty, Value::Null);
+    let reported = viewport.borrow_and_update().clone().expect("viewport set");
+    assert!(
+        reported.is_empty(),
+        "empty viewport is Some(empty), not None"
+    );
 
     shutdown(&app);
 }
@@ -860,4 +1377,300 @@ fn playback_report_validation_rejects_invalid_fields_before_core() {
     assert_eq!(json_str(&error, "/details/rule"), "invalid");
 
     shutdown(&app);
+}
+
+#[test]
+fn update_settings_stream_and_fail_closed_commands_through_real_state() {
+    let (_dir, app, window, captured) = build_stateful_app();
+
+    let settings = invoke(&window, "settings_get", json!({})).expect("settings readable");
+    let settings: SettingsDto = serde_json::from_value(settings).expect("typed settings");
+    assert_eq!(
+        settings.update,
+        UpdateSettingsDto {
+            enabled: false,
+            channel: UpdateChannelDto::Stable,
+        }
+    );
+
+    let status = invoke(&window, "update_status", json!({})).expect("status readable");
+    let status: UpdateStatusDto = serde_json::from_value(status).expect("typed status");
+    assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+    assert_eq!(status.current_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(status.available_version, None);
+    assert_eq!(status.release_notes, None);
+    assert_eq!(status.release_date, None);
+    assert_eq!(status.downloaded_bytes, 0);
+    assert_eq!(status.total_bytes, None);
+    assert_eq!(status.error, None);
+
+    for (command, body) in [
+        ("update_check", json!({})),
+        ("update_download_and_install", json!({})),
+        ("update_cancel", json!({})),
+    ] {
+        let error = invoke(&window, command, body).expect_err("disabled command rejected");
+        assert_eq!(json_str(&error, "/code"), "update_disabled");
+        assert_eq!(json_str(&error, "/message_key"), "error.update.disabled");
+    }
+
+    let subscribed = invoke(
+        &window,
+        "update_subscribe",
+        json!({ "onEvent": "__CHANNEL__:71" }),
+    )
+    .expect("update subscription starts");
+    let subscribed: UpdateStatusDto =
+        serde_json::from_value(subscribed).expect("typed subscription status");
+    assert_eq!(subscribed.phase, UpdatePhaseDto::Disabled);
+
+    let events = wait_for_events(&captured, 1);
+    let (callback_id, index, raw) = events.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (71, 0));
+    let snapshot: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update snapshot envelope");
+    assert_eq!(snapshot.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(snapshot.seq, 1);
+    let UpdateStreamEvent::Snapshot { status } = snapshot.payload else {
+        panic!("first update event must be a snapshot");
+    };
+    assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+
+    // Enabling on the default (unsupported) backend fails closed and streams
+    // a transition to Unsupported; the setting persists for the next launch.
+    let updated = invoke(
+        &window,
+        "settings_set_update",
+        json!({ "update": { "enabled": true, "channel": "beta" } }),
+    )
+    .expect("update settings saved");
+    let updated: SettingsDto = serde_json::from_value(updated).expect("typed settings");
+    assert_eq!(
+        updated.update,
+        UpdateSettingsDto {
+            enabled: true,
+            channel: UpdateChannelDto::Beta,
+        }
+    );
+    let events = wait_for_events(&captured, 2);
+    let (callback_id, index, raw) = events.get(1).expect("status update captured");
+    assert_eq!((*callback_id, *index), (71, 1));
+    let transition: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update status envelope");
+    assert_eq!(transition.seq, 2);
+    let UpdateStreamEvent::Status { status } = transition.payload else {
+        panic!("second update event must be a status update");
+    };
+    assert_eq!(status.phase, UpdatePhaseDto::Unsupported);
+
+    let reloaded = invoke(&window, "settings_get", json!({})).expect("settings reloaded");
+    let reloaded: SettingsDto = serde_json::from_value(reloaded).expect("typed settings");
+    assert_eq!(reloaded.update, updated.update);
+
+    let error = invoke(&window, "update_check", json!({})).expect_err("unsupported check rejected");
+    assert_eq!(json_str(&error, "/code"), "update_unsupported");
+    assert_eq!(json_str(&error, "/message_key"), "error.update.unsupported");
+    assert_eq!(json_str(&error, "/details/rule"), "unsupported");
+
+    let disabled = invoke(
+        &window,
+        "settings_set_update",
+        json!({ "update": { "enabled": false, "channel": "beta" } }),
+    )
+    .expect("update settings disabled");
+    let disabled: SettingsDto = serde_json::from_value(disabled).expect("typed settings");
+    assert!(!disabled.update.enabled);
+    let events = wait_for_events(&captured, 3);
+    let (_, _, raw) = events.get(2).expect("disabled status captured");
+    let transition: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update status envelope");
+    assert_eq!(transition.seq, 3);
+    let UpdateStreamEvent::Status { status } = transition.payload else {
+        panic!("third update event must be a status update");
+    };
+    assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+
+    shutdown(&app);
+}
+
+#[test]
+fn ready_updater_check_subscribe_and_install_round_trip() {
+    let dir = tempfile::tempdir().expect("temp data dir");
+    let backend = Arc::new(FakeUpdater::default());
+    let updater: Arc<dyn UpdateBackend> = backend.clone();
+    let state = tauri::async_runtime::block_on(AppState::start_with_updater(dir.path(), updater))
+        .expect("application state starts");
+    let (app, window, captured) = build_mock_app_with_state(state);
+
+    let enabled = invoke(
+        &window,
+        "settings_set_update",
+        json!({ "update": { "enabled": true, "channel": "beta" } }),
+    )
+    .expect("update settings saved");
+    let enabled: SettingsDto = serde_json::from_value(enabled).expect("typed settings");
+    assert!(enabled.update.enabled);
+
+    let subscribed = invoke(
+        &window,
+        "update_subscribe",
+        json!({ "onEvent": "__CHANNEL__:72" }),
+    )
+    .expect("update subscription starts");
+    let subscribed: UpdateStatusDto =
+        serde_json::from_value(subscribed).expect("typed subscription status");
+    assert_eq!(subscribed.phase, UpdatePhaseDto::Idle);
+    assert_eq!(subscribed.current_version, "1.0.0");
+
+    let events = wait_for_events(&captured, 1);
+    let (callback_id, index, raw) = events.first().expect("snapshot captured");
+    assert_eq!((*callback_id, *index), (72, 0));
+    let snapshot: EventEnvelope<UpdateStreamEvent> =
+        serde_json::from_value(raw.clone()).expect("update snapshot envelope");
+    assert_eq!(snapshot.seq, 1);
+    assert!(matches!(
+        snapshot.payload,
+        UpdateStreamEvent::Snapshot { status } if status.phase == UpdatePhaseDto::Idle
+    ));
+
+    let checking = invoke(&window, "update_check", json!({})).expect("update check starts");
+    let checking: UpdateStatusDto =
+        serde_json::from_value(checking).expect("typed checking status");
+    assert_eq!(checking.phase, UpdatePhaseDto::Checking);
+
+    let available = wait_for_update_phase(&captured, UpdatePhaseDto::Available);
+    assert_eq!(available.available_version.as_deref(), Some("2.0.0"));
+    assert_eq!(available.release_notes.as_deref(), Some("Line 1\nLine 2"));
+    assert_eq!(
+        available.release_date.as_deref(),
+        Some("2026-12-31T12:00:00Z")
+    );
+    assert_eq!(backend.channels(), vec![UpdateChannel::Beta]);
+
+    let downloading =
+        invoke(&window, "update_download_and_install", json!({})).expect("download starts");
+    let downloading: UpdateStatusDto =
+        serde_json::from_value(downloading).expect("typed downloading status");
+    assert_eq!(downloading.phase, UpdatePhaseDto::Downloading);
+    assert_eq!(downloading.available_version.as_deref(), Some("2.0.0"));
+
+    let installing = wait_for_update_phase(&captured, UpdatePhaseDto::Installing);
+    assert_eq!(installing.phase, UpdatePhaseDto::Installing);
+    assert_eq!(installing.available_version.as_deref(), Some("2.0.0"));
+    assert_eq!(installing.downloaded_bytes, 100);
+    assert_eq!(installing.total_bytes, Some(100));
+
+    let events = captured.lock().expect("channel capture lock").clone();
+    let ready_seen = events.iter().any(|(_, _, raw)| {
+        let Ok(envelope) = serde_json::from_value::<EventEnvelope<UpdateStreamEvent>>(raw.clone())
+        else {
+            return false;
+        };
+        matches!(
+            envelope.payload,
+            UpdateStreamEvent::Status { status }
+                if status.phase == UpdatePhaseDto::Ready
+                    && status.downloaded_bytes == 100
+                    && status.total_bytes == Some(100)
+        )
+    });
+    assert!(ready_seen, "Ready transition streamed before install");
+
+    let error =
+        invoke(&window, "update_cancel", json!({})).expect_err("install is not cancellable");
+    assert_eq!(json_str(&error, "/code"), "update_not_ready");
+    assert_eq!(json_str(&error, "/message_key"), "error.update.not_ready");
+
+    shutdown(&app);
+}
+
+#[derive(Default)]
+struct FakeUpdater {
+    channels: Mutex<Vec<UpdateChannel>>,
+}
+
+impl FakeUpdater {
+    fn channels(&self) -> Vec<UpdateChannel> {
+        self.channels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl UpdateBackend for FakeUpdater {
+    fn support(&self) -> UpdateSupport {
+        UpdateSupport::Ready
+    }
+
+    fn current_version(&self) -> String {
+        "1.0.0".to_owned()
+    }
+
+    fn check<'a>(
+        &'a self,
+        channel: UpdateChannel,
+        _network: &'a NetworkSettings,
+        _cancel: watch::Receiver<bool>,
+    ) -> UpdateFuture<'a, Option<AvailableUpdate>> {
+        self.channels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(channel);
+        Box::pin(async {
+            Ok(Some(AvailableUpdate {
+                version: "2.0.0".to_owned(),
+                release_notes: Some("Line 1\r\nLine 2".to_owned()),
+                release_date: Some("2026-12-31T12:00:00Z".to_owned()),
+            }))
+        })
+    }
+
+    fn download(
+        &self,
+        progress: DownloadProgress,
+        _cancel: watch::Receiver<bool>,
+    ) -> UpdateFuture<'_, DownloadSummary> {
+        Box::pin(async move {
+            progress.report(40, Some(100));
+            progress.report(100, Some(100));
+            Ok(DownloadSummary {
+                downloaded_bytes: 100,
+                total_bytes: Some(100),
+            })
+        })
+    }
+
+    fn install(&self) -> UpdateFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn clear(&self) {}
+}
+
+#[allow(clippy::expect_used)]
+fn wait_for_update_phase(captured: &Captured, expected: UpdatePhaseDto) -> UpdateStatusDto {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = captured.lock().expect("channel capture lock").clone();
+        let last = events.iter().rev().find_map(|(_, _, raw)| {
+            let envelope =
+                serde_json::from_value::<EventEnvelope<UpdateStreamEvent>>(raw.clone()).ok()?;
+            match envelope.payload {
+                UpdateStreamEvent::Snapshot { status } | UpdateStreamEvent::Status { status } => {
+                    Some(status)
+                }
+            }
+        });
+        if let Some(status) = &last
+            && status.phase == expected
+        {
+            return status.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out after 5 s waiting for update phase {expected:?}; last status: {last:?}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

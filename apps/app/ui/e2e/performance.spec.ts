@@ -100,6 +100,113 @@ test("renders 2,000 synthetic torrents with a virtualized list that holds 60 fps
   expect(metrics.p95Ms).toBeLessThanOrEqual(21);
 });
 
+interface StatsFrameMetrics {
+  readonly sampleCount: number;
+  readonly averageMs: number;
+  readonly p95Ms: number;
+  readonly maxMs: number;
+  readonly updatesObserved: number;
+  readonly rowsInDom: number;
+  readonly changedAfterBaseline: boolean;
+}
+
+test("keeps frames within budget while coalesced stats updates tick", async ({ page }) => {
+  await openSyntheticList(page);
+  const grid = page.getByRole("grid", { name: "Torrent queue" });
+  await expect(grid).toHaveAttribute("aria-rowcount", "2001");
+  await expect(page.locator("[data-stat=total]")).toHaveText("2,000");
+
+  const metrics = await page.evaluate(async (): Promise<StatsFrameMetrics> => {
+    const body = document.querySelector<HTMLElement>("[data-torrents-table] .data-table__body");
+    if (body === null) {
+      throw new Error("missing torrent table body");
+    }
+    const nextFrame = (): Promise<number> =>
+      new Promise((resolve) => {
+        requestAnimationFrame((now) => {
+          resolve(now);
+        });
+      });
+    const speedSnapshot = (): string =>
+      Array.from(body.querySelectorAll(".data-table__row [data-cell-col='4']"))
+        .map((cell) => cell.textContent ?? "")
+        .join("|");
+    const waitForUpdate = async (previous: string): Promise<string> => {
+      const deadline = performance.now() + 3000;
+      while (performance.now() < deadline) {
+        await nextFrame();
+        const current = speedSnapshot();
+        if (current !== previous) {
+          return current;
+        }
+      }
+      throw new Error("stats update did not arrive");
+    };
+
+    // Let two coalesced ticks land before measuring so initial subscription
+    // and snapshot rendering are excluded from the frame budget.
+    let baseline = speedSnapshot();
+    baseline = await waitForUpdate(baseline);
+    baseline = await waitForUpdate(baseline);
+
+    let mutationBatches = 0;
+    const observer = new MutationObserver((records) => {
+      if (records.length > 0) {
+        mutationBatches += 1;
+      }
+    });
+    observer.observe(body, { subtree: true, childList: true, characterData: true });
+
+    await nextFrame();
+    const frames: number[] = [];
+    let previous = await nextFrame();
+    let running = true;
+    const measure = (now: number): void => {
+      frames.push(now - previous);
+      previous = now;
+      if (running) {
+        requestAnimationFrame(measure);
+      }
+    };
+    requestAnimationFrame(measure);
+    const started = performance.now();
+    while (performance.now() - started < 4200) {
+      await nextFrame();
+    }
+    running = false;
+    await nextFrame();
+    observer.disconnect();
+
+    const changedAfterBaseline = speedSnapshot() !== baseline;
+    const sorted = [...frames].sort((left, right) => left - right);
+    const sum = frames.reduce((total, value) => total + value, 0);
+    return {
+      sampleCount: frames.length,
+      averageMs: sum / Math.max(1, frames.length),
+      p95Ms: sorted[Math.floor(sorted.length * 0.95)] ?? 0,
+      maxMs: sorted[sorted.length - 1] ?? 0,
+      updatesObserved: mutationBatches,
+      rowsInDom: document.querySelectorAll(".data-table__row").length,
+      changedAfterBaseline,
+    };
+  });
+  test.info().annotations.push({
+    type: "stats-frame-perf",
+    description: JSON.stringify(metrics),
+  });
+  process.stdout.write(`stats-frame-perf ${JSON.stringify(metrics)}\n`);
+
+  expect(metrics.changedAfterBaseline).toBe(true);
+  expect(metrics.sampleCount).toBeGreaterThanOrEqual(120);
+  expect(metrics.updatesObserved).toBeGreaterThanOrEqual(3);
+  expect(metrics.rowsInDom).toBeLessThan(40);
+  // Coalesced stats updates arrive at most 4 times per second. Their render
+  // work must never push an individual frame past the 32 ms budget.
+  expect(metrics.averageMs).toBeLessThanOrEqual(17.5);
+  expect(metrics.p95Ms).toBeLessThanOrEqual(21);
+  expect(metrics.maxMs).toBeLessThanOrEqual(32);
+});
+
 test("search, filters, and selection stay fast and correct with 2,000 synthetic torrents", async ({
   page,
 }) => {
@@ -128,6 +235,7 @@ test("search, filters, and selection stay fast and correct with 2,000 synthetic 
     return performance.now() - started;
   });
   test.info().annotations.push({ type: "search-filter-ms", description: String(filterMs) });
+  process.stdout.write(`search-filter-perf ${JSON.stringify({ filterMs })}\n`);
   await expect(grid).toHaveAttribute("aria-rowcount", "201");
   await expect(
     grid.getByRole("gridcell", { name: "Sintel (2010) 1080p (8)", exact: true }),

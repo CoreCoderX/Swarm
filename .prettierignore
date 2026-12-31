@@ -21,6 +21,8 @@ vendor/
 **/src/lib/tokens/tokens.css
 **/src/lib/**/*.generated.ts
 docs/licenses/
+# cargo-about report layout; whitespace is output verbatim.
+about.hbs
 
 # Captured benchmark payloads are generated evidence, left in server formatting.
 spikes/m3e/results/

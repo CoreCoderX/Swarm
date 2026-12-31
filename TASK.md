@@ -472,10 +472,10 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T5.4 | Done |
 | T5.5 | Done |
 | T5.6 | Needs human verification |
-| T6.1 | Not started |
-| T6.2 | Not started |
-| T6.3 | Not started |
-| T6.4 | Not started |
+| T6.1 | Needs human verification |
+| T6.2 | Needs human verification |
+| T6.3 | Needs human verification |
+| T6.4 | Needs human verification |
 | T7.1 | Not started |
 | T7.2 | Not started |
 | T7.3 | Not started |
@@ -493,7 +493,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 3 | Approved (2026-12-29; CI run 52496841471 green on all six jobs on ebe2bf0; real-desktop Windows rerun 75/75 in docs/reviews/phase-3; ADR-0013 and ADR-0012 accepted with no accepted privacy, security, or data-loss risk; manual screen-reader testing remains Needs human verification) |
 | Phase 4 | Approved (2026-12-30; commit 28ada6c CI runs 52587242087/52587252782 green on all six jobs; real-desktop Windows Internet Archive search + peerless web-seed download 31/31 in docs/reviews/phase-4; Search/Settings design review 30 screenshots with fixes; live Prowlarr/Torznab and manual screen-reader testing remain Needs human verification; T4.6 not started) |
 | Phase 5 | Approved (2026-12-30; owner confirmed Windows playback works; ADR-0020 GPL-3.0-or-later + libmpv notices + source offer accepted, exact pinned DLL obligations to verify before packaging; CI runs 52786782059/52786790752/52789677093/52789684172 green on all seven jobs including fuzz on bbe86c5/0dd51ba/0fb9669; real-desktop Windows 14/14+33/33+12/12 and Android emulator 24/24 evidence in docs/reviews/phase-5; remaining NHV: macOS/Linux Tier 1, physical Android device/non-x86_64/external intents/on-screen subtitle cues (now required in T7.2), macOS/Linux/Android external handoff, direct libmpv popup input/window move/DPI, release DLL bundling/GPLv3 notices, manual screen-reader pass, Phase 4 carry-over) |
-| Phase 6 | Pending |
+| Phase 6 | Approved (2026-12-31; gate satisfied per user: CI runs 52936849556/52936855626 green on all 10 jobs on ab43a9ac6b1544f83071b7d9a10c3e6e8c3e2c57, including macOS/Ubuntu/Windows package builds and Android debug APK; Windows 11 NSIS install/real-desktop integration/uninstall evidence in docs/reviews/phase-6; local `just check`, `cargo deny check`, `cargo audit`, `just licenses-check`, `just sbom-check` passed; T6.1-T6.4 remain Needs human verification for macOS/Linux/Flatpak, MSI, signed updater keys/endpoints, visual toast/click, magnet default user choice, GPLv3 source offer, OS signing, on-device Android, and manual screen readers) |
 | Phase 7 | Pending |
 | Phase 9 | Pending |
 

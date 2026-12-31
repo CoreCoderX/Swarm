@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "targets": ["msi", "nsis"],
+    "windows": {
+      "allowDowngrades": false,
+      "wix": {
+        "upgradeCode": "0738e36c-976a-56a1-b6a5-6dad3124de7e",
+        "language": "en-US"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

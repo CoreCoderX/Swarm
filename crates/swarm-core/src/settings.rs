@@ -50,6 +50,10 @@ pub const SETTING_SEED_GOALS_KEY: &str = "settings.torrent_seed_goals.v1";
 pub const SETTING_TORRENT_LIMITS_KEY: &str = "settings.torrent_limits.v1";
 /// Persisted settings key for search provider settings (format version 1).
 pub const SETTING_SEARCH_KEY: &str = "settings.search.v1";
+/// Persisted settings key for desktop shell integration (format version 1).
+pub const SETTING_DESKTOP_KEY: &str = "settings.desktop.v1";
+/// Persisted settings key for application updates (format version 1).
+pub const SETTING_UPDATE_KEY: &str = "settings.update.v1";
 
 /// Minimum accepted pending incoming handshake check budget.
 pub const MIN_PENDING_HANDSHAKE_CHECKS: usize = 16;
@@ -350,6 +354,46 @@ pub struct UiSettings {
     pub direction: UiDirection,
 }
 
+/// Desktop shell integration preferences persisted as `settings.desktop.v1`.
+///
+/// The core stores and validates these values; the desktop shell applies
+/// them through the operating system (login items and close-to-tray). Both
+/// default off so the app never registers itself to start at login without
+/// an explicit opt-in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct DesktopSettings {
+    /// Whether the shell registers the app to launch at login.
+    pub start_on_login: bool,
+    /// Whether closing the main window hides it to the tray instead of exiting.
+    pub hide_to_tray_on_close: bool,
+}
+
+/// Release channel followed by update checks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    /// Stable releases only.
+    #[default]
+    Stable,
+    /// Beta releases (may include pre-releases).
+    Beta,
+}
+
+/// Update preferences persisted as `settings.update.v1`.
+///
+/// Updates are off by default and checks run only after an explicit user
+/// action. The channel selects which compile-time release endpoint is queried;
+/// there is no fallback between channels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct UpdateSettings {
+    /// Whether the user has enabled update checks.
+    pub enabled: bool,
+    /// Release channel queried when the user checks for updates.
+    pub channel: UpdateChannel,
+}
+
 /// Advanced settings applied when the engine starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -512,6 +556,10 @@ pub struct AppSettings {
     pub watch: WatchSettings,
     /// Search provider settings.
     pub search: SearchSettings,
+    /// Desktop shell integration preferences.
+    pub desktop: DesktopSettings,
+    /// Application update preferences.
+    pub update: UpdateSettings,
 }
 
 impl Default for AppSettings {
@@ -527,6 +575,8 @@ impl Default for AppSettings {
             ui: UiSettings::default(),
             watch: WatchSettings::default(),
             search: SearchSettings::default(),
+            desktop: DesktopSettings::default(),
+            update: UpdateSettings::default(),
         }
     }
 }
@@ -659,6 +709,15 @@ impl SettingsService {
             Some(_) => invalid_section("search", SearchSettings::default()),
             None => SearchSettings::default(),
         };
+        let desktop_section =
+            load_section::<DesktopSettings>(store, SETTING_DESKTOP_KEY, "desktop").await?;
+        let desktop = desktop_section.unwrap_or_default();
+        let update_section =
+            load_section::<UpdateSettings>(store, SETTING_UPDATE_KEY, "update").await?;
+        let update = match update_section {
+            Some(update) => update,
+            None => invalid_section("update", UpdateSettings::default()),
+        };
         Ok(AppSettings {
             queue,
             speed,
@@ -670,6 +729,8 @@ impl SettingsService {
             ui,
             watch,
             search,
+            desktop,
+            update,
         })
     }
 
@@ -801,6 +862,33 @@ impl SettingsService {
     ) -> Result<(), CoreError> {
         search.validate()?;
         write_section(store, SETTING_SEARCH_KEY, "search", search, updated_at_ms).await
+    }
+
+    /// Persists the application update preferences.
+    pub async fn save_update(
+        &self,
+        store: &dyn Store,
+        update: &UpdateSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        write_section(store, SETTING_UPDATE_KEY, "update", update, updated_at_ms).await
+    }
+
+    /// Persists the desktop shell integration preferences.
+    pub async fn save_desktop(
+        &self,
+        store: &dyn Store,
+        desktop: &DesktopSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        write_section(
+            store,
+            SETTING_DESKTOP_KEY,
+            "desktop",
+            desktop,
+            updated_at_ms,
+        )
+        .await
     }
 
     /// Loads persisted per-torrent seeding-goal overrides keyed by info hash.
@@ -965,9 +1053,10 @@ mod tests {
     use swarm_store::{SqliteStore, Store};
 
     use super::{
-        AppSettings, CompletionActions, CoreError, QueueLimits, SETTING_COMPLETION_KEY,
-        SETTING_QUEUE_KEY, SETTING_SEARCH_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
-        SearchSettings, SeedGoal, SettingsService, SpeedLimits, SpeedSettings,
+        AppSettings, CompletionActions, CoreError, DesktopSettings, QueueLimits,
+        SETTING_COMPLETION_KEY, SETTING_DESKTOP_KEY, SETTING_QUEUE_KEY, SETTING_SEARCH_KEY,
+        SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_UPDATE_KEY, SearchSettings, SeedGoal,
+        SettingsService, SpeedLimits, SpeedSettings, UpdateChannel, UpdateSettings,
     };
     use crate::clock::{LocalTime, Weekday};
     use crate::goals::SeedGoalAction;
@@ -1322,6 +1411,104 @@ mod tests {
             .expect("write malformed search");
         let loaded = service.load(&store).await.expect("load malformed fallback");
         assert_eq!(loaded.search, SearchSettings::default());
+    }
+
+    #[tokio::test]
+    async fn desktop_settings_round_trip_and_invalid_sections_fall_back() {
+        let store = SqliteStore::open_in_memory().await.expect("store");
+        let service = SettingsService::new();
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.desktop, DesktopSettings::default());
+        assert!(!defaults.desktop.start_on_login);
+        assert!(!defaults.desktop.hide_to_tray_on_close);
+
+        let desktop = DesktopSettings {
+            start_on_login: true,
+            hide_to_tray_on_close: true,
+        };
+        service
+            .save_desktop(&store, &desktop, 10)
+            .await
+            .expect("save desktop");
+        let loaded = service.load(&store).await.expect("load");
+        assert_eq!(loaded.desktop, desktop);
+        assert_eq!(
+            loaded,
+            AppSettings {
+                desktop,
+                ..AppSettings::default()
+            }
+        );
+
+        store
+            .set_setting(SETTING_DESKTOP_KEY, r#"{"startOnLogin":"yes"}"#, 20)
+            .await
+            .expect("write malformed desktop");
+        let loaded = service.load(&store).await.expect("load malformed");
+        assert_eq!(loaded.desktop, DesktopSettings::default());
+
+        store
+            .set_setting(
+                SETTING_DESKTOP_KEY,
+                r#"{"startOnLogin":true,"unknownField":1}"#,
+                30,
+            )
+            .await
+            .expect("write unknown field desktop");
+        let loaded = service.load(&store).await.expect("load unknown field");
+        assert_eq!(loaded.desktop, DesktopSettings::default());
+    }
+
+    #[tokio::test]
+    async fn update_settings_default_off_and_round_trip_with_fallbacks() {
+        let store = SqliteStore::open_in_memory().await.expect("store");
+        let service = SettingsService::new();
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.update, UpdateSettings::default());
+        assert!(!defaults.update.enabled);
+        assert_eq!(defaults.update.channel, UpdateChannel::Stable);
+
+        let update = UpdateSettings {
+            enabled: true,
+            channel: UpdateChannel::Beta,
+        };
+        service
+            .save_update(&store, &update, 10)
+            .await
+            .expect("save update");
+        let raw = store
+            .get_setting(SETTING_UPDATE_KEY)
+            .await
+            .expect("read update")
+            .expect("update persisted");
+        assert_eq!(raw, r#"{"enabled":true,"channel":"beta"}"#);
+        let loaded = service.load(&store).await.expect("load");
+        assert_eq!(loaded.update, update);
+
+        store
+            .set_setting(SETTING_UPDATE_KEY, r#"{"enabled":"yes"}"#, 20)
+            .await
+            .expect("write malformed update");
+        let loaded = service.load(&store).await.expect("load malformed");
+        assert_eq!(loaded.update, UpdateSettings::default());
+
+        store
+            .set_setting(
+                SETTING_UPDATE_KEY,
+                r#"{"enabled":true,"unknownField":1}"#,
+                30,
+            )
+            .await
+            .expect("write unknown field update");
+        let loaded = service.load(&store).await.expect("load unknown field");
+        assert_eq!(loaded.update, UpdateSettings::default());
+
+        store
+            .set_setting(SETTING_UPDATE_KEY, r#"{"channel":"nightly"}"#, 40)
+            .await
+            .expect("write unknown channel");
+        let loaded = service.load(&store).await.expect("load unknown channel");
+        assert_eq!(loaded.update, UpdateSettings::default());
     }
 
     #[tokio::test]

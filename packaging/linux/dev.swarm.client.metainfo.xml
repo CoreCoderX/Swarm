@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.swarm.client</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Swarm</name>
+  <summary>Ad-free BitTorrent client with optional search and streaming</summary>
+  <developer id="dev.swarm.client">
+    <name>Swarm contributors</name>
+  </developer>
+  <url type="homepage">https://github.com/CoreCoderX/Swarm</url>
+  <description>
+    <p>Swarm is an open-source, ad-free BitTorrent client with a Rust core and a Tauri shell.</p>
+    <p>Search and streaming connect only to services you configure. The app ships with no indexers, trackers, or content links; you choose what to download and are responsible for doing so lawfully.</p>
+    <ul>
+      <li>Manage torrent queues with pause, limits, and resume support</li>
+      <li>Search Internet Archive, optional Torrents-CSV, or your own Prowlarr and Torznab providers</li>
+      <li>Stream media while downloading through a private loopback server, with external-player fallback</li>
+      <li>System tray, start-on-login, desktop notifications, and magnet or torrent file association</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.swarm.client.desktop</launchable>
+  <provides>
+    <binary>swarm-app</binary>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>FileTransfer</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

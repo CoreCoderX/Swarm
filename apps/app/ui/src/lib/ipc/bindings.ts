@@ -31,6 +31,19 @@ export const commands = {
 	 */
 	coreSubscribe: (onEvent: Channel<EventEnvelope<CoreStreamEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<CoreSnapshotDto_Serialize>("core_subscribe", { onEvent }, options),
 	/**
+	 * Reports which torrent rows the UI is rendering (plus any open overlays) so
+	 * statistics updates are limited to visible rows.
+	 * 
+	 * An empty list is a valid viewport (nothing visible); it is not the same as
+	 * the pre-report all-rows default. Duplicate hashes are collapsed in order.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `invalid_request` when more than 256 hashes are supplied or any
+	 * entry is not a valid info hash.
+	 */
+	coreSetViewport: (infoHashes: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("core_set_viewport", { infoHashes }, options),
+	/**
 	 * Returns aggregate session statistics and speed history.
 	 * 
 	 * # Errors
@@ -318,6 +331,98 @@ export const commands = {
 	 * Returns validation or persistence error envelopes.
 	 */
 	settingsSetSearch: (search: SearchSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_search", { search }, options),
+	/**
+	 * Persists desktop shell preferences and reconciles OS login-item state.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `desktop_autostart_failed` when the OS registration cannot be
+	 * updated, or validation or persistence error envelopes.
+	 */
+	settingsSetDesktop: (desktop: DesktopSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_desktop", { desktop }, options),
+	/**
+	 * Persists update preferences and applies them to the update controller.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns persistence error envelopes when settings cannot be saved.
+	 */
+	settingsSetUpdate: (update: UpdateSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_update", { update }, options),
+	/**
+	 * Returns the current update status.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the update controller is stopped.
+	 */
+	updateStatus: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_status", undefined, options),
+	/**
+	 * Subscribes the UI to update status envelopes and returns the snapshot.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the channel cannot be registered.
+	 */
+	updateSubscribe: (onEvent: Channel<EventEnvelope<UpdateStreamEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_subscribe", { onEvent }, options),
+	/**
+	 * Checks the selected release channel for an update.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns a disabled, unconfigured, unsupported, busy, or not-ready update
+	 * envelope.
+	 */
+	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_check", undefined, options),
+	/**
+	 * Downloads and installs the announced update.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns a disabled, unconfigured, unsupported, busy, or not-ready update
+	 * envelope.
+	 */
+	updateDownloadAndInstall: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_download_and_install", undefined, options),
+	/**
+	 * Cancels an active update check or download.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns a disabled, unconfigured, unsupported, or not-ready update envelope.
+	 */
+	updateCancel: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateStatusDto_Serialize>("update_cancel", undefined, options),
+	/**
+	 * Returns the platform family the UI is running on.
+	 * 
+	 * The UI uses this to show the desktop-only integration settings on desktop
+	 * and an explicit platform note on Android instead of dead controls. Linux
+	 * Flatpak sandboxes report `flatpak` so start-on-login is disabled with an
+	 * explanatory note.
+	 */
+	appPlatform: (options?: InvokeOptions) => __TAURI_INVOKE<AppPlatformDto>("app_platform", undefined, options),
+	/**
+	 * Returns the application version and bundled third-party license notices.
+	 * 
+	 * The notices are compiled from the generated report so an installed build
+	 * always ships the notices matching its dependencies.
+	 */
+	thirdPartyNotices: (options?: InvokeOptions) => __TAURI_INVOKE<ThirdPartyNoticesDto>("third_party_notices", undefined, options),
+	/**
+	 * Applies localized tray and notification labels supplied by the UI catalog.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation error envelopes when a label is empty, over-long, or
+	 * contains control characters.
+	 */
+	desktopSetLabels: (labels: ShellLabelsDto, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_set_labels", { labels }, options),
+	/**
+	 * Subscribes the UI to external sources opened through the OS.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns an internal error envelope when the snapshot cannot be delivered.
+	 */
+	externalSourcesSubscribe: (onEvent: Channel<EventEnvelope<ExternalSourceEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<null>("external_sources_subscribe", { onEvent }, options),
 	/**
 	 * Runs an aggregate search across enabled providers, cancelling any search
 	 * already in flight.
@@ -618,6 +723,21 @@ export type AppError = {
 	details: { [key in string]: string },
 };
 
+/**
+ *  Platform family the UI is running on.
+ * 
+ *  Desktop-only integrations (tray, login item, OS notifications, file and
+ *  link associations) are compiled for Windows, macOS, and Linux; Android has
+ *  its own notification and intent handling that the UI gates explicitly.
+ */
+export type AppPlatformDto = 
+/**  Desktop shell on Windows, macOS, or Linux. */
+"desktop" | 
+/**  Android mobile shell. */
+"android" | 
+/**  Linux desktop shell running inside a Flatpak sandbox. */
+"flatpak";
+
 /**  Completion actions DTO. */
 export type CompletionActionsDto = CompletionActionsDto_Serialize | CompletionActionsDto_Deserialize;
 
@@ -799,6 +919,14 @@ export type DegradedIndexerDto_Serialize = {
 	retryAfterSecs: number | null,
 };
 
+/**  Desktop shell integration preferences DTO. */
+export type DesktopSettingsDto = {
+	/**  Whether the shell registers the app to launch at login. */
+	startOnLogin: boolean,
+	/**  Whether closing the main window hides it to the tray instead of exiting. */
+	hideToTrayOnClose: boolean,
+};
+
 /**
  *  Envelope around every message sent from Rust to the UI over a Tauri
  *  `Channel`.
@@ -853,6 +981,73 @@ export type ExternalHandoffDto = {
 	/**  Target kind token: `loopback_url` or `local_file`. */
 	targetKind: string,
 };
+
+/**
+ *  One external torrent source opened through the OS.
+ * 
+ *  `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+ *  `file_bytes` set). The unused fields are `None`/empty after validation.
+ */
+export type ExternalSourceDto = ExternalSourceDto_Serialize | ExternalSourceDto_Deserialize;
+
+/**
+ *  One external torrent source opened through the OS.
+ * 
+ *  `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+ *  `file_bytes` set). The unused fields are `None`/empty after validation.
+ */
+export type ExternalSourceDto_Deserialize = {
+	/**  `magnet` or `file`. */
+	kind: string,
+	/**  Magnet URI text for `magnet` sources; empty for files. */
+	text: string,
+	/**  Base file name for `file` sources; `null` for magnets. */
+	fileName?: string | null,
+	/**  Raw `.torrent` bytes for `file` sources; `null` for magnets. */
+	fileBytes?: number[] | null,
+};
+
+/**
+ *  One external torrent source opened through the OS.
+ * 
+ *  `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+ *  `file_bytes` set). The unused fields are `None`/empty after validation.
+ */
+export type ExternalSourceDto_Serialize = {
+	/**  `magnet` or `file`. */
+	kind: string,
+	/**  Magnet URI text for `magnet` sources; empty for files. */
+	text: string,
+	/**  Base file name for `file` sources; `null` for magnets. */
+	fileName: string | null,
+	/**  Raw `.torrent` bytes for `file` sources; `null` for magnets. */
+	fileBytes: number[] | null,
+};
+
+/**  Payload of an [`crate::EventEnvelope`] on the external-source channel. */
+export type ExternalSourceEvent = ExternalSourceEvent_Serialize | ExternalSourceEvent_Deserialize;
+
+/**  Payload of an [`crate::EventEnvelope`] on the external-source channel. */
+export type ExternalSourceEvent_Deserialize = 
+/**  First message on a channel; replaces the pending queue. */
+{ type: "snapshot"; 
+/**  Sources queued before the UI subscribed, oldest first. */
+pending: ExternalSourceDto_Deserialize[] } | 
+/**  One source opened after the snapshot. */
+{ type: "source"; 
+/**  Validated external source. */
+source: ExternalSourceDto_Deserialize };
+
+/**  Payload of an [`crate::EventEnvelope`] on the external-source channel. */
+export type ExternalSourceEvent_Serialize = 
+/**  First message on a channel; replaces the pending queue. */
+{ type: "snapshot"; 
+/**  Sources queued before the UI subscribed, oldest first. */
+pending: ExternalSourceDto_Serialize[] } | 
+/**  One source opened after the snapshot. */
+{ type: "source"; 
+/**  Validated external source. */
+source: ExternalSourceDto_Serialize };
 
 /**  Aggregate session statistics and recent global speed history. */
 export type GlobalStatsDto = {
@@ -1787,6 +1982,10 @@ export type SettingsDto_Deserialize = {
 	watch: WatchSettingsDto_Deserialize,
 	/**  Search provider settings (never contains API keys). */
 	search: SearchSettingsDto_Deserialize,
+	/**  Desktop shell integration preferences. */
+	desktop: DesktopSettingsDto,
+	/**  Application update preferences. */
+	update: UpdateSettingsDto,
 };
 
 /**  Complete settings DTO returned by every settings command. */
@@ -1811,6 +2010,29 @@ export type SettingsDto_Serialize = {
 	watch: WatchSettingsDto_Serialize,
 	/**  Search provider settings (never contains API keys). */
 	search: SearchSettingsDto_Serialize,
+	/**  Desktop shell integration preferences. */
+	desktop: DesktopSettingsDto,
+	/**  Application update preferences. */
+	update: UpdateSettingsDto,
+};
+
+/**
+ *  Localized labels the UI supplies for OS-level shell surfaces.
+ * 
+ *  Notification title and body are templates where [`NOTIFICATION_NAME_PLACEHOLDER`]
+ *  is replaced with the completed torrent's display name.
+ */
+export type ShellLabelsDto = {
+	/**  Tooltip shown when hovering the tray icon. */
+	trayTooltip: string,
+	/**  Tray menu entry that shows and focuses the main window. */
+	trayShow: string,
+	/**  Tray menu entry that quits the application. */
+	trayQuit: string,
+	/**  Completion notification title template. */
+	notificationTitle: string,
+	/**  Completion notification body template. */
+	notificationBody: string,
 };
 
 /**  Transfer limits DTO; zero means unlimited. */
@@ -1851,6 +2073,20 @@ export type SpeedSettingsDto = {
 	alternate: SpeedLimitsDto,
 	/**  Weekly schedule. */
 	schedule: SpeedScheduleDto,
+};
+
+/**
+ *  Application version and bundled third-party notices for the running build.
+ * 
+ *  The text is the generated report committed at
+ *  `docs/licenses/THIRD-PARTY-NOTICES.txt`; it is plain text and the UI must
+ *  render it as text, never as markup.
+ */
+export type ThirdPartyNoticesDto = {
+	/**  Application version compiled into the shell. */
+	version: string,
+	/**  Complete third-party license and attribution report, verbatim. */
+	text: string,
 };
 
 /**  Combined details for the torrent details sheet. */
@@ -2057,6 +2293,114 @@ export type UiSettingsDto = {
 	/**  `ltr` or `rtl`. */
 	direction: string,
 };
+
+/**  Release channel DTO. */
+export type UpdateChannelDto = 
+/**  Stable releases only. */
+"stable" | 
+/**  Beta releases (may include pre-releases). */
+"beta";
+
+/**  Lifecycle phase of the updater. */
+export type UpdatePhaseDto = 
+/**  Updates are disabled in settings. */
+"disabled" | 
+/**  The build has no valid update key or endpoint configured. */
+"unconfigured" | 
+/**  Updates are unsupported on this platform. */
+"unsupported" | 
+/**  Enabled and ready to check. */
+"idle" | 
+/**  A release manifest is being fetched. */
+"checking" | 
+/**  The current release is the newest on the selected channel. */
+"up_to_date" | 
+/**  A newer release is available. */
+"available" | 
+/**  The update artifact is being downloaded and verified. */
+"downloading" | 
+/**  The download is verified and ready to install. */
+"ready" | 
+/**  The platform installer is running. */
+"installing" | 
+/**  The last operation failed; details are in `error`. */
+"error";
+
+/**  Update preferences DTO. */
+export type UpdateSettingsDto = {
+	/**  Whether the user has enabled update checks. */
+	enabled: boolean,
+	/**  Release channel queried when the user checks for updates. */
+	channel: UpdateChannelDto,
+};
+
+/**  Live update status DTO. */
+export type UpdateStatusDto = UpdateStatusDto_Serialize | UpdateStatusDto_Deserialize;
+
+/**  Live update status DTO. */
+export type UpdateStatusDto_Deserialize = {
+	/**  Current lifecycle phase. */
+	phase: UpdatePhaseDto,
+	/**  Version of the running application. */
+	currentVersion: string,
+	/**  Newer version announced by the selected channel, when known. */
+	availableVersion?: string | null,
+	/**  Release notes for the available update, sanitized as plain text. */
+	releaseNotes?: string | null,
+	/**  Release publish date for the available update, when supplied. */
+	releaseDate?: string | null,
+	/**  Bytes downloaded for the available update so far. */
+	downloadedBytes: number,
+	/**  Total artifact size when announced by the server. */
+	totalBytes?: number | null,
+	/**  Last operation failure for the `error` phase. */
+	error?: AppError | null,
+};
+
+/**  Live update status DTO. */
+export type UpdateStatusDto_Serialize = {
+	/**  Current lifecycle phase. */
+	phase: UpdatePhaseDto,
+	/**  Version of the running application. */
+	currentVersion: string,
+	/**  Newer version announced by the selected channel, when known. */
+	availableVersion: string | null,
+	/**  Release notes for the available update, sanitized as plain text. */
+	releaseNotes: string | null,
+	/**  Release publish date for the available update, when supplied. */
+	releaseDate: string | null,
+	/**  Bytes downloaded for the available update so far. */
+	downloadedBytes: number,
+	/**  Total artifact size when announced by the server. */
+	totalBytes: number | null,
+	/**  Last operation failure for the `error` phase. */
+	error: AppError | null,
+};
+
+/**  Payload of an [`crate::EventEnvelope`] on the update channel. */
+export type UpdateStreamEvent = UpdateStreamEvent_Serialize | UpdateStreamEvent_Deserialize;
+
+/**  Payload of an [`crate::EventEnvelope`] on the update channel. */
+export type UpdateStreamEvent_Deserialize = 
+/**  First message on the channel; replaces the update projection. */
+{ type: "snapshot"; 
+/**  Current update status. */
+status: UpdateStatusDto_Deserialize } | 
+/**  Update status changed (state transition or coalesced progress). */
+{ type: "status"; 
+/**  Current update status. */
+status: UpdateStatusDto_Deserialize };
+
+/**  Payload of an [`crate::EventEnvelope`] on the update channel. */
+export type UpdateStreamEvent_Serialize = 
+/**  First message on the channel; replaces the update projection. */
+{ type: "snapshot"; 
+/**  Current update status. */
+status: UpdateStatusDto_Serialize } | 
+/**  Update status changed (state transition or coalesced progress). */
+{ type: "status"; 
+/**  Current update status. */
+status: UpdateStatusDto_Serialize };
 
 /**  Watch-folder settings DTO. */
 export type WatchSettingsDto = WatchSettingsDto_Serialize | WatchSettingsDto_Deserialize;

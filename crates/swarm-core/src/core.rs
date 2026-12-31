@@ -39,8 +39,8 @@ use crate::playback::{
 };
 use crate::queue::{QueueFacts, QueueIntent, QueueLimits, QueueManager, SlotClass};
 use crate::settings::{
-    AdvancedSettings, AppSettings, NetworkSettings, PathsSettings, SearchSettings, SettingsService,
-    SpeedLimits, SpeedSettings, UiSettings, WatchSettings,
+    AdvancedSettings, AppSettings, DesktopSettings, NetworkSettings, PathsSettings, SearchSettings,
+    SettingsService, SpeedLimits, SpeedSettings, UiSettings, UpdateSettings, WatchSettings,
 };
 
 mod search;
@@ -685,6 +685,24 @@ impl Core {
             .await
     }
 
+    /// Persists desktop shell integration preferences.
+    pub async fn set_desktop_settings(
+        &self,
+        desktop: DesktopSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetDesktopSettings { desktop, reply })
+            .await
+    }
+
+    /// Persists application update preferences.
+    pub async fn set_update_settings(
+        &self,
+        update: UpdateSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetUpdateSettings { update, reply })
+            .await
+    }
+
     /// Returns the natural-sorted playable playlist for a managed torrent,
     /// annotated with stored positions and watched flags.
     pub async fn playback_playlist(
@@ -1074,6 +1092,14 @@ enum Command {
         search: SearchSettings,
         reply: Reply<AppSettings>,
     },
+    SetDesktopSettings {
+        desktop: DesktopSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetUpdateSettings {
+        update: UpdateSettings,
+        reply: Reply<AppSettings>,
+    },
     PlaybackPlaylist {
         info_hash: InfoHash,
         reply: Reply<Vec<PlaybackPlaylistEntry>>,
@@ -1144,7 +1170,7 @@ struct ActorState {
     runtimes: BTreeMap<InfoHash, TorrentRuntime>,
     applied_speed: Option<(SpeedLimits, bool)>,
     last_stats_emit_ms: Option<u64>,
-    last_emitted_stats: Option<Vec<TorrentStatsSnapshot>>,
+    last_emitted_stats: Option<Arc<[TorrentStatsSnapshot]>>,
     pending_completion_events: Vec<CoreEvent>,
     seed_goal_overrides: BTreeMap<InfoHash, SeedGoal>,
     torrent_limits: BTreeMap<InfoHash, SpeedLimits>,
@@ -1431,6 +1457,12 @@ impl ActorState {
             Command::SetSearchSettings { search, reply } => {
                 send_reply(reply, self.handle_set_search_settings(search).await);
             }
+            Command::SetDesktopSettings { desktop, reply } => {
+                send_reply(reply, self.handle_set_desktop_settings(desktop).await);
+            }
+            Command::SetUpdateSettings { update, reply } => {
+                send_reply(reply, self.handle_set_update_settings(update).await);
+            }
             Command::PlaybackPlaylist { info_hash, reply } => {
                 send_reply(reply, self.handle_playback_playlist(info_hash).await);
             }
@@ -1477,11 +1509,13 @@ impl ActorState {
             }
             Command::Sample { reply } => {
                 let now = self.clock.now_ms();
-                let result = self.sample(now).await;
                 match reply {
-                    Some(reply) => send_reply(reply, result),
+                    Some(reply) => {
+                        let result = self.sample(now).await;
+                        send_reply(reply, result);
+                    }
                     None => {
-                        if result.is_err() {
+                        if self.sample_cycle(now).await.is_err() {
                             tracing::warn!(
                                 operation = "sample",
                                 rule = "background_failure",
@@ -1709,6 +1743,7 @@ impl ActorState {
                     if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
                         runtime.seed_goal_reached = true;
                     }
+                    self.emit(CoreEvent::TorrentsChanged { at_ms: now });
                 }
                 SeedGoalAction::Remove => removals.push(info_hash),
             }
@@ -1997,9 +2032,8 @@ impl ActorState {
         }
     }
 
-    fn maybe_emit_stats(&mut self, now: u64) {
-        let snapshots: Vec<TorrentStatsSnapshot> = self
-            .queue
+    fn stats_snapshots(&self) -> Arc<[TorrentStatsSnapshot]> {
+        self.queue
             .order()
             .into_iter()
             .filter_map(|info_hash| {
@@ -2012,29 +2046,36 @@ impl ActorState {
                     stats,
                 })
             })
-            .collect();
-        if snapshots.is_empty() {
-            return;
-        }
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    fn maybe_emit_stats(&mut self, now: u64) {
+        // Check the rate limit before building snapshots so suppressed samples
+        // cost no allocation.
         let due = match self.last_stats_emit_ms {
             None => true,
             Some(last) => now < last || now.saturating_sub(last) >= STATS_MIN_INTERVAL_MS,
         };
-        if !due {
+        if !due || self.runtimes.is_empty() {
             return;
         }
-        if self.last_emitted_stats.as_ref() == Some(&snapshots) {
+        let snapshots = self.stats_snapshots();
+        if snapshots.is_empty() {
+            return;
+        }
+        if self.last_emitted_stats.as_deref() == Some(snapshots.as_ref()) {
             return;
         }
         self.last_stats_emit_ms = Some(now);
-        self.last_emitted_stats = Some(snapshots.clone());
+        self.last_emitted_stats = Some(Arc::clone(&snapshots));
         self.emit(CoreEvent::StatsUpdated {
             at_ms: now,
             stats: snapshots,
         });
     }
 
-    async fn sample(&mut self, now: u64) -> Result<Vec<TorrentSnapshot>, CoreError> {
+    async fn sample_cycle(&mut self, now: u64) -> Result<(), CoreError> {
         let mut first_error: Option<CoreError> = None;
         if let Err(error) = self.sample_torrents(now) {
             record_error(&mut first_error, error);
@@ -2047,8 +2088,13 @@ impl ActorState {
         self.scan_watch_folder(now).await;
         match first_error {
             Some(error) => Err(error),
-            None => Ok(self.list_snapshots()),
+            None => Ok(()),
         }
+    }
+
+    async fn sample(&mut self, now: u64) -> Result<Vec<TorrentSnapshot>, CoreError> {
+        self.sample_cycle(now).await?;
+        Ok(self.list_snapshots())
     }
 
     /// Appends speed-history samples for every torrent and the session at most
@@ -2318,6 +2364,7 @@ impl ActorState {
     async fn handle_pause(&mut self, info_hash: InfoHash) -> Result<TorrentSnapshot, CoreError> {
         let now = self.clock.now_ms();
         self.queue.pause(info_hash)?;
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2328,6 +2375,7 @@ impl ActorState {
         if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
             runtime.operation_failed = false;
         }
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2341,6 +2389,7 @@ impl ActorState {
         if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
             runtime.operation_failed = false;
         }
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2426,6 +2475,7 @@ impl ActorState {
         self.require_managed(info_hash)?;
         self.engine.set_file_selection(info_hash, selection).await?;
         self.refresh_engine_summary(info_hash, now);
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2441,6 +2491,7 @@ impl ActorState {
             .set_file_priorities(info_hash, priorities)
             .await?;
         self.refresh_engine_summary(info_hash, now);
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2505,6 +2556,7 @@ impl ActorState {
         self.require_managed(info_hash)?;
         self.engine.set_trackers(info_hash, trackers).await?;
         self.refresh_engine_summary(info_hash, now);
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2574,6 +2626,7 @@ impl ActorState {
         if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
             runtime.rate_limits_override = normalized;
         }
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }
@@ -2583,15 +2636,18 @@ impl ActorState {
         info_hash: InfoHash,
         labels: Vec<String>,
     ) -> Result<TorrentSnapshot, CoreError> {
+        let now = self.clock.now_ms();
         self.require_managed(info_hash)?;
         let canonical = self.store.set_torrent_labels(info_hash, &labels).await?;
         if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
             runtime.labels = canonical;
         }
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.snapshot(info_hash)
     }
 
     async fn handle_delete_label(&mut self, name: &str) -> Result<bool, CoreError> {
+        let now = self.clock.now_ms();
         let removed = self.store.delete_label(name).await?;
         if removed {
             let needle = name.trim().to_lowercase();
@@ -2600,6 +2656,7 @@ impl ActorState {
                     .labels
                     .retain(|label| label.to_lowercase() != needle);
             }
+            self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         }
         Ok(removed)
     }
@@ -2730,10 +2787,36 @@ impl ActorState {
         Ok(self.settings.clone())
     }
 
+    async fn handle_set_desktop_settings(
+        &mut self,
+        desktop: DesktopSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_desktop(self.store.as_ref(), &desktop, now)
+            .await?;
+        self.settings.desktop = desktop;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_update_settings(
+        &mut self,
+        update: UpdateSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_update(self.store.as_ref(), &update, now)
+            .await?;
+        self.settings.update = update;
+        Ok(self.settings.clone())
+    }
+
     async fn handle_set_queue_order(&mut self, order: &[InfoHash]) -> Result<(), CoreError> {
+        let now = self.clock.now_ms();
         self.queue.validate_order(order)?;
         self.store.set_queue_order(order).await?;
         self.queue.reorder(order)?;
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         Ok(())
     }
 
@@ -2773,11 +2856,16 @@ impl ActorState {
             .save_seeding(self.store.as_ref(), &goal, now)
             .await?;
         self.settings.seeding = goal;
+        let mut changed = false;
         for runtime in self.runtimes.values_mut() {
             if runtime.seed_goal_override.is_none() {
+                changed |= runtime.seed_goal != goal || runtime.seed_goal_reached;
                 runtime.seed_goal = goal;
                 runtime.seed_goal_reached = false;
             }
+        }
+        if changed {
+            self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         }
         self.finalize(now, true).await?;
         Ok(self.settings.clone())
@@ -2813,6 +2901,7 @@ impl ActorState {
         runtime.seed_goal_override = goal;
         runtime.seed_goal = goal.unwrap_or(default_goal);
         runtime.seed_goal_reached = false;
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
     }

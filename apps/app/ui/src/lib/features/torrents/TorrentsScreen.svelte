@@ -7,6 +7,7 @@
   import { formatNumber, t } from "#lib/i18n/index.svelte.ts";
   import { toAppError, type TorrentDto_Serialize } from "#lib/ipc/index.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
+  import { externalSources } from "#lib/state/externalSources.svelte.ts";
   import { torrents } from "#lib/state/torrents.svelte.ts";
 
   import AddTorrentDialog from "./AddTorrentDialog.svelte";
@@ -35,6 +36,7 @@
   let labelFilter = $state<string | null>(null);
   let addOpen = $state(false);
   let addInitial = $state<AddInitial | undefined>(undefined);
+  let addSession = $state(0);
   let createOpen = $state(false);
   let detailsHash = $state<string | null>(null);
   let labelHash = $state<string | null>(null);
@@ -43,6 +45,9 @@
   let removeBusy = $state(false);
   let tableHeight = $state(460);
   let lastAnnounced = $state("");
+  let visibleStart = $state(0);
+  let visibleEnd = $state(0);
+  let rangeReported = $state(false);
 
   const filteredRows = $derived(filterTorrents(torrents.rows, query, stateFilter, labelFilter));
   const selected = $derived(torrents.selected);
@@ -162,7 +167,42 @@
   function openAdd(initial?: AddInitial): void {
     addInitial = initial;
     addOpen = true;
+    addSession += 1;
   }
+
+  $effect(() => {
+    if (!rangeReported) {
+      return;
+    }
+    const hashes: string[] = [];
+    const end = Math.min(visibleEnd, filteredRows.length);
+    for (let index = Math.max(0, visibleStart); index < end; index += 1) {
+      const row = filteredRows[index];
+      if (row !== undefined) {
+        hashes.push(row.infoHash);
+      }
+    }
+    // Open overlays and the selected row stay live even when scrolled away.
+    for (const hash of [torrents.selectedHash, detailsHash, labelHash, removeHash]) {
+      if (hash !== null) {
+        hashes.push(hash);
+      }
+    }
+    torrents.setViewport(hashes);
+  });
+
+  $effect(() => {
+    const source = externalSources.next;
+    if (source === undefined || modalOpen()) {
+      return;
+    }
+    externalSources.shift();
+    if (source.kind === "magnet") {
+      openAdd({ mode: "magnet", source: source.text });
+    } else if (source.fileName !== null && source.fileBytes !== null) {
+      openAdd({ mode: "file", file: { name: source.fileName, bytes: source.fileBytes } });
+    }
+  });
 
   function closeAdd(): void {
     addOpen = false;
@@ -680,6 +720,11 @@
       height={tableHeight}
       {selectedIndex}
       emptyText={listEmptyText}
+      onrangechange={(start, end) => {
+        visibleStart = start;
+        visibleEnd = end;
+        rangeReported = true;
+      }}
       onrowselect={(row) => {
         torrents.select(row.infoHash);
       }}
@@ -712,7 +757,9 @@
 </div>
 
 {#if addOpen}
-  <AddTorrentDialog initial={addInitial} onclose={closeAdd} onadded={handleAdded} />
+  {#key addSession}
+    <AddTorrentDialog initial={addInitial} onclose={closeAdd} onadded={handleAdded} />
+  {/key}
 {/if}
 
 {#if createOpen}

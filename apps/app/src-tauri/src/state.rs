@@ -8,8 +8,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use swarm_core::{Core, CoreError, CoreOptions, SystemClock, engine_config_from_settings};
-use swarm_domain::AppError;
+use swarm_core::{
+    Core, CoreError, CoreOptions, DesktopSettings, SystemClock, engine_config_from_settings,
+};
+use swarm_domain::{AppError, InfoHash};
 use swarm_engine::{LibrqbitEngine, TorrentEngine};
 use swarm_ipc::torrent::core_error;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -17,6 +19,53 @@ use swarm_store::DesktopSecretStore;
 use swarm_store::{SecretStore, SqliteStore, Store};
 use tauri_plugin_player_android::Player;
 use tauri_plugin_player_windows::WindowsPlayer;
+use tokio::sync::watch;
+use tracing::warn;
+
+use crate::desktop::ShellDesktop;
+use crate::update::{UnsupportedBackend, UpdateBackend, UpdateController};
+
+/// Last client viewport reported over IPC.
+///
+/// `None` means every row (before the UI reports its first viewport). The
+/// forwarder uses this to limit statistics updates to visible rows while still
+/// forwarding structural changes for the full list.
+pub struct ViewportState {
+    sender: watch::Sender<Option<Arc<[InfoHash]>>>,
+}
+
+impl ViewportState {
+    /// Creates a state with the all-rows default.
+    #[must_use]
+    pub fn new() -> Self {
+        let (sender, _receiver) = watch::channel(None);
+        Self { sender }
+    }
+
+    /// Stores a validated viewport, notifying subscribers only on change.
+    pub fn set(&self, hashes: Option<Arc<[InfoHash]>>) {
+        self.sender.send_if_modified(|current| {
+            if current.as_deref() == hashes.as_deref() {
+                false
+            } else {
+                *current = hashes;
+                true
+            }
+        });
+    }
+
+    /// Subscribes to viewport changes for one stream forwarder.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<Option<Arc<[InfoHash]>>> {
+        self.sender.subscribe()
+    }
+}
+
+impl Default for ViewportState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
@@ -24,6 +73,9 @@ pub struct AppState {
     data_dir: PathBuf,
     player: Option<Arc<Player<tauri::Wry>>>,
     windows_player: Option<Arc<WindowsPlayer>>,
+    desktop: Arc<ShellDesktop>,
+    update: Arc<UpdateController>,
+    viewport: ViewportState,
 }
 
 impl AppState {
@@ -35,7 +87,27 @@ impl AppState {
     /// Returns an [`AppError`] envelope when a directory cannot be created,
     /// the store or engine cannot start, or core startup reconciliation fails.
     pub async fn start(data_dir: impl AsRef<Path>) -> Result<Self, AppError> {
-        Self::start_inner(data_dir.as_ref(), None, None).await
+        Self::start_inner(
+            data_dir.as_ref(),
+            None,
+            None,
+            Arc::new(UnsupportedBackend::default()),
+        )
+        .await
+    }
+
+    /// Opens the store, starts the engine with persisted settings, and starts
+    /// the core actor under `data_dir` with the given update backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AppError`] envelope when a directory cannot be created,
+    /// the store or engine cannot start, or core startup reconciliation fails.
+    pub async fn start_with_updater(
+        data_dir: impl AsRef<Path>,
+        updater: Arc<dyn UpdateBackend>,
+    ) -> Result<Self, AppError> {
+        Self::start_inner(data_dir.as_ref(), None, None, updater).await
     }
 
     /// Opens the store, starts the engine with persisted settings, and starts
@@ -52,7 +124,13 @@ impl AppState {
         data_dir: impl AsRef<Path>,
         player: Option<Arc<Player<tauri::Wry>>>,
     ) -> Result<Self, AppError> {
-        Self::start_inner(data_dir.as_ref(), player, None).await
+        Self::start_inner(
+            data_dir.as_ref(),
+            player,
+            None,
+            Arc::new(UnsupportedBackend::default()),
+        )
+        .await
     }
 
     /// Opens the store, starts the engine with persisted settings, and starts
@@ -68,14 +146,16 @@ impl AppState {
     pub async fn start_with_windows_player(
         data_dir: impl AsRef<Path>,
         windows_player: Option<Arc<WindowsPlayer>>,
+        updater: Arc<dyn UpdateBackend>,
     ) -> Result<Self, AppError> {
-        Self::start_inner(data_dir.as_ref(), None, windows_player).await
+        Self::start_inner(data_dir.as_ref(), None, windows_player, updater).await
     }
 
     async fn start_inner(
         data_dir: &Path,
         player: Option<Arc<Player<tauri::Wry>>>,
         windows_player: Option<Arc<WindowsPlayer>>,
+        updater: Arc<dyn UpdateBackend>,
     ) -> Result<Self, AppError> {
         let data_dir = data_dir.to_path_buf();
         let downloads_default = default_download_root();
@@ -89,6 +169,7 @@ impl AppState {
         let settings = Core::load_settings(store.clone())
             .await
             .map_err(|error| core_error(&error))?;
+        let desktop_settings = settings.desktop;
         let download_root = settings
             .paths
             .download_root
@@ -127,12 +208,21 @@ impl AppState {
         )
         .await
         {
-            Ok((core, _report)) => Ok(Self {
-                core: Arc::new(core),
-                data_dir,
-                player,
-                windows_player,
-            }),
+            Ok((core, _report)) => {
+                let core = Arc::new(core);
+                let desktop = Arc::new(ShellDesktop::new(Arc::clone(&core), desktop_settings));
+                desktop.start_workers();
+                let update = UpdateController::start(updater, settings.update, settings.network);
+                Ok(Self {
+                    core,
+                    data_dir,
+                    player,
+                    windows_player,
+                    desktop,
+                    update,
+                    viewport: ViewportState::new(),
+                })
+            }
             Err(error) => {
                 drop(engine.shutdown().await);
                 Err(core_error(&error))
@@ -143,11 +233,33 @@ impl AppState {
     /// Builds state around an already started core (used by tests).
     #[must_use]
     pub fn from_core(core: Arc<Core>, data_dir: PathBuf) -> Self {
+        let desktop = Arc::new(ShellDesktop::new(
+            Arc::clone(&core),
+            DesktopSettings::default(),
+        ));
+        desktop.start_workers();
+        let update = UpdateController::start(
+            Arc::new(UnsupportedBackend::default()),
+            swarm_core::UpdateSettings::default(),
+            swarm_core::NetworkSettings::default(),
+        );
         Self {
             core,
             data_dir,
             player: None,
             windows_player: None,
+            desktop,
+            update,
+            viewport: ViewportState::new(),
+        }
+    }
+
+    /// Stops update work, the desktop workers, and the core actor.
+    pub async fn shutdown(&self) {
+        self.update.shutdown().await;
+        self.desktop.shutdown().await;
+        if self.core.shutdown().await.is_err() {
+            warn!("core shutdown failed");
         }
     }
 
@@ -155,6 +267,24 @@ impl AppState {
     #[must_use]
     pub fn core(&self) -> &Arc<Core> {
         &self.core
+    }
+
+    /// Returns the shell-side desktop integration state.
+    #[must_use]
+    pub fn desktop(&self) -> &Arc<ShellDesktop> {
+        &self.desktop
+    }
+
+    /// Returns the application update controller.
+    #[must_use]
+    pub fn update(&self) -> &Arc<UpdateController> {
+        &self.update
+    }
+
+    /// Returns the shared torrent viewport state.
+    #[must_use]
+    pub fn viewport(&self) -> &ViewportState {
+        &self.viewport
     }
 
     /// Returns the native player plugin handle when this platform injected one.

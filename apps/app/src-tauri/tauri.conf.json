@@ -26,12 +26,42 @@
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; media-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["magnet"]
+      }
+    },
+    "updater": {
+      "pubkey": "",
+      "endpoints": [],
+      "requireSignedVersion": true,
+      "allowDowngrades": false
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Swarm contributors",
+    "copyright": "Copyright (c) 2026 Swarm contributors",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../../../LICENSE",
+    "resources": {
+      "../../../LICENSE": "licenses/LICENSE",
+      "../../../docs/licenses/THIRD-PARTY-NOTICES.txt": "licenses/THIRD-PARTY-NOTICES.txt"
+    },
     "category": "Utility",
     "shortDescription": "Ad-free BitTorrent client with optional search and streaming.",
     "longDescription": "Swarm is an open-source, ad-free BitTorrent client. Search and streaming connect only to services you configure; the app ships with no indexers, trackers, or content links.",
+    "fileAssociations": [
+      {
+        "ext": ["torrent"],
+        "name": "BitTorrent metainfo",
+        "description": "BitTorrent metainfo file",
+        "role": "Viewer",
+        "mimeType": "application/x-bittorrent"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

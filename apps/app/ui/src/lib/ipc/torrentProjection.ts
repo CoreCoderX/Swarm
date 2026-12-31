@@ -172,6 +172,46 @@ export function applyTorrentEnvelope(
     if (seq !== state.lastSeq + 1) {
       return reject(state, seq <= state.lastSeq ? "out_of_order" : "sequence_gap");
     }
+    // Statistics-only updates arrive for visible rows without changing order.
+    // Replacing rows in place keeps untouched row identities stable so the
+    // table does not re-render every row on each coalesced stats tick.
+    if (delta.removed.length === 0) {
+      if (delta.upserted.length === 0) {
+        return {
+          accepted: true,
+          state: { status: "current", lastSeq: seq, rows: state.rows },
+        };
+      }
+      const upserts = new Map<string, TorrentDto_Serialize>();
+      for (const row of delta.upserted) {
+        upserts.set(row.infoHash, row);
+      }
+      const indexByHash = new Map<string, number>();
+      state.rows.forEach((row, index) => {
+        indexByHash.set(row.infoHash, index);
+      });
+      let inPlace = true;
+      for (const [hash, row] of upserts) {
+        const index = indexByHash.get(hash);
+        if (index === undefined || state.rows[index]?.queuePosition !== row.queuePosition) {
+          inPlace = false;
+          break;
+        }
+      }
+      if (inPlace) {
+        const rows = state.rows.slice();
+        for (const [hash, row] of upserts) {
+          const index = indexByHash.get(hash);
+          if (index !== undefined) {
+            rows[index] = row;
+          }
+        }
+        return {
+          accepted: true,
+          state: { status: "current", lastSeq: seq, rows },
+        };
+      }
+    }
     const byHash = new Map<string, TorrentDto_Serialize>();
     for (const row of state.rows) {
       byHash.set(row.infoHash, row);

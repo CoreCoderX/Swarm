@@ -9,6 +9,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Signed, user-switchable updates (Phase 6, T6.3; ADR-0023): Settings -> Update
+  with an off-by-default enable switch, stable/beta release channels (no
+  channel fallback), Check for updates, Download and install, Cancel, progress
+  with byte counts, plain-text release notes/date, localized errors, and manual
+  rollback guidance. Added six IPC commands (`settings_set_update`,
+  `update_status`, `update_subscribe`, `update_check`,
+  `update_download_and_install`, `update_cancel`; 68 total) and persisted
+  `settings.update.v1` settings. Update checks are user-initiated only, send no
+  user or install identifiers, honor the configured SOCKS5 proxy and Unix
+  interface binding (Windows interface binding fails closed), enforce HTTPS,
+  bound timeouts/redirects, cap downloads at 512 MiB, and verify minisign
+  signatures before install with `requireSignedVersion` and no downgrades.
+  Provisioning (`SWARM_UPDATER_PUBKEY`, `SWARM_UPDATER_STABLE_ENDPOINT`,
+  `SWARM_UPDATER_BETA_ENDPOINT`) is compile-time, validated fail-closed, and
+  absent in current builds, so the UI truthfully reports Unconfigured; the
+  updater plugin is invoked only from Rust with no JavaScript updater
+  permissions. Real signed release verification requires key/endpoint
+  provisioning (H5/H6) and remains **Needs human verification**.
+- Packaging, licensing, and release metadata (Phase 6, T6.2; ADR-0022):
+  platform installer configuration for Windows MSI/NSIS (`allowDowngrades =
+false`, fixed WiX upgrade code, per-user NSIS), macOS app + DMG (minimum
+  10.13, hardened runtime), Linux deb/rpm/AppImage with AppStream metainfo, and
+  a local Flatpak manifest; every official installer maps `licenses/LICENSE`
+  and `licenses/THIRD-PARTY-NOTICES.txt` as bundle resources and excludes
+  `libmpv-2.dll` (Windows falls back to Tier 1 until the GPLv3
+  corresponding-source offer is approved). Generated
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` from the committed Cargo/pnpm
+  lockfiles via `cargo-about` and `pnpm licenses list`, with `just
+licenses-check` in `just check`/CI; added the in-app Settings -> About
+  license notices dialog (`third_party_notices` IPC, 62 commands total). Added
+  a deterministic CycloneDX 1.6 SBOM generator (Rust + production JavaScript,
+  normalized paths, content-derived serial, `swarm:libmpv:bundled=false`,
+  `just sbom-check`), `scripts/tauri-build.mjs` (`just build`,
+  `just release-dry-run`) with artifact/resource verification, and a manual/
+  scheduled CI packaging dry-run job. Flatpak is detected through `FLATPAK_ID`
+  (`app_platform` returns `flatpak`): start-on-login is disabled with a
+  dedicated Settings note and the autostart seam rejects it with rule
+  `flatpak`; external-player sandbox limits are documented. Release runbook,
+  reproducible-build notes, and CI installation of `cargo-about` 0.9.3 and
+  `cargo-cyclonedx` 0.5.10 added. Windows installers were built and verified
+  on this host; macOS/Linux/Flatpak packaging and installer signing remain
+  **Needs human verification** (and unsigned installers are expected until
+  H6).
+- Desktop integration (Phase 6, T6.1; ADR-0021): a tray/menu-bar icon with
+  localized Show/Quit entries and hide-to-tray-on-close behavior, start-on-login
+  reconciliation with rollback, single-instance forwarding, `magnet:` and
+  `.torrent` file-association handoff into the Add Torrent dialog, completion
+  notifications localized from the UI catalog with validated labels, window
+  state persistence (excluding visibility), and native completion actions
+  (open folder / validated program launch with argument arrays). Adds four IPC
+  commands (`settings_set_desktop`, `app_platform`, `desktop_set_labels`,
+  `external_sources_subscribe`; 61 total), a Desktop integration settings
+  section with an explicit Android platform note, dev mock parity, and
+  unit/roundtrip/UI tests. Desktop plugin behavior on Windows/macOS/Linux still
+  needs real-desktop verification.
 - Streaming and playback (Phase 5, T5.1–T5.6; ADR-0016–ADR-0020): a
   loopback-only HTTP Range stream server with per-session unguessable tokens,
   strict `Host`/`Origin`/`Sec-Fetch-*` validation, exact-origin CORS echo for
@@ -204,6 +259,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Viewport-scoped statistics deltas and performance budgets (Phase 6, T6.4;
+  ADR-0024): added `core_set_viewport` (69 registered commands in total) so
+  each core subscription keeps an authoritative row cache plus the last row
+  sent to it, sends statistics-only deltas only for rows the virtualized
+  torrent table is rendering (plus selected rows and open overlays), catches
+  hidden rows up when they scroll into view, still broadcasts structural
+  changes for every row, and splits delta batches at 64 KiB preserving order.
+  `CoreEvent::StatsUpdated` now shares one `Arc<[TorrentStatsSnapshot]>` per
+  sample and structural mutations emit `TorrentsChanged`; the UI projection
+  applies statistics-only deltas in place to keep row identity stable for
+  untouched rows. Added Playwright performance tests for 2,000-row scroll
+  frame pacing, coalesced statistics frame budgets, and search/filter
+  latency, plus Rust unit/roundtrip/mock tests for the viewport protocol and
+  chunking.
 - The Home placeholder route was replaced by Torrents (`/`); primary
   navigation is now Torrents, Settings, Gallery, and Diagnostics, and the new
   `/settings` route hosts all settings sections. Appearance changes persist
@@ -223,6 +292,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `MagnetLink::to_uri()` now emits the canonical percent-encoded
+  `magnet:?xt=urn%3Atbih%3A<hash>` form instead of the non-canonical
+  unescaped URN, matching the round-trip parser contract and external-source
+  normalization.
 - Phase 5 streaming and playback fixes found during real-desktop and emulator
   verification: per-torrent rate-limit changes now apply in place through a
   shared librqbit `Limits` object instead of re-adding the torrent, so active

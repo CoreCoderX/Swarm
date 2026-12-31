@@ -1,0 +1,20 @@
+{
+  "bundle": {
+    "targets": ["deb", "rpm", "appimage"],
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      },
+      "deb": {
+        "files": {
+          "/usr/share/metainfo/dev.swarm.client.metainfo.xml": "../../../packaging/linux/dev.swarm.client.metainfo.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/metainfo/dev.swarm.client.metainfo.xml": "../../../packaging/linux/dev.swarm.client.metainfo.xml"
+        }
+      }
+    }
+  }
+}

@@ -130,7 +130,7 @@ impl MagnetLink {
     /// Renders the canonical magnet URI (`xt`, then `dn`, then `tr`).
     #[must_use]
     pub fn to_uri(&self) -> String {
-        let mut serializer = url::form_urlencoded::Serializer::new(String::from("magnet:?"));
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
         serializer.append_pair("xt", &format!("urn:btih:{}", self.info_hash));
         if let Some(name) = &self.display_name {
             serializer.append_pair("dn", name);
@@ -138,7 +138,7 @@ impl MagnetLink {
         for tracker in &self.trackers {
             serializer.append_pair("tr", tracker);
         }
-        serializer.finish()
+        format!("magnet:?{}", serializer.finish())
     }
 }
 
@@ -325,6 +325,12 @@ mod tests {
         ))
         .expect("valid magnet");
         let canonical = link.to_uri();
+        assert_eq!(
+            canonical,
+            format!(
+                "magnet:?xt=urn%3Abtih%3A{HASH}&dn=My+File&tr=https%3A%2F%2Ftracker.example%2Fannounce"
+            )
+        );
         let reparsed = MagnetLink::parse(&canonical).expect("canonical magnet parses");
         assert_eq!(reparsed, link);
         assert_eq!(canonical, link.to_string());

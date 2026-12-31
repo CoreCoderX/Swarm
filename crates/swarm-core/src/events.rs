@@ -1,6 +1,7 @@
 //! Snapshots and coalesced events emitted by the core event bus.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use swarm_domain::{Bytes, InfoHash, Rate, TorrentState};
 use swarm_engine::TorrentStats;
@@ -127,6 +128,15 @@ pub enum CoreEvent {
         /// Epoch milliseconds of the transition.
         at_ms: u64,
     },
+    /// One or more torrent rows changed a non-statistics field such as queue
+    /// order, force-start, labels, seeding goal, or rate limits.
+    ///
+    /// Subscribers refresh structural row state; statistics-only changes are
+    /// carried by [`CoreEvent::StatsUpdated`].
+    TorrentsChanged {
+        /// Epoch milliseconds when the row metadata changed.
+        at_ms: u64,
+    },
     /// A torrent finished downloading; the shell performs these actions.
     TorrentCompleted {
         /// Canonical torrent info hash.
@@ -150,7 +160,9 @@ pub enum CoreEvent {
         /// Epoch milliseconds of the batch.
         at_ms: u64,
         /// Latest statistics in queue order.
-        stats: Vec<TorrentStatsSnapshot>,
+        ///
+        /// Shared so fan-out and repeated emissions do not deep-copy the batch.
+        stats: Arc<[TorrentStatsSnapshot]>,
     },
     /// Effective session speed limits changed.
     SpeedLimitsChanged {

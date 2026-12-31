@@ -2378,3 +2378,322 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: merge PR #6 through GitHub, update local `main`, create Phase 6 branch
   and begin T6.1.
+
+## 2026-12-31 03:17 — T6.1 native desktop integration — Needs human verification
+- Last job done: implemented T6.1 on `phase/6-desktop-polish`: desktop shell
+  seams in `apps/app/src-tauri/src/desktop.rs` with plugin wiring isolated in
+  `desktop/platform.rs`; pinned desktop-only plugins
+  `tauri-plugin-autostart` 2.7.0, `tauri-plugin-deep-link` 2.6.3,
+  `tauri-plugin-notification` 2.8.1, `tauri-plugin-single-instance` 2.5.5,
+  `tauri-plugin-window-state` 2.5.1; tray/menu bar built from UI-localized
+  labels, start-on-login reconciliation with rollback, single-instance argument
+  forwarding, `magnet:`/`.torrent` external-source validation and bounded
+  stream into the Add Torrent dialog, completion notifications and completion
+  actions, window-state persistence excluding `VISIBLE`, desktop settings
+  parity with an explicit Android platform note. Added `DesktopSettings` to
+  core persistence, `swarm-ipc::desktop` DTOs/validators/notification renderer,
+  four new IPC commands (`settings_set_desktop`, `app_platform`,
+  `desktop_set_labels`, `external_sources_subscribe`; 61 total), regenerated
+  bindings, UI projection/store/settings/desktop-label integration plus mock
+  parity and tests, and fixed `MagnetLink::to_uri()` to emit the canonical
+  percent-encoded form. Docs: ADR-0021, `docs/architecture.md` §15,
+  `docs/security/threat-model.md`, `CHANGELOG.md`, `README.md`, `TASK.md`.
+- Files: `apps/app/src-tauri/src/{desktop.rs,desktop/platform.rs,state.rs,lib.rs,ipc.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs,lib.rs,settings.rs}`,
+  `crates/swarm-ipc/src/{desktop.rs,lib.rs,torrent.rs}`,
+  `crates/swarm-domain/src/magnet.rs`,
+  `apps/app/ui/src/lib/{features/settings,features/torrents,i18n,ipc,state}/`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `docs/adr/0021-desktop-integration-plugins.md`.
+- Verified: `cargo fmt --check` clean; `cargo clippy -p swarm-domain -p
+  swarm-core -p swarm-ipc -p swarm-app --all-targets -j 2 -- -D warnings`
+  clean; `cargo test -p swarm-domain -p swarm-ipc -p swarm-core --lib -j 2`
+  (40 + 38 + 88 passed); `cargo test -p swarm-app --lib -j 2` (14 passed);
+  `cargo test -p swarm-app --test ipc_roundtrip -j 2` (13 passed);
+  `cargo run -p swarm-app --bin export_bindings -j 2 -- --check` clean;
+  `cargo run -p xtask -j 2 -- hygiene` OK (390 files); `cargo run -p xtask -j 2
+  -- secrets` OK (517 files); `pnpm --filter @swarm/app typecheck` 0 errors/0
+  warnings; `pnpm exec eslint . --max-warnings=0` clean; `pnpm --filter
+  @swarm/app test` 27 files / 252 tests passed; `pnpm --filter @swarm/app
+  build` succeeded (`production-bundle: OK (30 files checked, no mock IPC
+  markers)`); Prettier clean on changed UI/JSON/docs.
+- Not verified: real-desktop tray/menu interaction, OS notification display,
+  login-item registration, single-instance forwarding, `magnet:`/`.torrent`
+  registration/open, window-state restore, and completion actions on
+  Windows/macOS/Linux (headless session). Android notification/tray/association
+  parity belongs to T7.1/T7.2. Tracked as **Needs human verification**.
+- Sources: `TASK.md` T6.1; `AGENTS.md` §0.1/§2/§5/§11; pinned plugin sources
+  in the local cargo registry (`tauri-plugin-*` Cargo.toml/src) and extracted
+  copies under `%LOCALAPPDATA%\Temp\opencode\phase6-crates\`; ADR-0021.
+- Commit: this commit.
+- Next: T6.2 installers, reproducible-build notes, SBOM and third-party
+  license report including libmpv GPLv3 source-offer verification.
+
+## 2026-12-31 05:20 — T6.2 packaging, license report, and SBOM — Needs human verification
+- Last job done: added platform installer configs (Windows MSI/NSIS with fixed
+  WiX upgrade code, macOS app+DMG hardened runtime, Linux deb/rpm/AppImage
+  with AppStream metainfo), local Flatpak manifest, GPL license file and
+  generated third-party notices mapped as explicit bundle resources with
+  `libmpv-2.dll` excluded; added `third_party_notices` IPC and Settings About
+  dialog; generated `docs/licenses/THIRD-PARTY-NOTICES.txt` via `cargo-about`
+  + `pnpm licenses list` with `just licenses-check` in `just check`/CI;
+  deterministic CycloneDX 1.6 SBOM generator (`just sbom-check`); Flatpak
+  platform detection via `FLATPAK_ID` (`app_platform` returns `flatpak`),
+  disabled start-on-login with localized note and `flatpak` autostart rule;
+  gated the dev-only `export_bindings` binary behind the opt-in `bindings`
+  feature so `tauri build` installers contain only `swarm-app`; added
+  `scripts/tauri-build.mjs`, `just build`/`just release-dry-run`, manual/
+  scheduled CI package matrix job, ADR-0022, release and reproducible-build
+  runbooks, and updated README/CHANGELOG/architecture/threat model.
+- Files: `crates/swarm-ipc/src/{about.rs,desktop.rs,lib.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri*.conf.json,src/ipc.rs,src/desktop/platform.rs,tests/ipc_roundtrip.rs}`,
+  `apps/app/ui/src/lib/features/settings/{AboutSection.svelte,AboutSection.test.ts,DesktopSection.svelte,DesktopSection.test.ts,SettingsScreen.svelte}`,
+  `apps/app/ui/src/lib/{i18n/messages.ts,ipc/{bindings.ts,errors.ts,errors.test.ts,index.ts,mock.ts}}`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `about.toml`, `about.hbs`, `scripts/{generate-licenses.mjs,generate-sbom.mjs,tauri-build.mjs}`,
+  `docs/licenses/THIRD-PARTY-NOTICES.txt`, `packaging/`, `justfile`,
+  `.github/workflows/ci.yml`, `.prettierignore`, `docs/adr/0022-packaging-licensing-and-sbom.md`,
+  `docs/runbooks/{release.md,reproducible-builds.md}`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `README.md`, `CHANGELOG.md`, `TASK.md`.
+- Verified: `just licenses-check` → OK (6 JavaScript production packages,
+  report 519329 bytes); `just sbom-check` → deterministic (735622 bytes);
+  `just build` → MSI 10,817,536 bytes and NSIS 7,775,374 bytes, MSI extraction
+  and NSIS script contain only `swarm-app.exe`, `licenses/LICENSE`,
+  `licenses/THIRD-PARTY-NOTICES.txt` (no `export_bindings.exe`, no
+  `libmpv-2.dll`); `cargo test -p swarm-ipc -j 2` → 40 passed; `cargo clippy -p
+  swarm-ipc --all-targets --all-features -j 2 -- -D warnings` passed; `cargo
+  test -p swarm-app --lib -j 2` → 14 passed; `cargo test -p swarm-app --test
+  ipc_roundtrip -j 2` → 14 passed; `cargo clippy -p swarm-app --all-targets
+  --all-features -j 2 -- -D warnings` passed; `cargo fmt --all -- --check`
+  passed; `just bindings-check` passed; `just hygiene` → OK (401 files);
+  `just secrets` → OK (534 files); `pnpm typecheck` → 0 errors/warnings; `pnpm
+  lint` passed; `pnpm test` → `@swarm/ui` 13 files/170 tests and
+  `@swarm/app/ui` 28 files/255 tests passed; `pnpm --dir apps/app/ui build` →
+  production-bundle OK (30 files); `pnpm format:check` all matched files use
+  Prettier style. Windows host only.
+- Not verified: macOS app/DMG, Linux deb/rpm/AppImage, Flatpak build,
+  `flatpak-builder-lint`/`appstreamcli` validation, and Flatpak runtime
+  behavior need macOS/Linux/CI/manual runs; installers and auto-update stay
+  unsigned until H6 signing credentials exist; byte-reproducibility of
+  installer binaries across builds/toolchains is not claimed; real
+  installation/launch and About dialog visual review remain manual.
+- Sources: TASK.md T6.2; AGENTS.md §5.2/§8/§9/§12/§16; `@tauri-apps/cli`
+  2.13.1 config schema (`node_modules/.pnpm/@tauri-apps+cli@2.13.1/.../config.schema.json`)
+  and CLI source (`%TEMP%\opencode\bundler-src`, `interface_rust.rs` `get_binaries`/
+  required-features); Flatpak docs (FLATPAK_ID, `flatpak-builder` options);
+  `cargo-about` 0.9.3 and `cargo-cyclonedx` 0.5.10; ADR-0022.
+- Commit: this commit.
+- Next: T6.3 signed, channel-aware, user-switchable updater and rollback
+  guidance; then T6.4 performance pass against AGENTS.md §9.
+
+## 2026-12-31 12:10 — T6.3 signed channels/updater — Needs human verification
+- Last job done: implemented the signed, user-switchable, channel-aware updater
+  with rollback guidance (ADR-0023). Added desktop-only `tauri-plugin-updater`
+  2.14.1 registration from Rust (no JS updater permissions), fail-closed
+  compile-time provisioning (`SWARM_UPDATER_PUBKEY`,
+  `SWARM_UPDATER_STABLE_ENDPOINT`, `SWARM_UPDATER_BETA_ENDPOINT`; trimmed
+  validation with `*_missing`/`*_invalid` tokens only), `UpdateBackend` seam
+  and single-owner update controller (bounded channels, 512 MiB cap, minisign
+  verify after download and before install, 250 ms progress coalescing,
+  cancellation semantics, explicit SOCKS5 proxy/no system fallback, Unix
+  interface binding and Windows fail-closed `interface_unsupported`,
+  HTTPS-only, bounded timeouts/redirects, `requireSignedVersion: true`, no
+  downgrades). Added persisted `settings.update.v1` (`enabled` default false,
+  `channel` stable/beta, no channel fallback), six IPC commands (68 total),
+  update DTOs/error codes/rule tokens, typed bindings, strict UI update
+  projection + store, Settings -> Update section (optimistic save/revert,
+  phase/status, Check/Download and install/Cancel, progress with bytes,
+  plain-text version/date/notes, manual rollback guidance), dev mock parity,
+  and updater ADR/runbook/reproducible-build notes. Regenerated
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` (577,424 bytes).
+- Files: `apps/app/src-tauri/src/{update.rs,desktop/updater.rs,ipc.rs,state.rs,lib.rs,desktop.rs}`,
+  `apps/app/src-tauri/{Cargo.toml,tauri.conf.json,tests/ipc_roundtrip.rs}`,
+  `crates/swarm-core/src/{settings.rs,core.rs,core_tests.rs,lib.rs}`,
+  `crates/swarm-ipc/src/{update.rs,torrent.rs,lib.rs}`,
+  `apps/app/ui/src/lib/{ipc/{index.ts,updateProjection.ts,mock.ts,errors.ts,bindings.ts,*.test.ts},state/{update.svelte.ts,settings.svelte.ts,*.test.ts},features/settings/{UpdateSection.svelte,SettingsScreen.svelte,*.test.ts},i18n/messages.ts}`,
+  `docs/adr/0023-signed-updater.md`, `docs/runbooks/{release.md,reproducible-builds.md}`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, `CHANGELOG.md`,
+  `docs/licenses/THIRD-PARTY-NOTICES.txt`, `TASK.md`.
+- Verified: `cargo fmt --all`; `cargo clippy -p swarm-core -p swarm-ipc -p swarm-app --all-targets --all-features -j 2 -- -D warnings` passed;
+  `cargo test -p swarm-core -p swarm-ipc -j 2` -> 89 core + 1 phase3_e2e + 44 ipc passed, 0 failed;
+  `cargo test -p swarm-app --lib -j 2` -> 34 passed;
+  `cargo test -p swarm-app --test ipc_roundtrip -j 2` -> 16 passed;
+  `just bindings-check` passed; `cargo run -p xtask -j 2 -- hygiene` -> OK (410 files);
+  `cargo run -p xtask -j 2 -- secrets` -> OK (544 files);
+  `just licenses-check` -> licenses: OK (6 JS production packages, report 577424 bytes);
+  `just sbom-check` -> sbom: deterministic (744374 bytes);
+  `pnpm lint` passed; `pnpm typecheck` -> 0 errors/warnings;
+  `pnpm --dir apps/app/ui test` -> 31 files, 280 tests passed;
+  `pnpm --dir apps/app/ui build` -> production-bundle OK (30 files, no mock IPC markers);
+  `pnpm exec prettier --check` on changed docs passed (after `--write`).
+- Not verified: real signed update check/download/install, signature-tamper
+  rejection, restart/exit into installer, channel manifest hosting,
+  proxy/interface behavior on live endpoints, and rollback via previous
+  release require H5/H6 signing-key/endpoint provisioning and real release
+  builds; the updater plugin is never exercised against a live signed release
+  here. macOS/Linux updater behavior untested; Windows host only.
+- Sources: TASK.md T6.3; AGENTS.md §5/§8/§9/§12/§16; `tauri-plugin-updater`
+  2.14.1 source in cargo registry (`updater.rs`, `config.rs`); `reqwest` 0.13.5
+  source; Tauri CLI 2.13.1 help/signer commands and config schema; ADR-0023;
+  `docs/runbooks/release.md`.
+- Commit: this commit.
+- Next: T6.4 performance pass against AGENTS.md §9 budgets with profiles
+  attached; then Phase 6 gate/report.
+
+## 2026-12-31 11:11 — T6.4 performance pass — Needs human verification
+- Last job done: implemented viewport-scoped statistics deltas and the
+  Phase 6 performance pass (ADR-0024). Core `StatsUpdated` now shares an
+  `Arc<[TorrentStatsSnapshot]>` and structural mutations emit
+  `TorrentsChanged`; IPC `apply_torrent_stats` preserves structural fields;
+  `core_set_viewport` (69 registered commands total) validates at most 256
+  hashes and dedupes them for a watch-based viewport. Per-subscription
+  `core_stream.rs` caches authoritative rows plus last-sent baselines, sends
+  statistics-only deltas for viewport rows (catching hidden rows up on
+  scroll), broadcasts structural changes for all rows, and chunks batches at
+  64 KiB preserving order; forwarder coalesces flushes at 250 ms and refreshes
+  from `core.list()` on lag or failed apply. UI `DataTable` reports visible
+  ranges, `TorrentsScreen` adds selected/overlay rows, `TorrentsStore`
+  throttles/states viewport reporting, and `applyTorrentEnvelope` takes an
+  in-place statistics fast path; dev mock mirrors viewport/structural/chunking
+  semantics. Added Playwright performance specs (2000-row scroll, stats
+  frames, search) and fixed the Phase 5 pause spec race by polling telemetry.
+  Updated ADR-0024, architecture §4/§8/§18, threat model, CHANGELOG, TASK.md,
+  and `docs/reviews/phase-6/README.md`. Temporary measurement helper/scripts
+  and fixtures were deleted before final checks/commit.
+- Files: `apps/app/src-tauri/src/{core_stream.rs,ipc.rs,lib.rs,state.rs}`,
+  `apps/app/src-tauri/tests/ipc_roundtrip.rs`,
+  `apps/app/ui/e2e/{performance.spec.ts,phase5.spec.ts}`,
+  `apps/app/ui/src/lib/{features/torrents/TorrentsScreen.svelte,ipc/{bindings.ts,index.ts,mock.ts,mock.test.ts,torrentProjection.ts,torrentProjection.test.ts},state/{torrents.svelte.ts,torrents.test.ts}}`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs,events.rs}`,
+  `crates/swarm-ipc/src/torrent.rs`,
+  `packages/ui/src/lib/components/{DataTable.svelte,datatable.test.ts}`,
+  `docs/adr/0024-viewport-scoped-stats-delta.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `docs/reviews/phase-6/README.md`,
+  `CHANGELOG.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; `cargo clippy -p swarm-core
+  -p swarm-ipc -p swarm-app --all-targets --all-features -j 2 -- -D warnings`
+  exit 0 (23.11 s); `cargo test -p swarm-core -p swarm-ipc --all-features -j 2`
+  -> 90 core + 1 integration + 45 IPC passed; `cargo test -p swarm-app
+  --all-features -j 2` -> 43 lib + 17 `ipc_roundtrip` passed; bindings check
+  exit 0 (`coreSetViewport`); `hygiene: OK (412 files scanned)`; `secrets: OK
+  (547 files scanned)`; `pnpm lint` exit 0; `pnpm typecheck` 0 errors/0
+  warnings; `pnpm format:check` exit 0; `pnpm test` -> `@swarm/ui` 13 files/172
+  tests and `@swarm/app/ui` 32 files/292 tests (464 total) passed; full
+  `pnpm --dir apps/app/ui test:e2e` exit 0 (50 Chromium + 3 performance passed;
+  scroll avg 16.666 ms/p95 16.8/max 16.8 samples 121 rows 18; stats avg
+  16.666 ms/p95 16.7/max 16.8 samples 253 updates 4 rows 13; search 35.6 ms);
+  `pnpm --dir apps/app/ui build` -> production-bundle OK (30 files, no mock IPC
+  markers); `just build` exit 0 -> release exe 30,612,480 bytes (+5.76% vs
+  T6.2 28,945,408), MSI 11,481,088 (+6.13%), NSIS 8,127,003 (+4.52%), all
+  <10%. Real-app Windows release measurements: 200-torrent startup wall
+  1.102-1.772 s with CDP attached (median 1.227 s), page-to-ready 0.637-0.879
+  s; 100/100 paused idle (detached CDP, ~11 s) app 40,349,696 bytes working
+  set / 11,776,000 private, total tree incl 6 WebView2 463,319,040 /
+  242,388,992 bytes, total CPU 0.991% of one core (app 0.14%, WebView2 0.85%;
+  attached-CDP reference 4.24%). Shell chain exit codes: 0.
+- Not verified: mid-range-laptop/uninstrumented cold start and idle CPU/RAM,
+  real WebView2/WebKitGTK frame profiling and byte-level IPC wire capture,
+  final-code warm-swarm stream ≤5 s and downloaded-range seek ≤2 s benchmarks,
+  macOS/Linux behavior, Android battery/wake-lock limits (Phase 7), and all
+  prior T6.1-T6.3 NHV items (OS tray/login/association/notifications, macOS/
+  Linux/Flatpak installers, GPLv3 libmpv source-offer approval, H2/H5/H6
+  signing/endpoints/live signed updater). Full workspace `just check` and
+  deny/audit/licenses/SBOM checks were not rerun on this slice (shared-machine
+  narrow selections; no dependency or lockfile changes since T6.3). Windows 11
+  host only.
+- Sources: TASK.md T6.4; AGENTS.md §0/§3/§4/§5/§9/§12/§16; ADR-0024;
+  `docs/reviews/phase-6/README.md`; `tauri-plugin-updater`/Tauri configs
+  unchanged from T6.3; `packages/ui/DataTable` and Playwright performance
+  project; `cargo`/`pnpm` final command output logs captured locally.
+- Commit: this commit.
+- Next: Phase 6 gate report and human approval; open H2/H5/H6 and GPLv3
+  corresponding-source decisions remain blockers for signed/noticed releases.
+
+## 2026-12-31 14:35 — Phase 6 gate: Windows desktop suite, NSIS uninstall, final local gates — Done
+- Last job done: rebuilt final-HEAD (`98ef9e3`) NSIS/MSI with
+  `CARGO_BUILD_JOBS=2` (NSIS `Swarm_0.1.0_x64-setup.exe` 8,126,299 bytes, MSI
+  11,481,088 bytes, installed `swarm-app.exe` 30,612,480 bytes); ran Windows 11
+  real-desktop suites against the installed NSIS build and cleaned up.
+  Verified synthetic `p6-fixture` (`772daf43b4b0af1d93be433117052f62b1904f8b`,
+  921,600 bytes) added via UI reached Checking 100% -> Seeding 100%, download
+  SHA-256 `5C0008AED5740E1813C62B5DAD74A6BA6A86EBAF2579FE6E19E1C0B87F6BDFEE`
+  matched seed, and Windows notification platform recorded the completion
+  toast in `wpndatabase.db` (`dev.swarm.client`, payload `Download complete` /
+  `p6-fixture finished downloading.`). Verified start-on-login registry on/off,
+  close-to-tray persistence/`WM_CLOSE` hide, single instance (silent second
+  launch restores hidden window, one process; magnet second launch exits 0 and
+  leaves first alive), tray left-click Show, native `#32768` context menu
+  `Show Swarm`/`Quit Swarm` with graceful exit 0, and `.window-state.json`
+  exact rect restore (160,120,1160,780; client 982x613). Verified `.torrent`
+  ShellExecute opens Add dialog prefilled (`p6-handoff.torrent (486 B)`), and
+  magnet command-line handoff opens Add dialog with canonical magnet prefilled.
+  Association evidence: `.torrent` effective handler resolved to Swarm
+  (`swarm-app.exe "%1"`, friendly `Swarm`, ProgID `BitTorrent metainfo`);
+  `magnet` effective handler remained qBittorrent (`qBittorrent.Url.Magnet`)
+  because qBittorrent is already registered/selected; Windows keeps protocol
+  default choice user-controlled while Swarm's HKCU `magnet` class/registered
+  command is present. Silent NSIS uninstall exited 0 and removed install dir,
+  Start Menu shortcut, uninstall entry, Swarm `magnet`/`BitTorrent metainfo`
+  classes, restored `.torrent` backup/default, left no Swarm Run value;
+  restored pre-install `.torrent` backup, removed test appdata
+  `%APPDATA%\dev.swarm.client` (kept `%LOCALAPPDATA%\dev.swarm.client\EBWebView`),
+  and confirmed effective `.torrent` reverted to pre-install `OpenWith.exe`.
+  Deleted temporary seeder example `crates/swarm-cli/examples/p6_seed.rs`
+  (its presence broke workspace clippy; rerun clean). Ran final local gates on
+  final code: `just check` exit 0 (fmt, workspace clippy `-D warnings`,
+  workspace tests, bindings check, hygiene 413 files, secrets 549 files,
+  licenses 577,424 bytes, SBOM deterministic 744,374 bytes, deny,
+  audit 5 allowed warnings, Prettier, tokens, ESLint, typecheck,
+  `@swarm/ui` 172 tests, app UI 292 tests, production bundle 30 files);
+  explicit `cargo deny check`, `cargo audit` (5 allowed warnings),
+  `just licenses-check`, `just sbom-check` all exit 0. Updated
+  `docs/reviews/phase-6/README.md`, ADR-0021, ADR-0022, and PROGRESS.md.
+- Files: `docs/reviews/phase-6/README.md`, `docs/adr/0021-desktop-integration-plugins.md`,
+  `docs/adr/0022-packaging-licensing-and-sbom.md`, `PROGRESS.md` (temporary
+  test artifacts outside repo removed).
+- Verified: `node scripts/tauri-build.mjs` with `CARGO_BUILD_JOBS=2` ->
+  installers built; Windows suite1/suite3/handoff/uninstall -> passed as
+  detailed above; `just check` -> exit 0; `cargo deny check` -> exit 0
+  (`advisories ok, bans ok, licenses ok, sources ok`); `cargo audit` -> exit 0
+  (5 allowed unmaintained/yanked warnings); `just licenses-check` -> `OK
+  (6 JavaScript production packages, report 577424 bytes)`; `just sbom-check`
+  -> `sbom: deterministic (744374 bytes)`.
+- Not verified: visual Windows toast banner/click/actions; manual selection of
+  Swarm as default `magnet:` handler when qBittorrent is already chosen; MSI
+  install/uninstall; macOS/Linux desktop runtime, installers, Flatpak
+  lint/build and AppStream validation; on-device Android (Phase 7), Android
+  battery/wake locks; manual screen readers/keyboard on all platforms;
+  signed updater live testing (H5/H6 keys/endpoints); GPLv3 corresponding
+  source offer and OS signing/notarization. These are recorded as v0.1 release
+  blockers in `docs/reviews/phase-6/README.md`.
+- Sources: `TASK.md` T6.1-T6.4; `AGENTS.md` §0/§3/§5/§9/§12/§16;
+  `docs/reviews/phase-6/README.md`; ADR-0021/0022; `justfile`;
+  `apps/app/src-tauri/src/desktop/platform.rs`; generated
+  `target/release/nsis/x64/installer.nsi`/`FileAssociation.nsh`; Windows 11
+  notification DB and registry/AssocQueryString evidence captured locally.
+- Commit: this commit.
+- Next: push docs update, verify final CI green on the new HEAD, update Phase 6
+  status board with run IDs, merge PR #7 through GitHub, then start Phase 7 on
+  a new branch and stop at its gate.
+
+## 2026-12-31 14:54 — Phase 6 gate approval recorded — Done
+- Last job done: committed the Phase 6 evidence/ADR/PROGRESS doc updates on
+  `phase/6-desktop-polish` (`ab43a9a`); GitHub Actions CI for that SHA is fully
+  green on all 10 jobs for both push run 52936849556 and pull-request run
+  52936855626, including `check` on macOS/Ubuntu/Windows, `package` on
+  macOS/Ubuntu/Windows, Android x86_64 debug APK, fuzz, gallery, and MSRV.
+  Updated TASK.md Status Board Phase 6 to Approved with the run IDs and
+  residual NHV blockers. Phase 6 gate conditions (CI fully green and Windows
+  NSIS/real-desktop tests passing) are met per the owner's instruction.
+- Files: `TASK.md`, `PROGRESS.md`.
+- Verified: read GitHub Actions run/job results via API for
+  `ab43a9ac6b1544f83071b7d9a10c3e6e8c3e2c57`: both runs `completed/success`,
+  all 10 jobs each `completed/success`; `git push` pre-commit checks passed.
+- Not verified: nothing new; residual Phase 6 NHV items are listed in
+  `docs/reviews/phase-6/README.md` and TASK.md.
+- Sources: GitHub Actions API for CoreCoderX/Swarm runs 52936849556 and
+  52936855626; `docs/reviews/phase-6/README.md`; `TASK.md` §9.
+- Commit: this commit.
+- Next: wait for CI green on this status commit, update PR #7 and merge it
+  through GitHub, then create the Phase 7 branch and start T7.1.

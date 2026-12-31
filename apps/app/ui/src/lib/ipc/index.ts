@@ -10,14 +10,17 @@ import {
   commands,
   type AddTorrentRequestDto_Deserialize,
   type AdvancedSettingsDto,
+  type AppPlatformDto,
   type CompletionActionsDto_Deserialize,
   type ConnectionInfoDto_Serialize,
   type CoreSnapshotDto,
   type CoreStreamEvent_Serialize,
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
+  type DesktopSettingsDto,
   type EventEnvelope,
   type ExternalHandoffDto,
+  type ExternalSourceEvent_Serialize,
   type GlobalStatsDto,
   type LabelDto,
   type NetworkSettingsDto_Deserialize,
@@ -41,12 +44,17 @@ import {
   type SampleStreamEvent,
   type SeedGoalDto_Deserialize,
   type SettingsDto,
+  type ShellLabelsDto,
   type SpeedPointDto,
   type SpeedSettingsDto,
+  type ThirdPartyNoticesDto,
   type TorrentDetailsDto_Serialize,
   type TorrentDto_Serialize,
   type TorrentPreviewDto,
   type UiSettingsDto,
+  type UpdateSettingsDto,
+  type UpdateStatusDto_Serialize,
+  type UpdateStreamEvent_Serialize,
   type WatchSettingsDto_Deserialize,
 } from "./bindings";
 import { toAppError } from "./errors";
@@ -62,6 +70,7 @@ export type {
   AddTorrentRequestDto_Deserialize,
   AdvancedSettingsDto,
   AppError,
+  AppPlatformDto,
   CompletionActionsDto_Deserialize,
   ConnectionInfoDto,
   ConnectionInfoDto_Serialize,
@@ -73,8 +82,11 @@ export type {
   CreatedTorrentDto,
   DegradedIndexerDto,
   DegradedIndexerDto_Serialize,
+  DesktopSettingsDto,
   EventEnvelope,
   ExternalHandoffDto,
+  ExternalSourceDto_Serialize,
+  ExternalSourceEvent_Serialize,
   GlobalStatsDto,
   LabelDto,
   NetworkSettingsDto_Deserialize,
@@ -116,10 +128,12 @@ export type {
   SeedGoalDto_Deserialize,
   SeedGoalDto_Serialize,
   SettingsDto,
+  ShellLabelsDto,
   SpeedLimitsDto,
   SpeedPointDto,
   SpeedScheduleDto,
   SpeedSettingsDto,
+  ThirdPartyNoticesDto,
   TorrentDetailsDto,
   TorrentDetailsDto_Serialize,
   TorrentDto,
@@ -130,6 +144,15 @@ export type {
   TrackerStatusDto,
   TrackerStatusDto_Serialize,
   UiSettingsDto,
+  UpdateChannelDto,
+  UpdatePhaseDto,
+  UpdateSettingsDto,
+  UpdateStatusDto,
+  UpdateStatusDto_Deserialize,
+  UpdateStatusDto_Serialize,
+  UpdateStreamEvent,
+  UpdateStreamEvent_Deserialize,
+  UpdateStreamEvent_Serialize,
   WatchSettingsDto,
   WatchSettingsDto_Deserialize,
   WebSeedDto,
@@ -144,6 +167,15 @@ export {
   formatError,
   toAppError,
 } from "./errors";
+export {
+  EMPTY_EXTERNAL_SOURCE_PROJECTION,
+  applyExternalSourceEnvelope,
+  resetExternalSourceStream,
+} from "./externalSourceProjection";
+export type {
+  ExternalSourceEnvelopeResult,
+  ExternalSourceProjection,
+} from "./externalSourceProjection";
 export { EMPTY_SAMPLE_PROJECTION, applySampleEnvelope } from "./projection";
 export type { ProjectionStatus, SampleProjection, StreamRejection } from "./projection";
 export {
@@ -152,6 +184,12 @@ export {
   resetTorrentStream,
 } from "./torrentProjection";
 export type { TorrentEnvelopeResult, TorrentProjection } from "./torrentProjection";
+export {
+  EMPTY_UPDATE_PROJECTION,
+  applyUpdateEnvelope,
+  resetUpdateStream,
+} from "./updateProjection";
+export type { UpdateEnvelopeResult, UpdateProjection } from "./updateProjection";
 
 /** Transport the UI is currently talking to. */
 export type IpcRuntime = "tauri" | "mock" | "unavailable";
@@ -308,6 +346,14 @@ export async function subscribeCore(
       closed = true;
     },
   };
+}
+
+/**
+ * Reports which torrent rows the UI is rendering, plus any open overlay rows,
+ * so the shell limits statistics updates to visible entries.
+ */
+export function setCoreViewport(infoHashes: readonly string[]): Promise<void> {
+  return normalized(() => commands.coreSetViewport([...infoHashes])).then(() => undefined);
 }
 
 /** Lists every managed torrent in queue order. */
@@ -502,6 +548,113 @@ export function setAdvancedSettings(advanced: AdvancedSettingsDto): Promise<Sett
 /** Persists watch-folder settings. */
 export function setWatchSettings(watch: WatchSettingsDto_Deserialize): Promise<SettingsDto> {
   return normalized(() => commands.settingsSetWatch(watch));
+}
+
+/** Persists desktop shell preferences and reconciles the OS login item. */
+export function setDesktopSettings(desktop: DesktopSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetDesktop(desktop));
+}
+
+/** Persists update preferences and applies them to the update controller. */
+export function setUpdateSettings(update: UpdateSettingsDto): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetUpdate(update));
+}
+
+/** Returns the current update status without subscribing to changes. */
+export function getUpdateStatus(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateStatus());
+}
+
+/** Snapshot returned by {@link subscribeUpdate} alongside the live channel. */
+export interface UpdateSubscription {
+  /** Initial update status also delivered on the channel at sequence 1. */
+  snapshot: UpdateStatusDto_Serialize;
+  /** Stops forwarding further envelopes to the handler. */
+  close(): void;
+}
+
+/**
+ * Opens the update stream: delivers the current status at seq 1 on the
+ * channel and forwards transitions and coalesced download progress. Every
+ * envelope must be fed into `applyUpdateEnvelope`.
+ */
+export async function subscribeUpdate(
+  onEnvelope: (envelope: unknown) => void,
+): Promise<UpdateSubscription> {
+  const channel = new Channel<EventEnvelope<UpdateStreamEvent_Serialize>>();
+  let closed = false;
+  channel.onmessage = (envelope) => {
+    if (!closed) {
+      onEnvelope(envelope);
+    }
+  };
+  const snapshot = await normalized(() => commands.updateSubscribe(channel));
+  return {
+    snapshot,
+    close: () => {
+      closed = true;
+    },
+  };
+}
+
+/** Starts a release check on the selected channel. */
+export function checkForUpdate(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateCheck());
+}
+
+/** Downloads, verifies, and starts installing the announced update. */
+export function downloadAndInstallUpdate(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateDownloadAndInstall());
+}
+
+/** Cancels an active update check or download. */
+export function cancelUpdate(): Promise<UpdateStatusDto_Serialize> {
+  return normalized(() => commands.updateCancel());
+}
+
+/** Returns the platform family the UI is running on (`desktop` or `android`). */
+export function getAppPlatform(): Promise<AppPlatformDto> {
+  return normalized(() => commands.appPlatform());
+}
+
+/** Applies localized tray and notification labels to the desktop shell. */
+export function setDesktopLabels(labels: ShellLabelsDto): Promise<void> {
+  return normalized(() => commands.desktopSetLabels(labels)).then(() => undefined);
+}
+
+/** Returns the application version and bundled third-party license notices. */
+export function getThirdPartyNotices(): Promise<ThirdPartyNoticesDto> {
+  return normalized(() => commands.thirdPartyNotices());
+}
+
+/** Subscription returned by {@link subscribeExternalSources}. */
+export interface ExternalSourceSubscription {
+  /** Stops forwarding further envelopes to the handler. */
+  close(): void;
+}
+
+/**
+ * Subscribes to external torrent sources opened through the OS (`magnet:`
+ * links and `.torrent` files). The shell sends a snapshot at seq 1 followed by
+ * live sources; every envelope must be fed into the external-source
+ * projection.
+ */
+export async function subscribeExternalSources(
+  onEnvelope: (envelope: unknown) => void,
+): Promise<ExternalSourceSubscription> {
+  const channel = new Channel<EventEnvelope<ExternalSourceEvent_Serialize>>();
+  let closed = false;
+  channel.onmessage = (envelope) => {
+    if (!closed) {
+      onEnvelope(envelope);
+    }
+  };
+  await normalized(() => commands.externalSourcesSubscribe(channel));
+  return {
+    close: () => {
+      closed = true;
+    },
+  };
 }
 
 /** Persists search provider toggles and optional URLs (never API keys). */

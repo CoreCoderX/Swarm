@@ -29,10 +29,11 @@ use crate::goals::{SeedGoal, SeedGoalAction};
 use crate::queue::QueueLimits;
 use crate::scheduler::{DaySet, SpeedSchedule};
 use crate::settings::{
-    AdvancedSettings, AppSettings, ListenModeSetting, NetworkSettings, PathsSettings,
-    SETTING_COMPLETION_KEY, SETTING_NETWORK_KEY, SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY,
-    SETTING_SEEDING_KEY, SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SettingsService,
-    SpeedLimits, SpeedSettings, UiDensity, UiDirection, UiSettings, UiTheme, WatchSettings,
+    AdvancedSettings, AppSettings, DesktopSettings, ListenModeSetting, NetworkSettings,
+    PathsSettings, SETTING_COMPLETION_KEY, SETTING_DESKTOP_KEY, SETTING_NETWORK_KEY,
+    SETTING_QUEUE_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
+    SETTING_TORRENT_LIMITS_KEY, SETTING_UPDATE_KEY, SettingsService, SpeedLimits, SpeedSettings,
+    UiDensity, UiDirection, UiSettings, UiTheme, UpdateChannel, UpdateSettings, WatchSettings,
     engine_config_from_settings,
 };
 
@@ -971,6 +972,12 @@ fn drain_events(receiver: &mut broadcast::Receiver<CoreEvent>) -> Vec<CoreEvent>
     events
 }
 
+fn has_torrents_changed(events: &[CoreEvent], at_ms: u64) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, CoreEvent::TorrentsChanged { at_ms: at } if *at == at_ms))
+}
+
 #[allow(clippy::expect_used)]
 fn ratio(hundredths: u32) -> Ratio {
     Ratio::from_hundredths(hundredths).expect("valid ratio")
@@ -1517,6 +1524,72 @@ async fn stats_are_coalesced_to_four_hertz_while_state_changes_are_immediate() {
         }
         other => panic!("expected stats event, got {other:?}"),
     }
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn stats_batches_share_one_arc_and_structural_mutations_emit_torrents_changed() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let mut first = core.subscribe();
+    let mut second = core.subscribe();
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let (h1, _) = add_torrent(&core, 1, "beta", false).await;
+    let _ = drain_events(&mut first);
+    let _ = drain_events(&mut second);
+
+    clock.advance_ms(300);
+    assert!(engine.set_stats(h0, downloading(512)));
+    core.sample().await.expect("sample");
+    let first_stats = drain_events(&mut first)
+        .into_iter()
+        .find_map(|event| match event {
+            CoreEvent::StatsUpdated { stats, .. } => Some(stats),
+            _ => None,
+        });
+    let second_stats = drain_events(&mut second)
+        .into_iter()
+        .find_map(|event| match event {
+            CoreEvent::StatsUpdated { stats, .. } => Some(stats),
+            _ => None,
+        });
+    let first_stats = first_stats.expect("first subscriber received stats");
+    let second_stats = second_stats.expect("second subscriber received stats");
+    assert!(
+        Arc::ptr_eq(&first_stats, &second_stats),
+        "subscribers share one immutable stats batch allocation"
+    );
+
+    let at = NOW_MS + 300;
+    core.pause(h0).await.expect("pause");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.resume(h0).await.expect("resume");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.force_start(h1).await.expect("force start");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.set_queue_order(&[h1, h0])
+        .await
+        .expect("reorder queue");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.set_labels(h0, vec!["tag".to_owned()])
+        .await
+        .expect("set labels");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    assert!(core.delete_label("tag".to_owned()).await.expect("delete"));
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.set_seed_goal(h0, Some(SeedGoal::pause_at_ratio(ratio(150))))
+        .await
+        .expect("seed goal");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.set_seeding_default(SeedGoal::pause_after_minutes(30))
+        .await
+        .expect("seeding default");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
+    core.set_torrent_rate_limits(h0, Some(SpeedLimits::new(rate(100), rate(50))))
+        .await
+        .expect("torrent limits");
+    assert!(has_torrents_changed(&drain_events(&mut first), at));
     core.shutdown().await.expect("shutdown");
 }
 
@@ -2736,6 +2809,44 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
     };
     assert_eq!(core.set_ui_settings(ui).await.expect("ui").ui, ui);
 
+    let desktop = DesktopSettings {
+        start_on_login: true,
+        hide_to_tray_on_close: true,
+    };
+    assert_eq!(
+        core.set_desktop_settings(desktop)
+            .await
+            .expect("desktop")
+            .desktop,
+        desktop
+    );
+    assert!(
+        store
+            .get_setting(SETTING_DESKTOP_KEY)
+            .await
+            .expect("desktop setting")
+            .is_some()
+    );
+
+    let update = UpdateSettings {
+        enabled: true,
+        channel: UpdateChannel::Beta,
+    };
+    assert_eq!(
+        core.set_update_settings(update)
+            .await
+            .expect("update")
+            .update,
+        update
+    );
+    assert!(
+        store
+            .get_setting(SETTING_UPDATE_KEY)
+            .await
+            .expect("update setting")
+            .is_some()
+    );
+
     let watch_folder = workspace.path().join("watch");
     std::fs::create_dir_all(&watch_folder).expect("watch folder");
     let watch = WatchSettings {
@@ -2759,6 +2870,7 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
         .expect_err("store failure");
     assert!(matches!(error, CoreError::Store(_)));
     assert_eq!(core.settings().await.expect("settings").ui, ui);
+    assert_eq!(core.settings().await.expect("settings").desktop, desktop);
     assert!(
         store
             .get_setting(SETTING_NETWORK_KEY)
@@ -2775,6 +2887,7 @@ async fn extended_settings_validate_persist_and_build_engine_config() {
     assert_eq!(persisted.paths, paths);
     assert_eq!(persisted.advanced, advanced);
     assert_eq!(persisted.ui, ui);
+    assert_eq!(persisted.desktop, desktop);
     assert_eq!(persisted.watch, watch);
 
     let persistence_dir = workspace.path().join("engine");
