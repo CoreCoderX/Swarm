@@ -4,7 +4,7 @@
 - **Date:** 2026-12-28
 - **Deciders:** Engineering agent (spike measurements and recommendation); project
   owner (H1 GPL-3.0-or-later, H3 iOS not in v1, H4 Prowlarr is user-run)
-- **Related tasks:** T0.3
+- **Related tasks:** T0.3; T7.1 follow-up resolution recorded below
 - **Related ADRs:** ADR-0001, ADR-0002, ADR-0007 (future IPC contract); follow-ups
   in T7.1, T7.3, T7.4
 
@@ -348,6 +348,162 @@ librqbit v9.1.0 <- swarm-app v0.1.0` only (one `ringbuf` entry in
   recorded above remain the platform evidence for T7.1; the real engine is
   wired behind IPC in Phase 3, and `hello-state.json` was never a production
   schema.
+
+## T7.1 follow-up resolution (2026-12-31)
+
+The production shell (`apps/app/src-tauri/src/mobile.rs`), the platform plugin
+(`plugins/platform-android/`), `swarm-core`, `swarm-ipc`, and the Settings UI
+now implement the T7.1 follow-ups listed above. The decisions and their limits:
+
+1. **Structured notification.** `ForegroundRequest`/`ServiceState` carry only
+   structured fields (downloading/seeding/queued counts, `paused`, stable
+   `waitingReason` tokens `wifi_only`/`battery`/`low_storage`, aggregate speeds,
+   lifecycle counters). `SwarmNotifications.kt` composes all user-visible prose
+   from localized `res/values/strings.xml` strings, plurals, and
+   `Formatter.formatFileSize`; Rust never sends prose. The notification remains
+   a low-importance `swarm_downloads` channel with Pause/Resume and Stop
+   immutable service `PendingIntent`s and a content intent to the activity.
+2. **Notification throttling and reconciliation.** The mobile controller actor
+   ticks once per second (down from the prototype's 300 ms poll), refreshes
+   conditions every second tick (2 s) and permission state every fifth tick
+   (5 s), and polls `getServiceState` on each tick. Static changes (counters,
+   paused state, waiting reason) update the notification immediately; speed-only
+   changes are throttled to one update per 5 s
+   (`NOTIFICATION_SPEED_INTERVAL_MS`). Updates call `updateForeground` directly
+   (never a background `startService`); a `SERVICE_NOT_RUNNING` rejection makes
+   the planner republish the notification on the next plan. Notification actions
+   are reconciled through `actionSeq`; `pause`/`resume` map to
+   `Core::pause_all`/`resume_all`; `stop`/`timeout` pause all and suppress
+   further foreground starts until an explicit resume or app foreground event.
+   Start failures (`lastStartError` or a 10 s unconfirmed start) suppress retry
+   loops; the app foreground (`RunEvent::Resumed` -> `notify_resumed`) and the
+   controller's `resume` path clear the suppression and re-evaluate.
+3. **Foreground-service timeout and date.** `dataSync` remains the type with the
+   6 h per 24 h background budget. `onTimeout` records `timedOut`/`timeoutCount`,
+   releases locks, removes the notification, and stops the service; Rust pauses
+   all torrents, persists the state, and stops driving the service. Reopening
+   the app resets the budget and allows the user to resume. The six-hour path
+   remains unexercised in real time (T0.3 limits).
+4. **`NetworkCallback` and Wi-Fi-only.** `SwarmNetworkMonitor.kt` registers a
+   `ConnectivityManager.NetworkCallback`, caches the active network facts
+   (`connected`, `transport`, `validated`, `metered`, `vpnActive`,
+   `availableTransports`, `changeSeq`), refreshes on every callback, and forces a
+   lock sync on change. Missing capabilities, registration failure, or a probe
+   exception fail closed as disconnected and metered. `NetworkCapabilities`
+   reports every transport present on the active network; the primary transport
+   prefers Wi-Fi, Ethernet, VPN, cellular, Bluetooth, USB, other. The Wi-Fi-only
+   policy is enforced in `swarm-core` against the metered/connected facts
+   (`metered = !connected || active network is metered`), not against transport
+   equality. This replaces the prototype's `transport != wifi` rule: Ethernet
+   and a VPN link that reports unmetered are allowed, while a metered or
+   unvalidated cellular link (or missing facts) is blocked. Underlying networks
+   behind a VPN are not enumerated individually; if Android reports the VPN
+   active network as metered or without `NET_CAPABILITY_NOT_METERED`, it blocks.
+5. **Wake and Wi-Fi locks.** `SwarmTransferLocks.kt` holds a non-reference-
+   counted `PARTIAL_WAKE_LOCK` only while the service is running, not paused,
+   has no waiting restriction, and has at least one downloading, seeding, or
+   queued torrent. A `WifiLock` is additionally held only while that condition
+   holds and the primary transport is `wifi` (`WIFI_MODE_FULL_LOW_LATENCY` on
+   API 29+, `WIFI_MODE_FULL_HIGH_PERF` below; `CHANGE_WIFI_STATE` is not
+   needed). Both locks are released on pause, stop, timeout, destroy, network
+   change away from Wi-Fi, and whenever no active/queued work remains. Acquire
+   or release failures are logged as warnings and never crash the service. The
+   old prototype's 300 ms poll and 1 Hz notification refresh — the measured
+   avoidable wakelock cost — are gone; real hardware battery drain is still
+   unmeasured.
+6. **Storage fallback and export.** `StorageInfo::app_storage_root()` prefers
+   the app-specific external files directory while
+   `Environment.getExternalStorageState() == "mounted"` and the path is
+   non-empty, and otherwise falls back to app-private `Context.getFilesDir()`
+   so transfers continue when external shared storage is unmounted or
+   read-only. `available_bytes_for_storage()` reads the matching volume's
+   `StatFs` free bytes for the low-storage guard. The Android workspace is
+   `<root>/swarm` with `downloads/` payload, `session/` engine state, and
+   `swarm.sqlite3`; no storage permission is requested. Exporting completed
+   downloads into shared storage via MediaStore/SAF is not part of T7.1 and
+   remains a follow-up before mobile public release.
+7. **Android Keystore `SecretStore`.** `AndroidSecretStore` implements the
+   existing `SecretStore` seam over the plugin's `getSecret`/`setSecret`/
+   `deleteSecret` commands. `SwarmSecrets.kt` encrypts values with AES-256-GCM
+   under a non-exportable AndroidKeyStore key (`dev.swarm.secrets.v1`, 12-byte
+   random IV, 128-bit tag) with the secret key name bound as AAD, and stores
+   `Base64(iv || ciphertext)` in the app-private `swarm_secrets`
+   `SharedPreferences` file committed synchronously. Keys are validated
+   (1-128 lowercase ASCII letters/digits/`.`/`_`/`-`, alphanumeric at both
+   ends), values are non-empty UTF-8 up to 2048 bytes with no NUL. There is
+   deliberately no plaintext fallback: Keystore/storage failures reject the
+   call, native messages are dropped, and Rust maps them to stable
+   `SecretError`s (`SECRET_CORRUPT` → `CorruptEntry`, `INVALID_*` →
+   `InvalidValue`, anything else → `Unavailable`). Rust re-validates loaded
+   values and treats malformed ones as corruption. On non-Android targets the
+   adapter fails closed with `Unavailable`; secrets never enter SQLite or logs.
+   The plugin exposes no JavaScript commands; the shell calls it only from Rust.
+8. **Runtime permissions.** The plugin declares aliases `postNotification`
+   (`POST_NOTIFICATIONS`) and `localNetwork` (`ACCESS_LOCAL_NETWORK`), with
+   states `granted`, `denied`, `prompt`, `prompt-with-rationale`, or `unknown`.
+   `localNetwork` is expected to report `unknown` on API levels below 37
+   (where `INTERNET` already covers local network access); the exact
+   per-API-level normalization comes from Tauri's permission plumbing and has
+   not been checked on a device. The manifest declares `FOREGROUND_SERVICE`,
+   `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `ACCESS_NETWORK_STATE`,
+   `WAKE_LOCK`, and `ACCESS_LOCAL_NETWORK`. The mobile controller serializes
+   permission requests through the actor (one in flight; concurrent requests
+   get `mobile_permission_failed` with rule `busy`), runs the prompt on a
+   separate async task so the controller actor keeps serving status, and
+   returns a fresh status. The Settings UI shows request buttons
+   only for `prompt`/`prompt-with-rationale`; grant/deny on an API 37 image is
+   still unverified because no API 37 system image is installed.
+9. **Startup error reporting.** Android cannot call platform plugin commands
+   or resolve app paths inside Tauri's `setup` callback because those calls
+   dispatch to the Android main thread, which is still draining setup. The
+   shell now manages a pending `AppState` (`Pending` → `Ready`/`Failed` watch
+   channel) and runs `bootstrap_android` on a background task once setup
+   returns; `build_app` on Android only builds the event loop and reports a
+   `build_app` failure to stderr. Bootstrap failures log stable codes/tokens
+   (never secrets or file contents) through `Platform::log_error` to logcat
+   under tag `Swarm` (truncated to 2000 chars) and `tracing::error`, and are
+   returned to IPC callers as the startup error envelope. Foreground-service
+   start failures are reported in `foreground.lastStartError` (stable tokens
+   for bridge errors, or the native `lastStartError` from the service), and
+   state transition/start failures are logged with structured tokens.
+10. **User-initiated data-transfer job evaluation.** Android 14+ (API 34)
+    `JobScheduler` user-initiated jobs (`JobInfo.Builder.setUserInitiated(true)`)
+    were evaluated for background-only transfer work and rejected for v0.2:
+    jobs provide no ongoing foreground notification with Pause/Resume/Stop
+    actions, are scheduled/deferred by the system with execution windows and
+    constraints, and cannot sustain continuous peer/seeding sockets or the
+    visible "download active" contract this app requires. The `dataSync`
+    foreground service with the 6 h/24 h budget plus automatic pause on
+    `onTimeout` remains the model. If a future feature needs deferred
+    maintenance while the app is not foregrounded (for example periodic
+    checkpoint cleanup), a user-initiated job can be re-evaluated for that
+    narrow non-transfer purpose.
+11. **Mobile transfer policy (`swarm-core`).** `MobileSettings
+{wifi_only, battery_aware}` is persisted as `settings.mobile.v1` (defaults
+    off) and exposed through `settings_set_mobile`, `mobile_status`, and
+    `mobile_permission_request` (72 registered IPC commands total). The pure
+    policy marks Wi-Fi-only when enabled and the active network is metered;
+    battery-aware when enabled and the device is discharging below 20%, in
+    battery saver, or with unknown battery level; and low storage whenever free
+    bytes are below 256 MiB, regardless of the toggles, to protect against data
+    loss. `MobileConditions::default()` fails closed (metered, not charging,
+    unknown battery/storage). `Core::set_transfer_conditions` pauses active
+    torrents while any blocker applies and resumes queue-eligible torrents when
+    cleared, preserving user pauses and notification Pause state;
+    `Core::transfer_work` reports user-desired active work separately from
+    visible counters so the service stays alive while a restriction waits.
+    Settings -> Mobile shows the two switches, live network/battery/storage,
+    blockers, foreground state, permission states, and desktop shows an
+    explicit Android-only note; the desktop mock mirrors the unsupported
+    status and validation.
+
+**Verification limit.** This slice was verified with host unit/roundtrip tests,
+UI typecheck/lint/tests/build, `cargo fmt --check`, targeted Clippy, and a
+successful `tauri android build --debug --target x86_64 --apk` (debug APK built
+on Windows). It has not yet been exercised on an emulator or device: runtime
+permissions, notification actions with the new structured text, wake/Wi-Fi
+lock behavior, Keystore encrypt/decrypt, storage fallback, and the 6 h timeout
+remain **Needs human verification**; emulator smoke tests are T7.3.
 
 ## Evidence and sources
 

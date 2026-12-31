@@ -25,6 +25,7 @@ import {
   downloadAndInstallUpdate,
   formatError,
   getAppPlatform,
+  getMobileStatus,
   getUpdateStatus,
   playbackClose,
   playbackControl,
@@ -34,9 +35,11 @@ import {
   playbackReport,
   playbackState,
   playbackSurface,
+  requestMobilePermission,
   runSampleRoundtrip,
   setDesktopLabels,
   setDesktopSettings,
+  setMobileSettings,
   setUpdateSettings,
   subscribeExternalSources,
   subscribePlayback,
@@ -448,6 +451,40 @@ describe("desktop IPC wrappers", () => {
     expect(calls[0]).toEqual({ cmd: "settings_set_desktop", payload: { desktop } });
     expect(calls[1]?.cmd).toBe("app_platform");
     expect(calls[2]).toEqual({ cmd: "desktop_set_labels", payload: { labels } });
+  });
+
+  test("forwards mobile settings, status, and permission commands", async () => {
+    const settings = {
+      mobile: { wifiOnly: true, batteryAware: false },
+    } as unknown as SettingsDto_Serialize;
+    const status = { supported: false } as unknown as Record<string, unknown>;
+    const calls: Array<{ cmd: string; payload: unknown }> = [];
+    mockIPC((cmd, payload) => {
+      calls.push({ cmd, payload });
+      switch (cmd) {
+        case "settings_set_mobile":
+          return settings;
+        case "mobile_status":
+          return status;
+        case "mobile_request_permission":
+          return status;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    const mobile = { wifiOnly: true, batteryAware: false };
+    await expect(setMobileSettings(mobile)).resolves.toBe(settings);
+    await expect(getMobileStatus()).resolves.toBe(status);
+    await expect(requestMobilePermission("local_network")).resolves.toBe(status);
+
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toEqual({ cmd: "settings_set_mobile", payload: { mobile } });
+    expect(calls[1]?.cmd).toBe("mobile_status");
+    expect(calls[2]).toEqual({
+      cmd: "mobile_request_permission",
+      payload: { permission: "local_network" },
+    });
   });
 
   test("subscribes to the update stream and forwards update commands", async () => {

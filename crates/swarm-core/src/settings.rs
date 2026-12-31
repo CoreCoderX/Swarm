@@ -23,6 +23,7 @@ use crate::actions::CompletionActions;
 use crate::clock::LocalTime;
 use crate::error::CoreError;
 use crate::goals::SeedGoal;
+use crate::mobile::MobileSettings;
 use crate::queue::QueueLimits;
 use crate::scheduler::SpeedSchedule;
 
@@ -54,6 +55,8 @@ pub const SETTING_SEARCH_KEY: &str = "settings.search.v1";
 pub const SETTING_DESKTOP_KEY: &str = "settings.desktop.v1";
 /// Persisted settings key for application updates (format version 1).
 pub const SETTING_UPDATE_KEY: &str = "settings.update.v1";
+/// Persisted settings key for mobile transfer restrictions (format version 1).
+pub const SETTING_MOBILE_KEY: &str = "settings.mobile.v1";
 
 /// Minimum accepted pending incoming handshake check budget.
 pub const MIN_PENDING_HANDSHAKE_CHECKS: usize = 16;
@@ -560,6 +563,8 @@ pub struct AppSettings {
     pub desktop: DesktopSettings,
     /// Application update preferences.
     pub update: UpdateSettings,
+    /// Mobile transfer restrictions (Wi-Fi only, battery aware).
+    pub mobile: MobileSettings,
 }
 
 impl Default for AppSettings {
@@ -577,6 +582,7 @@ impl Default for AppSettings {
             search: SearchSettings::default(),
             desktop: DesktopSettings::default(),
             update: UpdateSettings::default(),
+            mobile: MobileSettings::default(),
         }
     }
 }
@@ -593,6 +599,7 @@ impl AppSettings {
         self.advanced.validate()?;
         self.watch.validate()?;
         self.search.validate()?;
+        self.mobile.validate()?;
         Ok(())
     }
 }
@@ -718,6 +725,13 @@ impl SettingsService {
             Some(update) => update,
             None => invalid_section("update", UpdateSettings::default()),
         };
+        let mobile_section =
+            load_section::<MobileSettings>(store, SETTING_MOBILE_KEY, "mobile").await?;
+        let mobile = match mobile_section {
+            Some(mobile) if mobile.validate().is_ok() => mobile,
+            Some(_) => invalid_section("mobile", MobileSettings::default()),
+            None => MobileSettings::default(),
+        };
         Ok(AppSettings {
             queue,
             speed,
@@ -731,6 +745,7 @@ impl SettingsService {
             search,
             desktop,
             update,
+            mobile,
         })
     }
 
@@ -872,6 +887,17 @@ impl SettingsService {
         updated_at_ms: u64,
     ) -> Result<(), CoreError> {
         write_section(store, SETTING_UPDATE_KEY, "update", update, updated_at_ms).await
+    }
+
+    /// Validates and persists mobile transfer restrictions.
+    pub async fn save_mobile(
+        &self,
+        store: &dyn Store,
+        mobile: &MobileSettings,
+        updated_at_ms: u64,
+    ) -> Result<(), CoreError> {
+        mobile.validate()?;
+        write_section(store, SETTING_MOBILE_KEY, "mobile", mobile, updated_at_ms).await
     }
 
     /// Persists the desktop shell integration preferences.

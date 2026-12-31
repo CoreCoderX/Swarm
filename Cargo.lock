@@ -5624,10 +5624,13 @@ dependencies = [
 name = "tauri-plugin-platform-android"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "serde",
  "serde_json",
  "specta",
  "specta-typescript",
+ "swarm-domain",
+ "swarm-store",
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.24",

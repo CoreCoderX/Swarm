@@ -6,12 +6,15 @@ import {
   clearProwlarrKey as clearProwlarrKeyCommand,
   clearTorznabKey as clearTorznabKeyCommand,
   deleteLabel as deleteLabelCommand,
+  getMobileStatus as getMobileStatusCommand,
   getSearchProviders as getSearchProvidersCommand,
   getSettings as getSettingsCommand,
   listLabels as listLabelsCommand,
+  requestMobilePermission as requestMobilePermissionCommand,
   setAdvancedSettings as setAdvancedCommand,
   setCompletionSettings as setCompletionCommand,
   setDesktopSettings as setDesktopCommand,
+  setMobileSettings as setMobileCommand,
   setNetworkSettings as setNetworkCommand,
   setPathsSettings as setPathsCommand,
   setProwlarrKey as setProwlarrKeyCommand,
@@ -32,6 +35,9 @@ import {
   type ConnectionInfoDto_Serialize,
   type DesktopSettingsDto,
   type LabelDto,
+  type MobilePermissionDto,
+  type MobileSettingsDto_Deserialize,
+  type MobileStatusDto_Serialize,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type QueueLimitsDto,
@@ -62,6 +68,9 @@ export interface SettingsApi {
   setAdvancedSettings: (advanced: AdvancedSettingsDto) => Promise<SettingsDto>;
   setWatchSettings: (watch: WatchSettingsDto_Deserialize) => Promise<SettingsDto>;
   setDesktopSettings: (desktop: DesktopSettingsDto) => Promise<SettingsDto>;
+  setMobileSettings: (mobile: MobileSettingsDto_Deserialize) => Promise<SettingsDto>;
+  getMobileStatus: () => Promise<MobileStatusDto_Serialize>;
+  requestMobilePermission: (permission: MobilePermissionDto) => Promise<MobileStatusDto_Serialize>;
   setUpdateSettings: (update: UpdateSettingsDto) => Promise<SettingsDto>;
   setSearchSettings: (search: SearchSettingsDto_Deserialize) => Promise<SettingsDto>;
   getSearchProviders: () => Promise<SearchProviderInfoDto_Serialize[]>;
@@ -87,6 +96,10 @@ export type ConnectionOutcome =
   | { readonly ok: true; readonly info: ConnectionInfoDto_Serialize }
   | { readonly ok: false; readonly error: AppError };
 
+export type MobileStatusOutcome =
+  | { readonly ok: true; readonly status: MobileStatusDto_Serialize }
+  | { readonly ok: false; readonly error: AppError };
+
 export interface SettingsStoreOptions {
   api?: Partial<SettingsApi>;
   reportError?: (error: AppError) => void;
@@ -108,6 +121,9 @@ function resolveApi(overrides: Partial<SettingsApi> | undefined): SettingsApi {
     setAdvancedSettings: overrides?.setAdvancedSettings ?? setAdvancedCommand,
     setWatchSettings: overrides?.setWatchSettings ?? setWatchCommand,
     setDesktopSettings: overrides?.setDesktopSettings ?? setDesktopCommand,
+    setMobileSettings: overrides?.setMobileSettings ?? setMobileCommand,
+    getMobileStatus: overrides?.getMobileStatus ?? getMobileStatusCommand,
+    requestMobilePermission: overrides?.requestMobilePermission ?? requestMobilePermissionCommand,
     setUpdateSettings: overrides?.setUpdateSettings ?? setUpdateCommand,
     setSearchSettings: overrides?.setSearchSettings ?? setSearchCommand,
     getSearchProviders: overrides?.getSearchProviders ?? getSearchProvidersCommand,
@@ -199,6 +215,31 @@ export class SettingsStore {
   /** Persists desktop shell preferences and reconciles the OS login item. */
   saveDesktop(desktop: DesktopSettingsDto): Promise<SaveOutcome> {
     return this.save(() => this.api.setDesktopSettings(desktop));
+  }
+
+  /** Persists mobile transfer restriction preferences. */
+  saveMobile(mobile: MobileSettingsDto_Deserialize): Promise<SaveOutcome> {
+    return this.save(() => this.api.setMobileSettings(mobile));
+  }
+
+  /** Loads live Android platform status; failures stay inline. */
+  async loadMobileStatus(): Promise<MobileStatusOutcome> {
+    try {
+      const status = await this.api.getMobileStatus();
+      return { ok: true, status };
+    } catch (caught) {
+      return { ok: false, error: toAppError(caught) };
+    }
+  }
+
+  /** Requests an Android runtime permission and returns the updated status. */
+  async requestMobilePermission(permission: MobilePermissionDto): Promise<MobileStatusOutcome> {
+    try {
+      const status = await this.api.requestMobilePermission(permission);
+      return { ok: true, status };
+    } catch (caught) {
+      return { ok: false, error: toAppError(caught) };
+    }
   }
 
   /** Persists update preferences and applies them to the update controller. */

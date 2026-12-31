@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android platform foundation (Phase 7, T7.1; ADR-0003 follow-up resolution): a
+  `dataSync` foreground service with the 6 h/24 h budget (`onTimeout` pauses
+  transfers and releases locks), low-importance `swarm_downloads` notification
+  with localized structured text, Pause/Resume/Stop service actions, and 5 s
+  throttling for speed-only updates; a `ConnectivityManager.NetworkCallback`
+  cache feeding the fail-closed Wi-Fi-only policy; partial wake and Wi-Fi locks
+  held only while work is active, unpaused, and unrestricted; an Android
+  Keystore `SecretStore` implementation (AES-256-GCM, key name as AAD,
+  app-private preferences, no plaintext fallback); app-specific external
+  storage with fallback to app-private internal storage; runtime permission
+  aliases and serialized `POST_NOTIFICATIONS`/`ACCESS_LOCAL_NETWORK` requests;
+  deferred Android bootstrap with logcat error reporting (stable tokens, never
+  secrets or paths); and the `swarm-core` mobile transfer gate persisted as
+  `settings.mobile.v1` (Wi-Fi-only and battery-aware toggles default off;
+  battery blocker below 20%/saver/unknown unless charging; 256 MiB low-storage
+  floor always enforced). Adds three IPC commands (`settings_set_mobile`,
+  `mobile_status`, `mobile_request_permission`; 72 total), Settings -> Mobile
+  with live status, blockers, and permission prompts, desktop unsupported
+  status/mock parity, and core/IPC/controller/UI tests. User-initiated
+  `JobScheduler` jobs were evaluated and rejected for transfer work in v0.2
+  (no ongoing foreground notification/actions and no continuous seeding).
+  Verified by host Rust/UI checks and an x86_64 debug APK build; on-device
+  foreground service, permissions, locks, Keystore, storage fallback, and 6 h
+  timeout remain **Needs human verification** (emulator smoke tests in T7.3;
+  MediaStore/SAF export remains a follow-up before mobile public release).
 - Signed, user-switchable updates (Phase 6, T6.3; ADR-0023): Settings -> Update
   with an off-by-default enable switch, stable/beta release channels (no
   channel fallback), Check for updates, Download and install, Cancel, progress

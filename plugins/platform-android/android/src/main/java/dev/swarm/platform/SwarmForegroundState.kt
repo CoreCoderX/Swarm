@@ -3,9 +3,10 @@ package dev.swarm.platform
 import app.tauri.plugin.JSObject
 
 /**
- * Immutable snapshot of the foreground service and its notification-action
- * counters. Every field is reported to Rust so the shell can reconcile engine
- * state without sharing any engine state with Kotlin.
+ * Immutable snapshot of the foreground service, the last structured transfer
+ * status reported by Rust, and the notification-action counters. Every field is
+ * reported to Rust so the shell can reconcile engine state without sharing any
+ * engine state with Kotlin.
  */
 data class ForegroundSnapshot(
   val running: Boolean = false,
@@ -19,8 +20,12 @@ data class ForegroundSnapshot(
   val timedOut: Boolean = false,
   val timeoutCount: Int = 0,
   val lastStartError: String = "",
-  val title: String = "",
-  val text: String = "",
+  val downloading: Int = 0,
+  val seeding: Int = 0,
+  val queued: Int = 0,
+  val waitingReason: String = "",
+  val downloadBps: Long = 0L,
+  val uploadBps: Long = 0L,
   val updatedAtMs: Long = 0L,
 )
 
@@ -74,7 +79,11 @@ fun ForegroundSnapshot.toJSObject(): JSObject = JSObject().apply {
   put("timedOut", timedOut)
   put("timeoutCount", timeoutCount)
   put("lastStartError", lastStartError)
-  put("title", title)
-  put("text", text)
+  put("downloading", downloading)
+  put("seeding", seeding)
+  put("queued", queued)
+  put("waitingReason", waitingReason)
+  put("downloadBps", downloadBps)
+  put("uploadBps", uploadBps)
   put("updatedAtMs", updatedAtMs)
 }

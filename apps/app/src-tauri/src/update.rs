@@ -26,6 +26,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
+use crate::spawn_task;
+
 /// Maximum queued control commands before callers wait for the actor.
 const COMMAND_CAPACITY: usize = 64;
 /// Maximum queued backend completion events.
@@ -1039,20 +1041,6 @@ impl UpdateActor {
             total_bytes,
             error,
         }
-    }
-}
-
-/// Spawns a task on the current Tokio runtime, or on Tauri's global runtime
-/// when called from a synchronous context.
-fn spawn_task<F>(future: F) -> JoinHandle<F::Output>
-where
-    F: Future + Send + 'static,
-    F::Output: Send + 'static,
-{
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        handle.spawn(future)
-    } else {
-        tauri::async_runtime::handle().inner().spawn(future)
     }
 }
 

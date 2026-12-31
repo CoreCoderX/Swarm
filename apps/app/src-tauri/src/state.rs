@@ -4,12 +4,18 @@
 //! embedded engine under the app data folder (or `SWARM_DATA_DIR` when set for
 //! isolated verification), builds the engine configuration from persisted
 //! settings, and starts the core actor.
+//!
+//! Android cannot resolve application paths or call its native platform plugin
+//! inside Tauri's setup callback: every platform command is dispatched to the
+//! Android main thread, which is still inside setup until it returns. Android
+//! therefore manages a pending [`AppState`] and publishes the ready inner state
+//! from a background task once the main event loop is running.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use swarm_core::{
-    Core, CoreError, CoreOptions, DesktopSettings, SystemClock, engine_config_from_settings,
+    Core, CoreError, CoreOptions, MobileConditions, SystemClock, engine_config_from_settings,
 };
 use swarm_domain::{AppError, InfoHash};
 use swarm_engine::{LibrqbitEngine, TorrentEngine};
@@ -23,6 +29,7 @@ use tokio::sync::watch;
 use tracing::warn;
 
 use crate::desktop::ShellDesktop;
+use crate::mobile::MobileController;
 use crate::update::{UnsupportedBackend, UpdateBackend, UpdateController};
 
 /// Last client viewport reported over IPC.
@@ -67,14 +74,47 @@ impl Default for ViewportState {
     }
 }
 
-/// Shared state managed by Tauri and cloned into commands.
-pub struct AppState {
+/// Ready application services, published once startup finishes.
+pub(crate) struct AppInner {
     core: Arc<Core>,
-    data_dir: PathBuf,
     player: Option<Arc<Player<tauri::Wry>>>,
     windows_player: Option<Arc<WindowsPlayer>>,
     desktop: Arc<ShellDesktop>,
     update: Arc<UpdateController>,
+    mobile: Option<Arc<MobileController>>,
+}
+
+impl AppInner {
+    pub(crate) fn core(&self) -> Arc<Core> {
+        Arc::clone(&self.core)
+    }
+
+    pub(crate) fn desktop(&self) -> Arc<ShellDesktop> {
+        Arc::clone(&self.desktop)
+    }
+
+    pub(crate) fn update(&self) -> Arc<UpdateController> {
+        Arc::clone(&self.update)
+    }
+
+    pub(crate) fn mobile(&self) -> Option<Arc<MobileController>> {
+        self.mobile.clone()
+    }
+}
+
+#[derive(Clone)]
+// Pending/Failed are produced only by the Android deferred bootstrap; desktop
+// startup should fail `build_app` before the state is managed.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+enum ReadyState {
+    Pending,
+    Ready(Arc<AppInner>),
+    Failed(AppError),
+}
+
+/// Shared state managed by Tauri and cloned into commands.
+pub struct AppState {
+    ready: watch::Sender<ReadyState>,
     viewport: ViewportState,
 }
 
@@ -111,29 +151,6 @@ impl AppState {
     }
 
     /// Opens the store, starts the engine with persisted settings, and starts
-    /// the core actor under `data_dir` with an optional native player backend.
-    ///
-    /// The Android shell injects the Media3 backend; desktop passes `None` so
-    /// playback uses the Tier 1 UI player and the shell's external launcher.
-    ///
-    /// # Errors
-    ///
-    /// Returns an [`AppError`] envelope when a directory cannot be created,
-    /// the store or engine cannot start, or core startup reconciliation fails.
-    pub async fn start_with_player(
-        data_dir: impl AsRef<Path>,
-        player: Option<Arc<Player<tauri::Wry>>>,
-    ) -> Result<Self, AppError> {
-        Self::start_inner(
-            data_dir.as_ref(),
-            player,
-            None,
-            Arc::new(UnsupportedBackend::default()),
-        )
-        .await
-    }
-
-    /// Opens the store, starts the engine with persisted settings, and starts
     /// the core actor under `data_dir` with an optional Windows libmpv backend.
     ///
     /// The Windows shell passes `None` when `libmpv-2.dll` is unavailable so
@@ -157,128 +174,157 @@ impl AppState {
         windows_player: Option<Arc<WindowsPlayer>>,
         updater: Arc<dyn UpdateBackend>,
     ) -> Result<Self, AppError> {
-        let data_dir = data_dir.to_path_buf();
         let downloads_default = default_download_root();
-        std::fs::create_dir_all(&data_dir).map_err(|_| AppError::internal("create_data_dir"))?;
-        let db_path = data_dir.join("swarm.sqlite3");
-        let store: Arc<dyn Store> = Arc::new(
-            SqliteStore::open(&db_path)
-                .await
-                .map_err(|error| core_error(&CoreError::Store(error)))?,
-        );
-        let settings = Core::load_settings(store.clone())
-            .await
-            .map_err(|error| core_error(&error))?;
-        let desktop_settings = settings.desktop;
-        let download_root = settings
-            .paths
-            .download_root
-            .clone()
-            .unwrap_or(downloads_default);
-        std::fs::create_dir_all(&download_root)
-            .map_err(|_| AppError::internal("create_download_dir"))?;
-        let engine_dir = data_dir.join("engine");
-        std::fs::create_dir_all(&engine_dir)
-            .map_err(|_| AppError::internal("create_engine_dir"))?;
-        let config = engine_config_from_settings(&settings, &download_root, Some(&engine_dir));
-        let engine = LibrqbitEngine::start(config)
-            .await
-            .map_err(|error| core_error(&CoreError::Engine(error)))?;
-        let engine: Arc<dyn TorrentEngine> = Arc::new(engine);
-        let clock = Arc::new(SystemClock::new());
         // `swarm-store` only ships the OS-keychain store on desktop targets.
-        // Android has no SecretStore implementation until T7.1 adds Android
-        // Keystore; pass `None` (fail closed) rather than a plaintext fallback
-        // so keyed providers report `secret_unavailable`.
+        // Android injects the Keystore-backed store from the deferred bootstrap.
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         let secrets: Option<Arc<dyn SecretStore>> = Some(Arc::new(DesktopSecretStore::new()));
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let secrets: Option<Arc<dyn SecretStore>> = None;
-        let backend = player
-            .as_ref()
-            .map(Player::backend)
-            .or_else(|| windows_player.as_ref().map(WindowsPlayer::backend));
-        match Core::start_with_services(
-            engine.clone(),
-            store,
-            clock,
-            CoreOptions::default(),
+        let inner = start_core(
+            data_dir,
+            &downloads_default,
+            "engine",
+            player,
+            windows_player,
+            updater,
             secrets,
-            backend,
+            MobileConditions::unrestricted(),
         )
-        .await
-        {
-            Ok((core, _report)) => {
-                let core = Arc::new(core);
-                let desktop = Arc::new(ShellDesktop::new(Arc::clone(&core), desktop_settings));
-                desktop.start_workers();
-                let update = UpdateController::start(updater, settings.update, settings.network);
-                Ok(Self {
-                    core,
-                    data_dir,
-                    player,
-                    windows_player,
-                    desktop,
-                    update,
-                    viewport: ViewportState::new(),
-                })
-            }
-            Err(error) => {
-                drop(engine.shutdown().await);
-                Err(core_error(&error))
-            }
-        }
+        .await?;
+        Ok(Self::ready(inner))
     }
 
-    /// Builds state around an already started core (used by tests).
-    #[must_use]
-    pub fn from_core(core: Arc<Core>, data_dir: PathBuf) -> Self {
-        let desktop = Arc::new(ShellDesktop::new(
-            Arc::clone(&core),
-            DesktopSettings::default(),
-        ));
-        desktop.start_workers();
-        let update = UpdateController::start(
-            Arc::new(UnsupportedBackend::default()),
-            swarm_core::UpdateSettings::default(),
-            swarm_core::NetworkSettings::default(),
-        );
+    fn ready(inner: AppInner) -> Self {
+        let (ready, _receiver) = watch::channel(ReadyState::Ready(Arc::new(inner)));
         Self {
-            core,
-            data_dir,
-            player: None,
-            windows_player: None,
-            desktop,
-            update,
+            ready,
             viewport: ViewportState::new(),
         }
     }
 
-    /// Stops update work, the desktop workers, and the core actor.
+    /// Creates a pending state whose services are published by the Android
+    /// deferred bootstrap.
+    #[cfg(target_os = "android")]
+    pub(crate) fn pending() -> Self {
+        let (ready, _receiver) = watch::channel(ReadyState::Pending);
+        Self {
+            ready,
+            viewport: ViewportState::new(),
+        }
+    }
+
+    /// Starts the Android core and mobile controller off the main thread and
+    /// publishes the ready state when bootstrap finishes.
+    #[cfg(target_os = "android")]
+    pub(crate) fn start_deferred_android(
+        &self,
+        platform: tauri_plugin_platform_android::Platform<tauri::Wry>,
+        player: Arc<Player<tauri::Wry>>,
+    ) {
+        let ready = self.ready.clone();
+        crate::spawn_task(async move {
+            match bootstrap_android(platform.clone(), player).await {
+                Ok(inner) => {
+                    ready.send_replace(ReadyState::Ready(Arc::new(inner)));
+                }
+                Err(error) => {
+                    let message = format!(
+                        "Swarm startup failed: code={} message_key={} details={:?}",
+                        error.code, error.message_key, error.details
+                    );
+                    if platform.log_error(&message).await.is_err() {
+                        warn!(
+                            operation = "android_startup",
+                            rule = "log_failed",
+                            "Android startup error could not be written to logcat"
+                        );
+                    }
+                    tracing::error!(
+                        operation = "android_startup",
+                        code = %error.code,
+                        "application startup failed"
+                    );
+                    ready.send_replace(ReadyState::Failed(error));
+                }
+            }
+        });
+    }
+
+    /// Waits until startup finishes and returns the shared ready services.
+    pub(crate) async fn inner(&self) -> Result<Arc<AppInner>, AppError> {
+        let mut receiver = self.ready.subscribe();
+        loop {
+            let state = receiver.borrow_and_update().clone();
+            match state {
+                ReadyState::Ready(inner) => return Ok(inner),
+                ReadyState::Failed(error) => return Err(error),
+                ReadyState::Pending => {}
+            }
+            if receiver.changed().await.is_err() {
+                return Err(AppError::internal("startup_unavailable"));
+            }
+        }
+    }
+
+    /// Returns the ready services when startup has finished, without waiting.
+    pub(crate) fn ready_inner(&self) -> Option<Arc<AppInner>> {
+        match &*self.ready.borrow() {
+            ReadyState::Ready(inner) => Some(Arc::clone(inner)),
+            ReadyState::Pending | ReadyState::Failed(_) => None,
+        }
+    }
+
+    /// Stops update work, the desktop workers, the mobile controller, and the
+    /// core actor.
     pub async fn shutdown(&self) {
-        self.update.shutdown().await;
-        self.desktop.shutdown().await;
-        if self.core.shutdown().await.is_err() {
+        let Some(inner) = self.ready_inner() else {
+            return;
+        };
+        inner.update.shutdown().await;
+        inner.desktop.shutdown().await;
+        if let Some(mobile) = &inner.mobile {
+            mobile.shutdown().await;
+        }
+        if inner.core.shutdown().await.is_err() {
             warn!("core shutdown failed");
         }
     }
 
     /// Returns the running core handle.
-    #[must_use]
-    pub fn core(&self) -> &Arc<Core> {
-        &self.core
+    ///
+    /// # Errors
+    ///
+    /// Returns the startup failure envelope when startup failed.
+    pub async fn core(&self) -> Result<Arc<Core>, AppError> {
+        Ok(self.inner().await?.core())
     }
 
     /// Returns the shell-side desktop integration state.
-    #[must_use]
-    pub fn desktop(&self) -> &Arc<ShellDesktop> {
-        &self.desktop
+    ///
+    /// # Errors
+    ///
+    /// Returns the startup failure envelope when startup failed.
+    pub async fn desktop(&self) -> Result<Arc<ShellDesktop>, AppError> {
+        Ok(self.inner().await?.desktop())
     }
 
     /// Returns the application update controller.
-    #[must_use]
-    pub fn update(&self) -> &Arc<UpdateController> {
-        &self.update
+    ///
+    /// # Errors
+    ///
+    /// Returns the startup failure envelope when startup failed.
+    pub async fn update(&self) -> Result<Arc<UpdateController>, AppError> {
+        Ok(self.inner().await?.update())
+    }
+
+    /// Returns the Android mobile controller when this build has one.
+    ///
+    /// # Errors
+    ///
+    /// Returns the startup failure envelope when startup failed.
+    pub async fn mobile(&self) -> Result<Option<Arc<MobileController>>, AppError> {
+        Ok(self.inner().await?.mobile())
     }
 
     /// Returns the shared torrent viewport state.
@@ -288,22 +334,133 @@ impl AppState {
     }
 
     /// Returns the native player plugin handle when this platform injected one.
-    #[must_use]
-    pub fn player(&self) -> Option<&Arc<Player<tauri::Wry>>> {
-        self.player.as_ref()
+    ///
+    /// # Errors
+    ///
+    /// Returns the startup failure envelope when startup failed.
+    pub async fn player(&self) -> Result<Option<Arc<Player<tauri::Wry>>>, AppError> {
+        Ok(self.inner().await?.player.clone())
     }
 
     /// Returns the Windows libmpv player handle when the runtime DLL loaded.
     #[must_use]
-    pub fn windows_player(&self) -> Option<&Arc<WindowsPlayer>> {
-        self.windows_player.as_ref()
+    pub fn windows_player(&self) -> Option<Arc<WindowsPlayer>> {
+        self.ready_inner()?.windows_player.clone()
     }
+}
 
-    /// Returns the application data folder in use.
-    #[must_use]
-    pub fn data_dir(&self) -> &Path {
-        &self.data_dir
+#[cfg(target_os = "android")]
+async fn bootstrap_android(
+    platform: tauri_plugin_platform_android::Platform<tauri::Wry>,
+    player: Arc<Player<tauri::Wry>>,
+) -> Result<AppInner, AppError> {
+    use crate::mobile::{MobileCore, MobilePlatform, platform_error_rule};
+    use tauri_plugin_platform_android::AndroidSecretStore;
+
+    let storage = platform.storage_info().await.map_err(|error| {
+        AppError::internal("android_storage").with_detail("rule", platform_error_rule(&error))
+    })?;
+    let root = storage.app_storage_root().ok_or_else(|| {
+        AppError::internal("android_storage").with_detail("rule", "no_storage_root")
+    })?;
+    let workspace = root.join("swarm");
+    let downloads = workspace.join("downloads");
+    let secrets: Arc<dyn SecretStore> = Arc::new(AndroidSecretStore::new(platform.clone()));
+    let inner = start_core(
+        &workspace,
+        &downloads,
+        "session",
+        Some(player),
+        None,
+        Arc::new(UnsupportedBackend::default()),
+        Some(secrets),
+        MobileConditions::default(),
+    )
+    .await?;
+    let platform_seam: Arc<dyn MobilePlatform> = Arc::new(platform);
+    let core_seam: Arc<dyn MobileCore> = inner.core.clone();
+    let mobile = Arc::new(MobileController::start(platform_seam, core_seam));
+    Ok(AppInner {
+        mobile: Some(mobile),
+        ..inner
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn start_core(
+    data_dir: &Path,
+    default_download_root_path: &Path,
+    engine_dir_name: &str,
+    player: Option<Arc<Player<tauri::Wry>>>,
+    windows_player: Option<Arc<WindowsPlayer>>,
+    updater: Arc<dyn UpdateBackend>,
+    secrets: Option<Arc<dyn SecretStore>>,
+    conditions_on_start: MobileConditions,
+) -> Result<AppInner, AppError> {
+    let data_dir = data_dir.to_path_buf();
+    std::fs::create_dir_all(&data_dir).map_err(|_| AppError::internal("create_data_dir"))?;
+    let db_path = data_dir.join("swarm.sqlite3");
+    let store: Arc<dyn Store> = Arc::new(
+        SqliteStore::open(&db_path)
+            .await
+            .map_err(|error| core_error(&CoreError::Store(error)))?,
+    );
+    let settings = Core::load_settings(store.clone())
+        .await
+        .map_err(|error| core_error(&error))?;
+    let desktop_settings = settings.desktop;
+    let download_root = settings
+        .paths
+        .download_root
+        .clone()
+        .unwrap_or_else(|| default_download_root_path.to_path_buf());
+    std::fs::create_dir_all(&download_root)
+        .map_err(|_| AppError::internal("create_download_dir"))?;
+    let engine_dir = data_dir.join(engine_dir_name);
+    std::fs::create_dir_all(&engine_dir).map_err(|_| AppError::internal("create_engine_dir"))?;
+    let config = engine_config_from_settings(&settings, &download_root, Some(&engine_dir));
+    let engine = LibrqbitEngine::start(config)
+        .await
+        .map_err(|error| core_error(&CoreError::Engine(error)))?;
+    let engine: Arc<dyn TorrentEngine> = Arc::new(engine);
+    let clock = Arc::new(SystemClock::new());
+    let backend = player
+        .as_ref()
+        .map(Player::backend)
+        .or_else(|| windows_player.as_ref().map(WindowsPlayer::backend));
+    let core = match Core::start_with_services(
+        engine.clone(),
+        store,
+        clock,
+        CoreOptions::default(),
+        secrets,
+        backend,
+    )
+    .await
+    {
+        Ok((core, _report)) => Arc::new(core),
+        Err(error) => {
+            drop(engine.shutdown().await);
+            return Err(core_error(&error));
+        }
+    };
+    if let Err(error) = core.set_transfer_conditions(conditions_on_start).await {
+        if core.shutdown().await.is_err() {
+            warn!("core shutdown failed after transfer condition failure");
+        }
+        return Err(core_error(&error));
     }
+    let desktop = Arc::new(ShellDesktop::new(Arc::clone(&core), desktop_settings));
+    desktop.start_workers();
+    let update = UpdateController::start(updater, settings.update, settings.network);
+    Ok(AppInner {
+        core,
+        player,
+        windows_player,
+        desktop,
+        update,
+        mobile: None,
+    })
 }
 
 /// Resolves the default download folder (`Downloads` inside the user profile)

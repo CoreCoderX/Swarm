@@ -26,6 +26,10 @@ use crate::clock::{Clock, LocalTime, ManualClock, Weekday};
 use crate::error::CoreError;
 use crate::events::{CoreEvent, RemovalReason};
 use crate::goals::{SeedGoal, SeedGoalAction};
+use crate::mobile::{
+    LOW_STORAGE_THRESHOLD_BYTES, MobileConditions, MobileSettings, TransferBlocker,
+    transfer_blockers,
+};
 use crate::queue::QueueLimits;
 use crate::scheduler::{DaySet, SpeedSchedule};
 use crate::settings::{
@@ -3098,6 +3102,286 @@ async fn kill_switch_pauses_active_torrents_and_resumes_when_interface_returns()
         .await
         .expect("disable kill switch");
     core.resume(h0).await.expect("resume after disable");
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn mobile_gate_pauses_active_torrents_and_resumes_after_unblock() {
+    let (engine, store, clock, log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    core.set_queue_limits(QueueLimits::new(1, 1))
+        .await
+        .expect("queue limits");
+    let (h0, _snap0) = add_torrent(&core, 0, "alpha", false).await;
+    let (h1, snap1) = add_torrent(&core, 1, "beta", false).await;
+    assert_eq!(snap1.state, TorrentState::Queued);
+    assert_eq!(core.transfer_blockers().await.expect("blockers"), vec![]);
+
+    let settings = core
+        .set_mobile_settings(MobileSettings {
+            wifi_only: true,
+            battery_aware: true,
+        })
+        .await
+        .expect("mobile settings");
+    assert!(settings.mobile.wifi_only && settings.mobile.battery_aware);
+    // Default conditions fail closed: metered, discharging, unknown battery.
+    let blocked = core.snapshot(h0).await.expect("h0");
+    assert_eq!(blocked.state, TorrentState::Paused);
+    assert_eq!(
+        engine.stats_of(h0).map(|stats| stats.state),
+        Some(TorrentState::Paused)
+    );
+    assert_eq!(
+        core.transfer_blockers().await.expect("blockers"),
+        vec![TransferBlocker::WifiOnly, TransferBlocker::Battery]
+    );
+    let errors = core
+        .set_transfer_conditions(MobileConditions::default())
+        .await;
+    assert_eq!(
+        errors.expect("default conditions"),
+        vec![TransferBlocker::WifiOnly, TransferBlocker::Battery]
+    );
+
+    // A torrent added while gated stays paused and is not started.
+    let (h2, added) = add_torrent(&core, 2, "gamma", false).await;
+    assert_eq!(added.state, TorrentState::Paused);
+    log.clear();
+    core.sample().await.expect("gated sample");
+    assert!(
+        !log.entries()
+            .iter()
+            .any(|entry| entry.starts_with("engine.resume:")),
+        "no torrent starts while gated"
+    );
+
+    // Battery-aware allows traffic once charging; Wi-Fi-only still blocks.
+    let charging = MobileConditions {
+        metered: true,
+        charging: true,
+        battery_percent: Some(10),
+        battery_saver: false,
+        available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 2),
+    };
+    assert_eq!(
+        core.set_transfer_conditions(charging)
+            .await
+            .expect("charging"),
+        vec![TransferBlocker::WifiOnly]
+    );
+    assert_eq!(
+        core.snapshot(h0).await.expect("h0").state,
+        TorrentState::Paused
+    );
+
+    // Unmetered + charging clears every blocker and resumes the active slot.
+    clock.advance_ms(300);
+    let clear = MobileConditions {
+        metered: false,
+        ..charging
+    };
+    assert_eq!(
+        core.set_transfer_conditions(clear).await.expect("clear"),
+        vec![]
+    );
+    let listed = core.list().await.expect("list");
+    let state_of = |hash: InfoHash| {
+        listed
+            .iter()
+            .find(|snapshot| snapshot.info_hash == hash)
+            .map(|snapshot| snapshot.state)
+    };
+    assert_eq!(state_of(h0), Some(TorrentState::Downloading));
+    assert_eq!(state_of(h1), Some(TorrentState::Queued));
+    assert_eq!(state_of(h2), Some(TorrentState::Queued));
+    assert_eq!(
+        engine.stats_of(h0).map(|stats| stats.state),
+        Some(TorrentState::Downloading)
+    );
+
+    // Low storage blocks even with both mobile toggles off, and a user pause
+    // during the gate stays paused after storage recovers.
+    core.set_mobile_settings(MobileSettings::default())
+        .await
+        .expect("clear mobile toggles");
+    let low_storage = MobileConditions {
+        available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES - 1),
+        ..clear
+    };
+    assert_eq!(
+        core.set_transfer_conditions(low_storage)
+            .await
+            .expect("low storage"),
+        vec![TransferBlocker::LowStorage]
+    );
+    assert_eq!(
+        engine.stats_of(h0).map(|stats| stats.state),
+        Some(TorrentState::Paused)
+    );
+    core.pause(h0).await.expect("pause during gate");
+    clock.advance_ms(300);
+    assert_eq!(
+        core.set_transfer_conditions(clear)
+            .await
+            .expect("storage recovered"),
+        vec![]
+    );
+    assert_eq!(
+        core.snapshot(h0).await.expect("h0").state,
+        TorrentState::Paused
+    );
+    let promoted = core.snapshot(h1).await.expect("h1");
+    assert_eq!(promoted.state, TorrentState::Downloading);
+    assert_eq!(
+        engine.stats_of(h1).map(|stats| stats.state),
+        Some(TorrentState::Downloading)
+    );
+
+    // Persisted mobile settings are restored on restart.
+    let reloaded = SettingsService::new()
+        .load(store.as_ref())
+        .await
+        .expect("reload settings");
+    assert_eq!(reloaded.mobile, MobileSettings::default());
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn mobile_settings_validate_and_round_trip_through_store() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    let saved = core
+        .set_mobile_settings(MobileSettings {
+            wifi_only: true,
+            battery_aware: false,
+        })
+        .await
+        .expect("save mobile");
+    assert_eq!(
+        saved.mobile,
+        MobileSettings {
+            wifi_only: true,
+            battery_aware: false
+        }
+    );
+    let raw = store
+        .get_setting(crate::settings::SETTING_MOBILE_KEY)
+        .await
+        .expect("stored mobile setting")
+        .expect("mobile setting exists");
+    assert!(raw.contains("\"wifiOnly\":true"));
+    let loaded = SettingsService::new()
+        .load(store.as_ref())
+        .await
+        .expect("load settings");
+    assert_eq!(loaded.mobile, saved.mobile);
+    assert_eq!(
+        transfer_blockers(&loaded.mobile, &MobileConditions::default()),
+        vec![TransferBlocker::WifiOnly]
+    );
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn pause_all_and_resume_all_toggle_every_torrent_and_clear_failures() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    core.set_queue_limits(QueueLimits::new(1, 1))
+        .await
+        .expect("queue limits");
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let (h1, _) = add_torrent(&core, 1, "beta", false).await;
+    let paused = core.pause_all().await.expect("pause all");
+    assert!(
+        paused
+            .iter()
+            .all(|snapshot| snapshot.state == TorrentState::Paused)
+    );
+    assert_eq!(
+        engine.stats_of(h0).map(|stats| stats.state),
+        Some(TorrentState::Paused)
+    );
+    assert_eq!(
+        engine.stats_of(h1).map(|stats| stats.state),
+        Some(TorrentState::Paused)
+    );
+    let resumed = core.resume_all().await.expect("resume all");
+    let state_of = |snapshots: &[super::TorrentSnapshot], hash: InfoHash| {
+        snapshots
+            .iter()
+            .find(|snapshot| snapshot.info_hash == hash)
+            .map(|snapshot| snapshot.state)
+    };
+    assert_eq!(state_of(&resumed, h0), Some(TorrentState::Downloading));
+    assert_eq!(state_of(&resumed, h1), Some(TorrentState::Queued));
+    core.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn transfer_work_tracks_desired_slots_visible_states_and_speeds() {
+    let (engine, store, clock, _log) = harness(8, 0).await;
+    let (core, _report) = start_core(&engine, &store, &clock).await;
+    core.set_queue_limits(QueueLimits::new(1, 1))
+        .await
+        .expect("queue limits");
+    let (h0, _) = add_torrent(&core, 0, "alpha", false).await;
+    let (h1, _) = add_torrent(&core, 1, "beta", false).await;
+    let mut active = downloading(512);
+    active.download_speed_bps = Rate::new(1_000);
+    active.upload_speed_bps = Rate::new(250);
+    assert!(engine.set_stats(h0, active));
+    core.sample().await.expect("sample speeds");
+
+    let work = core.transfer_work().await.expect("work");
+    assert_eq!(work.desired_active, 2);
+    assert_eq!(work.downloading, 1);
+    assert_eq!(work.queued, 1);
+    assert_eq!(work.seeding, 0);
+    assert_eq!(work.paused, 0);
+    assert_eq!(work.download_bps, Rate::new(1_000));
+    assert_eq!(work.upload_bps, Rate::new(250));
+
+    // The gate reports every torrent paused but desired work stays visible,
+    // so the shell keeps the foreground service alive while waiting.
+    core.set_mobile_settings(MobileSettings {
+        wifi_only: true,
+        battery_aware: false,
+    })
+    .await
+    .expect("wifi only");
+    let gated = core.transfer_work().await.expect("gated work");
+    assert_eq!(gated.desired_active, 2);
+    assert_eq!(gated.downloading, 0);
+    assert_eq!(gated.queued, 0);
+    assert_eq!(gated.paused, 2);
+
+    // A user pause during the gate removes that torrent from desired work.
+    core.pause(h0).await.expect("pause during gate");
+    let paused_one = core.transfer_work().await.expect("paused work");
+    assert_eq!(paused_one.desired_active, 1);
+    assert_eq!(paused_one.paused, 2);
+
+    // Clearing the gate resumes only the torrent that still wants work.
+    let clear = MobileConditions {
+        metered: false,
+        charging: true,
+        battery_percent: Some(80),
+        battery_saver: false,
+        available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 4),
+    };
+    core.set_transfer_conditions(clear)
+        .await
+        .expect("clear conditions");
+    let resumed = core.transfer_work().await.expect("resumed work");
+    assert_eq!(resumed.desired_active, 1);
+    assert_eq!(resumed.downloading, 1);
+    assert_eq!(resumed.paused, 1);
+    assert_eq!(
+        core.snapshot(h1).await.expect("h1").state,
+        TorrentState::Downloading
+    );
     core.shutdown().await.expect("shutdown");
 }
 

@@ -24,6 +24,7 @@
 pub mod about;
 pub mod desktop;
 mod event;
+pub mod mobile;
 pub mod playback;
 pub mod sample;
 pub mod search;
@@ -39,6 +40,16 @@ pub use desktop::{
     desktop_to_dto, render_notification, validate_external_source, validate_shell_labels,
 };
 pub use event::EventEnvelope;
+pub use mobile::{
+    CODE_MOBILE_PERMISSION_FAILED, CODE_MOBILE_UNAVAILABLE, CODE_MOBILE_UNSUPPORTED,
+    MESSAGE_MOBILE_PERMISSION_FAILED, MESSAGE_MOBILE_UNAVAILABLE, MESSAGE_MOBILE_UNSUPPORTED,
+    MobileBatteryDto, MobileBlockerDto, MobileForegroundDto, MobileNetworkDto, MobilePermissionDto,
+    MobilePermissionStateDto, MobilePermissionsDto, MobileSettingsDto, MobileStatusDto,
+    MobileStorageDto, MobileTransportDto, RULE_MOBILE_CONTROLLER, RULE_MOBILE_NOT_ANDROID,
+    RULE_MOBILE_PERMISSION_BUSY, RULE_MOBILE_PERMISSION_REJECTED, RULE_MOBILE_PLATFORM,
+    blocker_to_dto, mobile_permission_failed, mobile_settings_from_dto, mobile_settings_to_dto,
+    mobile_unavailable, mobile_unsupported,
+};
 pub use playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, CODE_PLAYBACK_EXTERNAL_REJECTED,
     CODE_PLAYBACK_NOT_ACTIVE, CODE_PLAYBACK_PLAYER_FAILED, CODE_PLAYBACK_STREAM_FAILED,

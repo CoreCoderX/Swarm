@@ -23,6 +23,9 @@ import {
   type ExternalSourceEvent_Serialize,
   type GlobalStatsDto,
   type LabelDto,
+  type MobilePermissionDto,
+  type MobileSettingsDto_Deserialize,
+  type MobileStatusDto_Serialize,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type PeerDto_Serialize,
@@ -89,6 +92,23 @@ export type {
   ExternalSourceEvent_Serialize,
   GlobalStatsDto,
   LabelDto,
+  MobileBatteryDto,
+  MobileBatteryDto_Serialize,
+  MobileBlockerDto,
+  MobileForegroundDto,
+  MobileNetworkDto,
+  MobilePermissionDto,
+  MobilePermissionStateDto,
+  MobilePermissionsDto,
+  MobileSettingsDto,
+  MobileSettingsDto_Deserialize,
+  MobileSettingsDto_Serialize,
+  MobileStatusDto,
+  MobileStatusDto_Deserialize,
+  MobileStatusDto_Serialize,
+  MobileStorageDto,
+  MobileStorageDto_Serialize,
+  MobileTransportDto,
   NetworkSettingsDto_Deserialize,
   PathsSettingsDto_Deserialize,
   PeerDto,
@@ -553,6 +573,23 @@ export function setWatchSettings(watch: WatchSettingsDto_Deserialize): Promise<S
 /** Persists desktop shell preferences and reconciles the OS login item. */
 export function setDesktopSettings(desktop: DesktopSettingsDto): Promise<SettingsDto> {
   return normalized(() => commands.settingsSetDesktop(desktop));
+}
+
+/** Persists mobile transfer restriction preferences. */
+export function setMobileSettings(mobile: MobileSettingsDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetMobile(mobile));
+}
+
+/** Returns live Android platform status, or a benign unsupported status elsewhere. */
+export function getMobileStatus(): Promise<MobileStatusDto_Serialize> {
+  return normalized(() => commands.mobileStatus());
+}
+
+/** Requests an Android runtime permission and returns the updated status. */
+export function requestMobilePermission(
+  permission: MobilePermissionDto,
+): Promise<MobileStatusDto_Serialize> {
+  return normalized(() => commands.mobileRequestPermission(permission));
 }
 
 /** Persists update preferences and applies them to the update controller. */

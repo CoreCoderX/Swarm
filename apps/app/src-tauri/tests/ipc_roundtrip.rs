@@ -19,6 +19,7 @@ use swarm_app_lib::update::{
 };
 use swarm_core::{NetworkSettings, UpdateChannel};
 use swarm_ipc::desktop::{DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto};
+use swarm_ipc::mobile::{MobileSettingsDto, MobileStatusDto};
 use swarm_ipc::search::{SearchProviderInfoDto, SearchSettingsDto};
 use swarm_ipc::torrent::{
     CoreSnapshotDto, CoreStreamEvent, GlobalStatsDto, SettingsDto, TorrentDto,
@@ -119,6 +120,16 @@ fn build_mock_app_with_state(
 fn shutdown(app: &tauri::App<MockRuntime>) {
     let state = app.state::<AppState>();
     tauri::async_runtime::block_on(state.shutdown());
+}
+
+#[allow(clippy::expect_used)]
+fn desktop(state: &AppState) -> Arc<swarm_app_lib::desktop::ShellDesktop> {
+    tauri::async_runtime::block_on(state.desktop()).expect("desktop state ready")
+}
+
+#[allow(clippy::expect_used)]
+fn core(state: &AppState) -> Arc<swarm_core::Core> {
+    tauri::async_runtime::block_on(state.core()).expect("core state ready")
 }
 
 #[derive(Default)]
@@ -272,7 +283,7 @@ fn desktop_settings_round_trip_and_autostart_reconciliation() {
     let tray = Arc::new(FakeTray::default());
     let autostart_seam: Arc<dyn AutostartController> = autostart.clone();
     let tray_seam: Arc<dyn TrayController> = tray.clone();
-    state.desktop().install_seams(DesktopSeams {
+    desktop(&state).install_seams(DesktopSeams {
         autostart: Some(autostart_seam),
         tray: Some(tray_seam),
         ..DesktopSeams::default()
@@ -324,7 +335,7 @@ fn desktop_autostart_failure_is_typed_and_preserves_settings() {
     let autostart = Arc::new(FakeAutostart::with_enabled(false));
     autostart.fail_enable("os_error");
     let seam: Arc<dyn AutostartController> = autostart.clone();
-    state.desktop().install_seams(DesktopSeams {
+    desktop(&state).install_seams(DesktopSeams {
         autostart: Some(seam),
         ..DesktopSeams::default()
     });
@@ -364,11 +375,11 @@ fn desktop_autostart_rolls_back_when_core_persistence_fails() {
     let state = app.state::<AppState>();
     let autostart = Arc::new(FakeAutostart::with_enabled(false));
     let seam: Arc<dyn AutostartController> = autostart.clone();
-    state.desktop().install_seams(DesktopSeams {
+    desktop(&state).install_seams(DesktopSeams {
         autostart: Some(seam),
         ..DesktopSeams::default()
     });
-    tauri::async_runtime::block_on(state.core().shutdown()).expect("core shutdown");
+    tauri::async_runtime::block_on(core(&state).shutdown()).expect("core shutdown");
 
     let error = invoke(
         &window,
@@ -397,7 +408,7 @@ fn desktop_labels_validate_apply_to_tray_and_gate_hide_on_close() {
     let notifier = Arc::new(FakeNotifier::default());
     let tray_seam: Arc<dyn TrayController> = tray.clone();
     let notifier_seam: Arc<dyn Notifier> = notifier;
-    state.desktop().install_seams(DesktopSeams {
+    desktop(&state).install_seams(DesktopSeams {
         tray: Some(tray_seam),
         notifier: Some(notifier_seam),
         ..DesktopSeams::default()
@@ -431,7 +442,7 @@ fn desktop_labels_validate_apply_to_tray_and_gate_hide_on_close() {
         }),
     )
     .expect("desktop settings saved without touching autostart");
-    assert!(!state.desktop().should_hide_on_close());
+    assert!(!desktop(&state).should_hide_on_close());
 
     let labels = ShellLabelsDto {
         tray_tooltip: "Swarm".to_owned(),
@@ -446,10 +457,10 @@ fn desktop_labels_validate_apply_to_tray_and_gate_hide_on_close() {
     let recorded = tray.applied.lock().expect("tray lock").clone();
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded.first(), Some(&labels));
-    assert!(state.desktop().should_hide_on_close());
+    assert!(desktop(&state).should_hide_on_close());
 
-    state.desktop().mark_quitting();
-    assert!(!state.desktop().should_hide_on_close());
+    desktop(&state).mark_quitting();
+    assert!(!desktop(&state).should_hide_on_close());
 
     shutdown(&app);
 }
@@ -477,7 +488,7 @@ fn external_sources_snapshot_and_stream_magnets_and_torrent_files() {
     let raw_magnet = |hash: &str| format!("magnet:?xt=urn:btih:{hash}");
 
     // Queued before the UI subscribes; unsupported schemes are ignored.
-    state.desktop().ingest_external_args_with_cwd(
+    desktop(&state).ingest_external_args_with_cwd(
         &[
             raw_magnet(&first_hash),
             "https://ignored.example/a.torrent".to_owned(),
@@ -511,9 +522,7 @@ fn external_sources_snapshot_and_stream_magnets_and_torrent_files() {
 
     // A magnet opened while the UI is subscribed is streamed immediately.
     let second_hash = "cd".repeat(20);
-    state
-        .desktop()
-        .ingest_external_args_with_cwd(&[raw_magnet(&second_hash)], None);
+    desktop(&state).ingest_external_args_with_cwd(&[raw_magnet(&second_hash)], None);
     let events = wait_for_events(&captured, 2);
     let (callback_id, index, raw) = events.get(1).expect("magnet event captured");
     assert_eq!((*callback_id, *index), (61, 1));
@@ -530,9 +539,7 @@ fn external_sources_snapshot_and_stream_magnets_and_torrent_files() {
     let torrent_path = dir.path().join("opened.torrent");
     std::fs::write(&torrent_path, [0xde_u8, 0xad, 0xbe, 0xef]).expect("write torrent file");
     let torrent_arg = torrent_path.to_string_lossy().into_owned();
-    state
-        .desktop()
-        .ingest_external_args_with_cwd(&[torrent_arg], None);
+    desktop(&state).ingest_external_args_with_cwd(&[torrent_arg], None);
     let events = wait_for_events(&captured, 3);
     let (callback_id, index, raw) = events.get(2).expect("file event captured");
     assert_eq!((*callback_id, *index), (61, 2));
@@ -1489,6 +1496,55 @@ fn update_settings_stream_and_fail_closed_commands_through_real_state() {
         panic!("third update event must be a status update");
     };
     assert_eq!(status.phase, UpdatePhaseDto::Disabled);
+
+    shutdown(&app);
+}
+
+#[test]
+fn mobile_settings_status_and_permission_commands_fail_closed_on_desktop() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+
+    let settings: SettingsDto =
+        serde_json::from_value(invoke(&window, "settings_get", json!({})).expect("settings"))
+            .expect("typed settings");
+    assert_eq!(settings.mobile, MobileSettingsDto::default());
+
+    let status: MobileStatusDto =
+        serde_json::from_value(invoke(&window, "mobile_status", json!({})).expect("status"))
+            .expect("typed mobile status");
+    assert_eq!(status, MobileStatusDto::unsupported());
+
+    let error = invoke(
+        &window,
+        "mobile_request_permission",
+        json!({ "permission": "notifications" }),
+    )
+    .expect_err("permission request is Android-only");
+    assert_eq!(json_str(&error, "/code"), "mobile_unsupported");
+    assert_eq!(json_str(&error, "/message_key"), "error.mobile.unsupported");
+    assert_eq!(json_str(&error, "/details/rule"), "not_android");
+
+    let updated: SettingsDto = serde_json::from_value(
+        invoke(
+            &window,
+            "settings_set_mobile",
+            json!({ "mobile": { "wifiOnly": true, "batteryAware": true } }),
+        )
+        .expect("mobile settings saved"),
+    )
+    .expect("typed settings");
+    assert_eq!(
+        updated.mobile,
+        MobileSettingsDto {
+            wifi_only: true,
+            battery_aware: true,
+        }
+    );
+
+    let reloaded: SettingsDto =
+        serde_json::from_value(invoke(&window, "settings_get", json!({})).expect("reloaded"))
+            .expect("typed settings");
+    assert_eq!(reloaded.mobile, updated.mobile);
 
     shutdown(&app);
 }

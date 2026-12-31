@@ -31,6 +31,7 @@ use swarm_engine::{
 use swarm_store::StoreError;
 
 use crate::desktop::{DesktopSettingsDto, desktop_to_dto};
+use crate::mobile::{MobileSettingsDto, mobile_settings_to_dto};
 use crate::playback::playback_core_error;
 use crate::search::{SearchSettingsDto, search_core_error, search_settings_to_dto};
 use crate::update::{UpdateSettingsDto, update_settings_to_dto};
@@ -623,6 +624,8 @@ pub struct SettingsDto {
     pub desktop: DesktopSettingsDto,
     /// Application update preferences.
     pub update: UpdateSettingsDto,
+    /// Mobile transfer restriction preferences.
+    pub mobile: MobileSettingsDto,
 }
 
 /// Label with its usage count.
@@ -1285,6 +1288,7 @@ pub fn settings_to_dto(settings: &AppSettings) -> SettingsDto {
         search: search_settings_to_dto(&settings.search),
         desktop: desktop_to_dto(&settings.desktop),
         update: update_settings_to_dto(&settings.update),
+        mobile: mobile_settings_to_dto(&settings.mobile),
     }
 }
 
@@ -1487,6 +1491,33 @@ mod tests {
         assert_eq!(
             desktop
                 .and_then(|value| value.get("hideToTrayOnClose"))
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn settings_dto_includes_mobile_preferences() {
+        let settings = AppSettings {
+            mobile: swarm_core::MobileSettings {
+                wifi_only: true,
+                battery_aware: true,
+            },
+            ..AppSettings::default()
+        };
+        let dto = settings_to_dto(&settings);
+        assert!(dto.mobile.wifi_only);
+        assert!(dto.mobile.battery_aware);
+        let json = serde_json::to_value(&dto).expect("serialize settings dto");
+        assert_eq!(
+            json.get("mobile")
+                .and_then(|value| value.get("wifiOnly"))
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            json.get("mobile")
+                .and_then(|value| value.get("batteryAware"))
                 .and_then(serde_json::Value::as_bool),
             Some(true)
         );

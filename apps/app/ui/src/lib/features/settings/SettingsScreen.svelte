@@ -11,6 +11,7 @@
   import ConnectionSection from "#lib/features/settings/ConnectionSection.svelte";
   import DesktopSection from "#lib/features/settings/DesktopSection.svelte";
   import LabelsSection from "#lib/features/settings/LabelsSection.svelte";
+  import MobileSection from "#lib/features/settings/MobileSection.svelte";
   import PathsSection from "#lib/features/settings/PathsSection.svelte";
   import QueueSection from "#lib/features/settings/QueueSection.svelte";
   import SearchSection from "#lib/features/settings/SearchSection.svelte";
@@ -100,6 +101,7 @@
       <PathsSection {store} paths={store.settings.paths} watch={store.settings.watch} />
       <AppearanceSection {store} />
       <DesktopSection {store} {platform} />
+      <MobileSection {store} {platform} />
       <UpdateSection {store} />
       <SearchSection {store} search={store.settings.search} />
       <AdvancedSection {store} advanced={store.settings.advanced} />

@@ -349,6 +349,14 @@ export const commands = {
 	 */
 	settingsSetUpdate: (update: UpdateSettingsDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_update", { update }, options),
 	/**
+	 * Persists mobile transfer restriction preferences.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns validation or persistence error envelopes.
+	 */
+	settingsSetMobile: (mobile: MobileSettingsDto_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto_Serialize>("settings_set_mobile", { mobile }, options),
+	/**
 	 * Returns the current update status.
 	 * 
 	 * # Errors
@@ -399,6 +407,26 @@ export const commands = {
 	 * explanatory note.
 	 */
 	appPlatform: (options?: InvokeOptions) => __TAURI_INVOKE<AppPlatformDto>("app_platform", undefined, options),
+	/**
+	 * Returns live Android platform status, or a benign unsupported status on
+	 * other platforms.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the mobile controller error envelope when the controller is stopped
+	 * or startup failed.
+	 */
+	mobileStatus: (options?: InvokeOptions) => __TAURI_INVOKE<MobileStatusDto_Serialize>("mobile_status", undefined, options),
+	/**
+	 * Requests an Android runtime permission and returns the updated status.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `mobile_unsupported` on non-Android platforms,
+	 * `mobile_permission_failed` when the request is already in progress or the
+	 * platform rejects it, or the mobile controller error envelope.
+	 */
+	mobileRequestPermission: (permission: MobilePermissionDto, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatusDto_Serialize>("mobile_request_permission", { permission }, options),
 	/**
 	 * Returns the application version and bundled third-party license notices.
 	 * 
@@ -1080,6 +1108,201 @@ export type LabelDto = {
 	/**  Number of torrents carrying this label. */
 	count: number,
 };
+
+/**  Battery facts reported to the mobile settings screen. */
+export type MobileBatteryDto = MobileBatteryDto_Serialize | MobileBatteryDto_Deserialize;
+
+/**  Battery facts reported to the mobile settings screen. */
+export type MobileBatteryDto_Deserialize = {
+	/**  Battery percentage (`0..=100`), or `null` when unknown. */
+	percent?: number | null,
+	/**  Whether the device is charging. */
+	charging: boolean,
+	/**  Whether the system battery saver is enabled. */
+	saver: boolean,
+};
+
+/**  Battery facts reported to the mobile settings screen. */
+export type MobileBatteryDto_Serialize = {
+	/**  Battery percentage (`0..=100`), or `null` when unknown. */
+	percent: number | null,
+	/**  Whether the device is charging. */
+	charging: boolean,
+	/**  Whether the system battery saver is enabled. */
+	saver: boolean,
+};
+
+/**  Reason active transfers are held back on a mobile device. */
+export type MobileBlockerDto = 
+/**  Wi-Fi-only is enabled and the active network is metered. */
+"wifi_only" | 
+/**  Battery-aware is enabled and the battery condition disallows traffic. */
+"battery" | 
+/**  Free storage is below the low-storage threshold. */
+"low_storage" | 
+/**
+ *  A blocker introduced by a newer core; clients should show a generic
+ *  restriction message.
+ */
+"other";
+
+/**  Foreground-service facts reported to the mobile settings screen. */
+export type MobileForegroundDto = {
+	/**  Whether the transfer foreground service is running. */
+	running: boolean,
+	/**  Whether the notification currently offers Resume instead of Pause. */
+	paused: boolean,
+	/**  Last lifecycle action token. */
+	lastAction: string,
+	/**  Whether the system reported that the `dataSync` budget was exhausted. */
+	timedOut: boolean,
+	/**  Last foreground-start failure recorded by the service, empty when none. */
+	lastStartError: string,
+};
+
+/**  Network facts reported to the mobile settings screen. */
+export type MobileNetworkDto = {
+	/**  Whether the active network reports internet connectivity. */
+	connected: boolean,
+	/**  Whether the active network is metered. */
+	metered: boolean,
+	/**  Primary transport of the active network. */
+	transport: MobileTransportDto,
+};
+
+/**  Runtime permission the UI can request on Android. */
+export type MobilePermissionDto = 
+/**  Post notifications (`POST_NOTIFICATIONS`, Android 13+). */
+"notifications" | 
+/**  Access the local network (`ACCESS_LOCAL_NETWORK`, Android 17+). */
+"local_network";
+
+/**  State of one runtime permission as reported by Android. */
+export type MobilePermissionStateDto = 
+/**  The permission is granted. */
+"granted" | 
+/**  The permission was permanently denied. */
+"denied" | 
+/**  The user can be prompted. */
+"prompt" | 
+/**  The user can be prompted and a rationale should be shown. */
+"prompt-with-rationale" | 
+/**  The state is unknown or not applicable on this API level. */
+"unknown";
+
+/**  Runtime permission states reported to the mobile settings screen. */
+export type MobilePermissionsDto = {
+	/**  Notification permission state. */
+	notifications: MobilePermissionStateDto,
+	/**  Local-network permission state. */
+	localNetwork: MobilePermissionStateDto,
+};
+
+/**  Persisted mobile transfer restriction preferences DTO. */
+export type MobileSettingsDto = MobileSettingsDto_Serialize | MobileSettingsDto_Deserialize;
+
+/**  Persisted mobile transfer restriction preferences DTO. */
+export type MobileSettingsDto_Deserialize = {
+	/**  Pause transfers while the active network is metered. */
+	wifiOnly?: boolean,
+	/**
+	 *  Pause transfers while discharging below the battery threshold, during
+	 *  battery saver, or when the battery level is unknown.
+	 */
+	batteryAware?: boolean,
+};
+
+/**  Persisted mobile transfer restriction preferences DTO. */
+export type MobileSettingsDto_Serialize = {
+	/**  Pause transfers while the active network is metered. */
+	wifiOnly: boolean,
+	/**
+	 *  Pause transfers while discharging below the battery threshold, during
+	 *  battery saver, or when the battery level is unknown.
+	 */
+	batteryAware: boolean,
+};
+
+/**  Complete mobile platform status returned by `mobile_status`. */
+export type MobileStatusDto = MobileStatusDto_Serialize | MobileStatusDto_Deserialize;
+
+/**  Complete mobile platform status returned by `mobile_status`. */
+export type MobileStatusDto_Deserialize = {
+	/**  Whether the running platform is Android with mobile controls. */
+	supported: boolean,
+	/**  Transfer restrictions currently holding active transfers back. */
+	blockers: MobileBlockerDto[],
+	/**  Active network facts. */
+	network: MobileNetworkDto,
+	/**  Battery facts. */
+	battery: MobileBatteryDto_Deserialize,
+	/**  Download-volume storage facts. */
+	storage: MobileStorageDto_Deserialize,
+	/**  Runtime permission states. */
+	permissions: MobilePermissionsDto,
+	/**  Foreground-service facts. */
+	foreground: MobileForegroundDto,
+};
+
+/**  Complete mobile platform status returned by `mobile_status`. */
+export type MobileStatusDto_Serialize = {
+	/**  Whether the running platform is Android with mobile controls. */
+	supported: boolean,
+	/**  Transfer restrictions currently holding active transfers back. */
+	blockers: MobileBlockerDto[],
+	/**  Active network facts. */
+	network: MobileNetworkDto,
+	/**  Battery facts. */
+	battery: MobileBatteryDto_Serialize,
+	/**  Download-volume storage facts. */
+	storage: MobileStorageDto_Serialize,
+	/**  Runtime permission states. */
+	permissions: MobilePermissionsDto,
+	/**  Foreground-service facts. */
+	foreground: MobileForegroundDto,
+};
+
+/**  Storage facts reported to the mobile settings screen. */
+export type MobileStorageDto = MobileStorageDto_Serialize | MobileStorageDto_Deserialize;
+
+/**  Storage facts reported to the mobile settings screen. */
+export type MobileStorageDto_Deserialize = {
+	/**  Free bytes on the download volume, when known. */
+	availableBytes?: number | null,
+	/**  Whether free storage is below the low-storage threshold. */
+	low: boolean,
+	/**  Free-space threshold below which transfers are held back. */
+	thresholdBytes: number,
+};
+
+/**  Storage facts reported to the mobile settings screen. */
+export type MobileStorageDto_Serialize = {
+	/**  Free bytes on the download volume, when known. */
+	availableBytes: number | null,
+	/**  Whether free storage is below the low-storage threshold. */
+	low: boolean,
+	/**  Free-space threshold below which transfers are held back. */
+	thresholdBytes: number,
+};
+
+/**  Primary network transport of the active mobile connection. */
+export type MobileTransportDto = 
+/**  No active network. */
+"none" | 
+/**  Wi-Fi. */
+"wifi" | 
+/**  Cellular. */
+"cellular" | 
+/**  Ethernet. */
+"ethernet" | 
+/**  A VPN transport. */
+"vpn" | 
+/**  Bluetooth tethering. */
+"bluetooth" | 
+/**  USB tethering. */
+"usb" | 
+/**  Any other transport. */
+"other";
 
 /**  Network, BitTorrent, proxy, and interface binding settings DTO. */
 export type NetworkSettingsDto = NetworkSettingsDto_Serialize | NetworkSettingsDto_Deserialize;
@@ -1986,6 +2209,8 @@ export type SettingsDto_Deserialize = {
 	desktop: DesktopSettingsDto,
 	/**  Application update preferences. */
 	update: UpdateSettingsDto,
+	/**  Mobile transfer restriction preferences. */
+	mobile: MobileSettingsDto_Deserialize,
 };
 
 /**  Complete settings DTO returned by every settings command. */
@@ -2014,6 +2239,8 @@ export type SettingsDto_Serialize = {
 	desktop: DesktopSettingsDto,
 	/**  Application update preferences. */
 	update: UpdateSettingsDto,
+	/**  Mobile transfer restriction preferences. */
+	mobile: MobileSettingsDto_Serialize,
 };
 
 /**

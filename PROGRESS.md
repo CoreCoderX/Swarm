@@ -2697,3 +2697,63 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: wait for CI green on this status commit, update PR #7 and merge it
   through GitHub, then create the Phase 7 branch and start T7.1.
+
+## 2026-12-31 20:06 — T7.1 Android platform plugin — Needs human verification
+- Last job done: implemented T7.1 across `swarm-core`, `swarm-ipc`,
+  `tauri-plugin-platform-android`, `swarm-app`, and the Settings UI: mobile
+  transfer gate persisted as `settings.mobile.v1` (Wi-Fi-only, battery-aware,
+  256 MiB low-storage floor; fail-closed defaults), structured localized
+  foreground-service notifications with Pause/Resume/Stop actions and 5 s
+  speed-update throttling, 1 s controller tick with 2 s condition / 5 s
+  permission refresh, `NetworkCallback` network facts, conditional partial
+  wake and Wi-Fi locks, Android Keystore AES-256-GCM `SecretStore` with no
+  plaintext fallback, external-to-internal storage fallback, runtime
+  permission aliases and serialized requests, deferred Android bootstrap with
+  logcat token-only error reporting, and the user-initiated job evaluation
+  (rejected for transfer work in v0.2). Added `settings_set_mobile`,
+  `mobile_status`, and `mobile_request_permission` (72 commands total),
+  regenerated bindings, Settings -> Mobile UI with live status/blockers and
+  permission prompts, desktop unsupported/mock parity, tests, and docs.
+- Files: `crates/swarm-core/src/{mobile.rs,core.rs,settings.rs,lib.rs}`,
+  `crates/swarm-ipc/src/{mobile.rs,lib.rs,torrent.rs}`,
+  `plugins/platform-android/{Cargo.toml,src/lib.rs,src/model.rs,android/...}`,
+  `apps/app/src-tauri/src/{mobile.rs,state.rs,ipc.rs,lib.rs,desktop/platform.rs,update.rs}`,
+  `apps/app/ui/src/lib/features/settings/MobileSection.svelte`,
+  `apps/app/ui/src/lib/ipc/{index.ts,mock.ts,errors.ts,bindings.ts}`,
+  `apps/app/ui/src/lib/state/settings.svelte.ts`,
+  `apps/app/ui/src/lib/i18n/messages.ts`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `CHANGELOG.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; targeted `cargo clippy -p
+  swarm-core -p swarm-ipc -p tauri-plugin-platform-android -p swarm-app
+  --all-targets --all-features -j 2 -- -D warnings` exit 0; `cargo test -p
+  swarm-core -p swarm-ipc -p tauri-plugin-platform-android --all-features -j 2`
+  exit 0 (`swarm-core` 102 unit + 1 `phase3_e2e`, `swarm-ipc` 52,
+  `tauri-plugin-platform-android` 14); `cargo test -p swarm-app
+  --all-features -j 2` exit 0 (61 lib + 18 `ipc_roundtrip`); `just
+  bindings-check` exit 0; `just hygiene` OK (421 files); `just secrets` OK
+  (557 files); `just licenses-check` OK (6 JS packages, report 577424 bytes);
+  `just sbom-check` deterministic (744493 bytes); `just deny` exit 0
+  (advisories/bans/licenses/sources ok); `just audit` exit 0 (5 allowed
+  warnings); UI on final UI files: `pnpm typecheck` 0 errors/warnings,
+  `pnpm test` 33 files / 303 passed, `pnpm lint` exit 0, Prettier check OK,
+  production UI build OK (30 files, no mock IPC markers); `tauri android build
+  --debug --target x86_64 --apk` exit 0 producing `app-universal-debug.apk`
+  (799,849,716 bytes).
+- Not verified: on-device/emulator runtime of the T7.1 features — foreground
+  service lifecycle and notification actions, runtime permission prompts and
+  API 37 `ACCESS_LOCAL_NETWORK`, Keystore encrypt/decrypt, wake/Wi-Fi lock
+  hold/release and battery drain, storage fallback, 6 h service timeout, and
+  mobile transfer gating in a live engine; physical Android devices; on-device
+  API 37 behavior (no API 37 system image installed). Residual earlier NHV
+  items (macOS/Linux runtime/installers/Flatpak, MSI, live signed updater
+  H5/H6, OS signing, manual screen readers, visual toast, magnet default user
+  choice, GPLv3 source offer) remain open. T7.2–T7.4 are not started; the
+  Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.1; `AGENTS.md` §0/§3/§5/§6/§12/§16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`; local Kotlin
+  and Rust sources listed above; `justfile`.
+- Commit: this commit.
+- Next: T7.2 mobile UX (compact layouts, bottom navigation, sheets, predictive
+  back, share-sheet and `magnet:` intent handling, edge-to-edge, dynamic color,
+  on-screen Android subtitle cues over Media3).

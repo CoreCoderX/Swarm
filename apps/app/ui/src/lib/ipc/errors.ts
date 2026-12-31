@@ -41,6 +41,9 @@ const KNOWN_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   "error.playback.player_failed": "error.playback.player_failed",
   "error.playback.external_launch_failed": "error.playback.external_launch_failed",
   "error.desktop.autostart_failed": "error.desktop.autostart_failed",
+  "error.mobile.unsupported": "error.mobile.unsupported",
+  "error.mobile.permission_failed": "error.mobile.permission_failed",
+  "error.mobile.unavailable": "error.mobile.unavailable",
   "error.update.unconfigured": "error.update.unconfigured",
   "error.update.disabled": "error.update.disabled",
   "error.update.unsupported": "error.update.unsupported",
@@ -146,6 +149,16 @@ const FIELD_RULE_MESSAGE_KEYS: Readonly<Record<string, Readonly<Record<string, M
   },
 };
 
+/**
+ * Code-specific rule overrides for rules whose generic wording belongs to a
+ * different subsystem (the update `busy` rule also covers permission prompts).
+ */
+const CODE_RULE_MESSAGE_KEYS: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
+  mobile_permission_failed: {
+    busy: "error.mobile.permission_busy",
+  },
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -214,7 +227,8 @@ export function describeError(error: unknown): string {
   if (rule !== undefined) {
     const field = normalized.details.field;
     const fieldKey = field === undefined ? undefined : FIELD_RULE_MESSAGE_KEYS[field]?.[rule];
-    const key = fieldKey ?? RULE_MESSAGE_KEYS[rule];
+    const codeKey = CODE_RULE_MESSAGE_KEYS[normalized.code]?.[rule];
+    const key = codeKey ?? fieldKey ?? RULE_MESSAGE_KEYS[rule];
     if (key !== undefined) {
       return t(key);
     }

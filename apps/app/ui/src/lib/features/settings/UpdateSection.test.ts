@@ -83,6 +83,7 @@ function settingsFixture(update: UpdateSettingsDto): SettingsDto {
       torznabUrl: null,
     },
     desktop: { startOnLogin: false, hideToTrayOnClose: false },
+    mobile: { wifiOnly: false, batteryAware: false },
     update,
   };
 }

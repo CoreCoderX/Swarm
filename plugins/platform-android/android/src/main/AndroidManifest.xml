@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Normal permission used to read the active network transport. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Partial wake lock and Wi-Fi lock (WifiLock requires WAKE_LOCK; no
+         CHANGE_WIFI_STATE is needed because the radio state is not changed). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Runtime local-network permission enforced for apps targeting Android 17
          (API 37) and above. It is inlined into the merged application manifest. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
