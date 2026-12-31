@@ -3287,3 +3287,34 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: run remaining feasible Phase 7 gate checks and clean build caches;
   ask the owner to confirm `Swarm / dev.swarm.client / 0.1.0` and H5/H6 before
   any T7.4 release work.
+
+## 2027-01-01 05:29 - Phase 7 T7.3 gate checks and build-cache cleanup (T7.3 Needs human verification)
+
+- Last job done: ran the feasible T7.3 gate checks on the committed branch
+  (`4e8873c`) and cleaned build caches/artifacts. `cargo fmt --check` clean;
+  `cargo test -p swarm-core --lib -j 2` (105 passed), `swarm-ipc` (53),
+  `tauri-plugin-platform-android` (22), and `swarm-app` (70) all passed;
+  `cargo clippy -p swarm-core -p swarm-ipc -p tauri-plugin-platform-android -p
+  swarm-app --all-targets -j 2 -- -D warnings` clean; `just bindings-check`,
+  `just hygiene`, `just secrets`, `just licenses-check`, `just sbom-check`,
+  `cargo deny check`, and `cargo audit` (exit 0, 5 allowed warnings) passed;
+  `just ui-format-check`, `ui-tokens-check`, `ui-lint`, `ui-typecheck`, and
+  `ui-test` (346 tests) passed; Gradle
+  `:tauri-plugin-platform-android:testDebugUnitTest --offline --no-daemon`
+  reported BUILD SUCCESSFUL (up-to-date).
+- Cleanup: removed `target/` (61.91 GiB: debug 51.44, release 2.84,
+  x86_64-linux-android 7.63), `gen/android` app/build and other Gradle, UI,
+  and SBOM build directories (64.05 GiB total removed; volume free space rose
+  from 77.50 GiB to 133.14 GiB, +55.64 GiB); stopped leftover Gradle/Kotlin
+  daemons and the adb server; preserved `%LOCALAPPDATA%\dev.swarm.client\EBWebView`.
+- Not verified / blocked: physical-device low-storage, Doze, process-death,
+  permission, and Media3 behavior; green GitHub Actions runs for the new
+  `android` smoke steps and `android-size` job; full multi-ABI signed AAB/APK
+  sizes and T7.4 release work pending H5/H6 decisions and owner confirmation of
+  `Swarm / dev.swarm.client / 0.1.0`. T7.3 is **Needs human verification**;
+  T7.4 remains Not started; Phase 7 gate is pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 9/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md` 21; `docs/security/threat-model.md`.
+- Commit: this commit.
+- Next: await owner confirmation of the app identity and H5/H6 decisions
+  before any T7.4 work.
