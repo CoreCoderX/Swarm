@@ -93,9 +93,12 @@ const MIN_PIECE_LENGTH = 16 * 1024;
 const MAX_PIECE_LENGTH = 32 * 1024 * 1024;
 const DEFAULT_DOWNLOAD_ROOT = "/home/demo/Downloads";
 const MOCK_TORRENT_MARKER = "swarm-created-torrent";
-const SYNTHETIC_STEP = 32;
 const HISTORY_LIMIT = 60;
 const TICK_MS = 1000;
+const MAX_DELTA_CHUNK_BYTES = 64 * 1024;
+const ENVELOPE_OVERHEAD_BYTES = 512;
+const MAX_VIEWPORT_HASHES = 256;
+const HIDDEN_TICK_BUDGET = 32;
 const SEARCH_QUERY_MAX_CHARS = 128;
 const SEARCH_API_KEY_MAX_BYTES = 1024;
 const SEARCH_PROVIDER_URL_MAX_BYTES = 2048;
@@ -203,6 +206,19 @@ interface Subscriber {
   readonly last: Map<string, string>;
 }
 
+interface DeltaRow {
+  readonly row: TorrentDto_Serialize;
+  readonly json: string;
+  readonly cost: number;
+}
+
+interface ChangedRow {
+  readonly hash: string;
+  readonly row: TorrentDto_Serialize;
+  json: string | null;
+  cost: number;
+}
+
 interface PlaybackSubscriber {
   readonly channel: Channel<EventEnvelope<PlaybackStreamEvent_Serialize>>;
   seq: number;
@@ -276,6 +292,17 @@ interface ValidatedPlaybackReport {
 
 function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).length;
+}
+
+// Mirrors `same_structural_fields` in `apps/app/src-tauri/src/core_stream.rs`.
+// Hidden rows only compare these fields; statistics-only changes wait until
+// the row enters the viewport.
+function ensureDeltaJson(entry: ChangedRow): string {
+  if (entry.json === null) {
+    entry.json = JSON.stringify(entry.row);
+    entry.cost = utf8ByteLength(entry.json) + 1;
+  }
+  return entry.json;
 }
 
 function asciiLower(value: string): string {
@@ -1304,9 +1331,15 @@ class MockBackend {
   private readonly torrents = new Map<string, MockTorrentRecord>();
   private order: string[] = [];
   private readonly subscribers: Subscriber[] = [];
+  private viewport: Set<string> | null = null;
+  private readonly dirty = new Set<string>();
+  private readonly removedDirty = new Set<string>();
+  // Hashes whose structural fields changed since the last broadcast. Stats
+  // ticks only touch the statistics fields, so hidden rows stay suppressed
+  // without re-serializing every changed row to compare baselines.
+  private readonly structuralDirty = new Set<string>();
   private readonly labelCanonical = new Map<string, string>();
   private readonly globalHistory: SpeedPointDto[] = [];
-  private readonly syntheticCount: number;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private readonly recheckUntilTick = new Map<string, number>();
   private tickCount = 0;
@@ -1332,7 +1365,6 @@ class MockBackend {
     const params = new URLSearchParams(scope ?? "");
     const requested = Number(params.get("syntheticTorrents") ?? "0");
     const count = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 5000) : 0;
-    this.syntheticCount = count;
     if (count > 0) {
       this.seedSynthetic(count);
     }
@@ -1347,6 +1379,8 @@ class MockBackend {
     switch (cmd) {
       case "core_subscribe":
         return this.coreSubscribe(body);
+      case "core_set_viewport":
+        return this.coreSetViewport(body["infoHashes"]);
       case "core_stats":
         return this.coreStats();
       case "torrent_list":
@@ -1537,37 +1571,71 @@ class MockBackend {
     return snapshot;
   }
 
-  private broadcast(): void {
+  private coreSetViewport(raw: unknown): null {
+    if (!Array.isArray(raw)) {
+      fail("info_hashes", "invalid");
+    }
+    const items: unknown[] = raw;
+    if (items.length > MAX_VIEWPORT_HASHES) {
+      fail("info_hashes", "too_many");
+    }
+    const next = new Set<string>();
+    for (const item of items) {
+      if (typeof item !== "string") {
+        fail("info_hash", "invalid");
+      }
+      next.add(this.parseHash(item));
+    }
+    const unchanged =
+      this.viewport !== null &&
+      this.viewport.size === next.size &&
+      [...next].every((hash) => this.viewport?.has(hash) === true);
+    this.viewport = next;
+    if (!unchanged) {
+      this.catchUpViewport();
+    }
+    return null;
+  }
+
+  private catchUpViewport(): void {
     if (this.subscribers.length === 0) {
       return;
     }
-    this.syncPositions();
-    const rows = this.listDtos();
-    const current = new Map<string, string>();
-    for (const row of rows) {
-      current.set(row.infoHash, JSON.stringify(row));
-    }
     for (const subscriber of this.subscribers) {
-      const upserted: TorrentDto_Serialize[] = [];
-      const removed: string[] = [];
-      const present = new Set<string>();
-      for (const row of rows) {
-        present.add(row.infoHash);
-        if (subscriber.last.get(row.infoHash) !== current.get(row.infoHash)) {
-          upserted.push(row);
+      const upserted: DeltaRow[] = [];
+      for (const hash of this.order) {
+        if (this.viewport !== null && !this.viewport.has(hash)) {
+          continue;
         }
-      }
-      for (const hash of subscriber.last.keys()) {
-        if (!present.has(hash)) {
-          removed.push(hash);
+        const record = this.torrents.get(hash);
+        if (record === undefined) {
+          continue;
         }
-      }
-      if (upserted.length === 0 && removed.length === 0) {
-        continue;
-      }
-      subscriber.last.clear();
-      for (const [hash, json] of current) {
+        const json = JSON.stringify(record.dto);
+        if (subscriber.last.get(hash) === json) {
+          continue;
+        }
         subscriber.last.set(hash, json);
+        upserted.push({ row: record.dto, json, cost: utf8ByteLength(json) + 1 });
+      }
+      if (upserted.length > 0) {
+        this.deliverDeltas(subscriber, [], upserted);
+      }
+    }
+  }
+
+  private deliverDeltas(
+    subscriber: Subscriber,
+    removed: readonly string[],
+    upserted: readonly DeltaRow[],
+  ): void {
+    const itemBudget = MAX_DELTA_CHUNK_BYTES - ENVELOPE_OVERHEAD_BYTES;
+    let batchRemoved: string[] = [];
+    let batchUpserted: TorrentDto_Serialize[] = [];
+    let used = 0;
+    const flush = (): void => {
+      if (batchRemoved.length === 0 && batchUpserted.length === 0) {
+        return;
       }
       subscriber.seq += 1;
       const envelope: EventEnvelope<CoreStreamEvent_Serialize> = {
@@ -1577,13 +1645,95 @@ class MockBackend {
         payload: {
           type: "delta",
           delta: {
-            upserted: cloneJson(upserted),
-            removed: [...removed],
+            upserted: batchUpserted,
+            removed: batchRemoved,
           },
         },
       };
       deliver(subscriber.channel, subscriber.seq - 1, envelope);
+      batchRemoved = [];
+      batchUpserted = [];
+      used = 0;
+    };
+    for (const hash of removed) {
+      const cost = utf8ByteLength(hash) + 3;
+      if ((batchRemoved.length > 0 || batchUpserted.length > 0) && used + cost > itemBudget) {
+        flush();
+      }
+      batchRemoved.push(hash);
+      used += cost;
     }
+    for (const entry of upserted) {
+      if ((batchRemoved.length > 0 || batchUpserted.length > 0) && used + entry.cost > itemBudget) {
+        flush();
+      }
+      batchUpserted.push(JSON.parse(entry.json) as TorrentDto_Serialize);
+      used += entry.cost;
+    }
+    flush();
+  }
+
+  private broadcast(): void {
+    this.syncPositions();
+    if (this.subscribers.length === 0) {
+      this.dirty.clear();
+      this.removedDirty.clear();
+      this.structuralDirty.clear();
+      return;
+    }
+    if (this.dirty.size === 0 && this.removedDirty.size === 0) {
+      return;
+    }
+    // Queue order is the authoritative row order; walking it avoids sorting
+    // the changed set on every tick.
+    const changed: ChangedRow[] = [];
+    for (const hash of this.order) {
+      if (!this.dirty.has(hash)) {
+        continue;
+      }
+      const record = this.torrents.get(hash);
+      if (record === undefined) {
+        continue;
+      }
+      changed.push({ hash, row: record.dto, json: null, cost: 0 });
+    }
+    const removedHashes = [...this.removedDirty];
+    this.dirty.clear();
+    this.removedDirty.clear();
+
+    for (const subscriber of this.subscribers) {
+      const removed: string[] = [];
+      for (const hash of removedHashes) {
+        if (subscriber.last.has(hash)) {
+          removed.push(hash);
+          subscriber.last.delete(hash);
+        }
+      }
+      const upserted: DeltaRow[] = [];
+      for (const entry of changed) {
+        const { hash, row } = entry;
+        const baseline = subscriber.last.get(hash);
+        const visible = this.viewport === null || this.viewport.has(hash);
+        let send: boolean;
+        if (baseline === undefined) {
+          send = true;
+        } else if (visible) {
+          send = ensureDeltaJson(entry) !== baseline;
+        } else {
+          send = this.structuralDirty.has(hash);
+        }
+        if (!send) {
+          continue;
+        }
+        const json = ensureDeltaJson(entry);
+        subscriber.last.set(hash, json);
+        upserted.push({ row, json, cost: entry.cost });
+      }
+      if (removed.length > 0 || upserted.length > 0) {
+        this.deliverDeltas(subscriber, removed, upserted);
+      }
+    }
+    this.structuralDirty.clear();
   }
 
   // --- Playback -----------------------------------------------------------
@@ -2515,7 +2665,7 @@ class MockBackend {
   }
 
   private listDtos(): TorrentDto_Serialize[] {
-    this.syncPositions();
+    this.syncPositions(false);
     const rows: TorrentDto_Serialize[] = [];
     for (const hash of this.order) {
       const record = this.torrents.get(hash);
@@ -2547,11 +2697,15 @@ class MockBackend {
     return cloneJson(this.record(rawHash).dto);
   }
 
-  private syncPositions(): void {
+  private syncPositions(markChanged = true): void {
     this.order.forEach((hash, index) => {
       const record = this.torrents.get(hash);
-      if (record !== undefined) {
+      if (record !== undefined && record.dto.queuePosition !== index) {
         record.dto.queuePosition = index;
+        if (markChanged) {
+          this.dirty.add(hash);
+          this.structuralDirty.add(hash);
+        }
       }
     });
   }
@@ -2567,6 +2721,7 @@ class MockBackend {
         : null;
     const complete = total > 0 && dto.progressBytes >= total;
     dto.finished = complete;
+    this.dirty.add(dto.infoHash);
   }
 
   private resolveSource(
@@ -2775,7 +2930,6 @@ class MockBackend {
       .filter((file) => file.selected)
       .reduce((sum, file) => sum + file.length, 0);
     const numeric = Number.parseInt(seed.infoHash.slice(0, 4), 16);
-    const synthetic = this.syntheticCount > 0;
     const speedBase = 2 * MIB + (numeric % 4) * 256 * KIB;
     const now = Date.now();
     const record: MockTorrentRecord = {
@@ -2809,10 +2963,10 @@ class MockBackend {
       speedBase,
       webSeedUrls: [],
     };
-    void synthetic;
     this.torrents.set(seed.infoHash, record);
     this.order.push(seed.infoHash);
     this.syncPositions();
+    this.dirty.add(seed.infoHash);
     this.ensureTicker();
     this.broadcast();
     return cloneJson(record.dto);
@@ -2854,6 +3008,7 @@ class MockBackend {
       dto.uploadSpeedBps = 0;
       this.recheckUntilTick.set(dto.infoHash, this.tickCount + 2);
     }
+    this.structuralDirty.add(dto.infoHash);
     this.refreshDerived(record);
     this.broadcast();
     return cloneJson(dto);
@@ -2870,6 +3025,9 @@ class MockBackend {
     this.torrents.delete(record.dto.infoHash);
     this.recheckUntilTick.delete(record.dto.infoHash);
     this.order = this.order.filter((hash) => hash !== record.dto.infoHash);
+    this.dirty.delete(record.dto.infoHash);
+    this.structuralDirty.delete(record.dto.infoHash);
+    this.removedDirty.add(record.dto.infoHash);
     this.syncPositions();
     this.broadcast();
     return null;
@@ -2892,6 +3050,7 @@ class MockBackend {
       .reduce((sum, file) => sum + file.length, 0);
     record.dto.totalBytes = total;
     record.dto.progressBytes = Math.min(record.dto.progressBytes, total);
+    this.structuralDirty.add(record.dto.infoHash);
     this.refreshDerived(record);
   }
 
@@ -2923,6 +3082,7 @@ class MockBackend {
       .reduce((sum, file) => sum + file.length, 0);
     record.dto.totalBytes = total;
     record.dto.progressBytes = Math.min(record.dto.progressBytes, total);
+    this.structuralDirty.add(record.dto.infoHash);
     this.refreshDerived(record);
     this.broadcast();
     return cloneJson(record.dto);
@@ -2963,6 +3123,8 @@ class MockBackend {
         ? null
         : { downloadBps: limits.downloadBps, uploadBps: limits.uploadBps };
     }
+    this.dirty.add(record.dto.infoHash);
+    this.structuralDirty.add(record.dto.infoHash);
     this.broadcast();
     return cloneJson(record.dto);
   }
@@ -2971,6 +3133,8 @@ class MockBackend {
     const record = this.record(rawHash);
     record.dto.seedGoal = goal === null ? cloneJson(this.settings.seeding) : validateSeedGoal(goal);
     record.dto.seedGoalReached = false;
+    this.dirty.add(record.dto.infoHash);
+    this.structuralDirty.add(record.dto.infoHash);
     this.broadcast();
     return cloneJson(record.dto);
   }
@@ -3010,6 +3174,8 @@ class MockBackend {
       }
     }
     record.dto.labels = [...deduped.values()].sort(compareLabels);
+    this.dirty.add(record.dto.infoHash);
+    this.structuralDirty.add(record.dto.infoHash);
     this.broadcast();
     return cloneJson(record.dto);
   }
@@ -3037,6 +3203,8 @@ class MockBackend {
       const filtered = record.dto.labels.filter((label) => label.toLowerCase() !== key);
       if (filtered.length !== record.dto.labels.length) {
         record.dto.labels = filtered;
+        this.dirty.add(record.dto.infoHash);
+        this.structuralDirty.add(record.dto.infoHash);
         changed = true;
       }
     }
@@ -3925,9 +4093,8 @@ class MockBackend {
   // --- Stats and simulation ----------------------------------------------
 
   private coreStats(): GlobalStatsDto {
-    const rows = this.listDtos();
     if (this.globalHistory.length === 0) {
-      this.pushGlobalStatsPoint(rows);
+      this.pushGlobalStatsPoint();
     }
     let downloading = 0;
     let seeding = 0;
@@ -3937,7 +4104,8 @@ class MockBackend {
     let uploadBps = 0;
     let downloadedBytes = 0;
     let uploadedBytes = 0;
-    for (const row of rows) {
+    for (const record of this.torrents.values()) {
+      const row = record.dto;
       if (row.state === "downloading") {
         downloading += 1;
       } else if (row.state === "seeding") {
@@ -3957,7 +4125,7 @@ class MockBackend {
       uploadBps,
       downloadedBytes,
       uploadedBytes,
-      torrentCount: rows.length,
+      torrentCount: this.torrents.size,
       downloading,
       seeding,
       paused,
@@ -3966,12 +4134,12 @@ class MockBackend {
     };
   }
 
-  private pushGlobalStatsPoint(rows: TorrentDto_Serialize[]): void {
+  private pushGlobalStatsPoint(): void {
     let downloadBps = 0;
     let uploadBps = 0;
-    for (const row of rows) {
-      downloadBps += row.downloadSpeedBps;
-      uploadBps += row.uploadSpeedBps;
+    for (const record of this.torrents.values()) {
+      downloadBps += record.dto.downloadSpeedBps;
+      uploadBps += record.dto.uploadSpeedBps;
     }
     this.globalHistory.push({ atMs: Date.now(), downloadBps, uploadBps });
     if (this.globalHistory.length > HISTORY_LIMIT) {
@@ -4080,43 +4248,44 @@ class MockBackend {
 
   private tick(): void {
     this.tickCount += 1;
-    let changed = false;
-    const syntheticHashes =
-      this.syntheticCount > 0
-        ? this.order.filter((hash) => this.torrents.get(hash)?.synthetic === true)
-        : [];
-    if (syntheticHashes.length > 0) {
-      const start = (this.tickCount * SYNTHETIC_STEP) % syntheticHashes.length;
-      for (let offset = 0; offset < Math.min(SYNTHETIC_STEP, syntheticHashes.length); offset += 1) {
-        const hash = syntheticHashes[(start + offset) % syntheticHashes.length];
-        if (hash === undefined) {
-          continue;
+    // With a viewport report only visible rows and a bounded rotating slice of
+    // hidden rows advance each tick. Hidden rows are deferred by the stream
+    // protocol anyway, and touching thousands of simulated records on the UI
+    // thread would distort the frame timings this mock exists to serve.
+    const viewport = this.viewport;
+    const hiddenStride = Math.max(1, Math.ceil(this.order.length / HIDDEN_TICK_BUDGET));
+    const hiddenOffset = (this.tickCount * 7) % hiddenStride;
+    for (let index = 0; index < this.order.length; index += 1) {
+      const hash = this.order[index];
+      if (hash === undefined) {
+        continue;
+      }
+      if (viewport !== null && !viewport.has(hash) && index % hiddenStride !== hiddenOffset) {
+        continue;
+      }
+      const record = this.torrents.get(hash);
+      if (record === undefined || !record.synthetic) {
+        continue;
+      }
+      const dto = record.dto;
+      if (dto.state === "downloading") {
+        const wave = 0.7 + ((this.tickCount + index) % 7) * 0.08;
+        dto.downloadSpeedBps = Math.round(record.speedBase * wave);
+        dto.uploadSpeedBps = Math.round(dto.uploadSpeedBps * 0.9 + 32 * KIB * 0.1);
+        const advanced = Math.min(dto.totalBytes - dto.progressBytes, dto.downloadSpeedBps);
+        dto.progressBytes += advanced;
+        dto.downloadedBytes += advanced;
+        dto.uploadedBytes += dto.uploadSpeedBps;
+        if (dto.progressBytes >= dto.totalBytes) {
+          dto.state = "seeding";
+          dto.downloadSpeedBps = 0;
+          this.structuralDirty.add(hash);
         }
-        const record = this.torrents.get(hash);
-        if (record === undefined) {
-          continue;
-        }
-        const dto = record.dto;
-        if (dto.state === "downloading") {
-          const wave = 0.7 + ((this.tickCount + offset) % 7) * 0.08;
-          dto.downloadSpeedBps = Math.round(record.speedBase * wave);
-          dto.uploadSpeedBps = Math.round(dto.uploadSpeedBps * 0.9 + 32 * KIB * 0.1);
-          const advanced = Math.min(dto.totalBytes - dto.progressBytes, dto.downloadSpeedBps);
-          dto.progressBytes += advanced;
-          dto.downloadedBytes += advanced;
-          dto.uploadedBytes += dto.uploadSpeedBps;
-          if (dto.progressBytes >= dto.totalBytes) {
-            dto.state = "seeding";
-            dto.downloadSpeedBps = 0;
-          }
-          this.refreshDerived(record);
-          changed = true;
-        } else if (dto.state === "seeding") {
-          dto.uploadSpeedBps = Math.round((96 + ((this.tickCount + offset) % 9) * 24) * KIB);
-          dto.uploadedBytes += dto.uploadSpeedBps;
-          this.refreshDerived(record);
-          changed = true;
-        }
+        this.refreshDerived(record);
+      } else if (dto.state === "seeding") {
+        dto.uploadSpeedBps = Math.round((96 + ((this.tickCount + index) % 9) * 24) * KIB);
+        dto.uploadedBytes += dto.uploadSpeedBps;
+        this.refreshDerived(record);
       }
     }
     for (const record of this.torrents.values()) {
@@ -4133,8 +4302,8 @@ class MockBackend {
         dto.downloadSpeedBps = complete ? 0 : record.speedBase;
         dto.uploadSpeedBps = complete ? 128 * KIB : 64 * KIB;
         this.recheckUntilTick.delete(dto.infoHash);
+        this.structuralDirty.add(dto.infoHash);
         this.refreshDerived(record);
-        changed = true;
       } else if (dto.state === "downloading") {
         const advanced = Math.min(
           Math.max(0, dto.totalBytes - dto.progressBytes),
@@ -4147,20 +4316,17 @@ class MockBackend {
           dto.state = "seeding";
           dto.downloadSpeedBps = 0;
           dto.uploadSpeedBps = 128 * KIB;
+          this.structuralDirty.add(dto.infoHash);
         }
         this.refreshDerived(record);
-        changed = true;
       } else if (dto.state === "seeding") {
         dto.uploadedBytes += dto.uploadSpeedBps;
         this.refreshDerived(record);
-        changed = true;
       }
     }
-    if (changed) {
-      this.broadcast();
-    }
+    this.broadcast();
     this.tickPlayback();
-    this.pushGlobalStatsPoint(this.listDtos());
+    this.pushGlobalStatsPoint();
   }
 }
 

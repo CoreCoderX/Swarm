@@ -11,7 +11,7 @@ use std::sync::Arc;
 use swarm_core::{
     Core, CoreError, CoreOptions, DesktopSettings, SystemClock, engine_config_from_settings,
 };
-use swarm_domain::AppError;
+use swarm_domain::{AppError, InfoHash};
 use swarm_engine::{LibrqbitEngine, TorrentEngine};
 use swarm_ipc::torrent::core_error;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -19,10 +19,53 @@ use swarm_store::DesktopSecretStore;
 use swarm_store::{SecretStore, SqliteStore, Store};
 use tauri_plugin_player_android::Player;
 use tauri_plugin_player_windows::WindowsPlayer;
+use tokio::sync::watch;
 use tracing::warn;
 
 use crate::desktop::ShellDesktop;
 use crate::update::{UnsupportedBackend, UpdateBackend, UpdateController};
+
+/// Last client viewport reported over IPC.
+///
+/// `None` means every row (before the UI reports its first viewport). The
+/// forwarder uses this to limit statistics updates to visible rows while still
+/// forwarding structural changes for the full list.
+pub struct ViewportState {
+    sender: watch::Sender<Option<Arc<[InfoHash]>>>,
+}
+
+impl ViewportState {
+    /// Creates a state with the all-rows default.
+    #[must_use]
+    pub fn new() -> Self {
+        let (sender, _receiver) = watch::channel(None);
+        Self { sender }
+    }
+
+    /// Stores a validated viewport, notifying subscribers only on change.
+    pub fn set(&self, hashes: Option<Arc<[InfoHash]>>) {
+        self.sender.send_if_modified(|current| {
+            if current.as_deref() == hashes.as_deref() {
+                false
+            } else {
+                *current = hashes;
+                true
+            }
+        });
+    }
+
+    /// Subscribes to viewport changes for one stream forwarder.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<Option<Arc<[InfoHash]>>> {
+        self.sender.subscribe()
+    }
+}
+
+impl Default for ViewportState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Shared state managed by Tauri and cloned into commands.
 pub struct AppState {
@@ -32,6 +75,7 @@ pub struct AppState {
     windows_player: Option<Arc<WindowsPlayer>>,
     desktop: Arc<ShellDesktop>,
     update: Arc<UpdateController>,
+    viewport: ViewportState,
 }
 
 impl AppState {
@@ -176,6 +220,7 @@ impl AppState {
                     windows_player,
                     desktop,
                     update,
+                    viewport: ViewportState::new(),
                 })
             }
             Err(error) => {
@@ -205,6 +250,7 @@ impl AppState {
             windows_player: None,
             desktop,
             update,
+            viewport: ViewportState::new(),
         }
     }
 
@@ -233,6 +279,12 @@ impl AppState {
     #[must_use]
     pub fn update(&self) -> &Arc<UpdateController> {
         &self.update
+    }
+
+    /// Returns the shared torrent viewport state.
+    #[must_use]
+    pub fn viewport(&self) -> &ViewportState {
+        &self.viewport
     }
 
     /// Returns the native player plugin handle when this platform injected one.

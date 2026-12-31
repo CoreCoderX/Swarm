@@ -194,7 +194,11 @@ is the only crate that imports `librqbit`; its public API is expressed in
   codes `update_unconfigured`, `update_disabled`, `update_unsupported`,
   `update_check_failed`, `update_download_failed`, `update_install_failed`,
   `update_cancelled`, `update_busy`, and `update_not_ready` with
-  `error.update.*` message keys and short rule tokens only.
+  `error.update.*` message keys and short rule tokens only. Phase 6 T6.4 adds
+  `core_set_viewport` (69 registered commands in total), which accepts at most
+  256 viewport info hashes, validates and deduplicates them, and stores the
+  rendered row set (plus selected rows and open overlays) so the core stream
+  can scope statistics deltas to visible rows (ADR-0024).
 - **Events** (Rust → UI): streaming commands take a per-call
   `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
   domain streams. The envelope is
@@ -211,7 +215,15 @@ is the only crate that imports `librqbit`; its public API is expressed in
   next authoritative list, and the UI projection requests a fresh subscription
   on sequence gaps or reconnect. State transitions are emitted immediately;
   stats are coalesced by the core to at most 4 Hz; no per-piece or per-packet
-  events are sent (TASK.md §3.3).
+  events are sent (TASK.md §3.3). Since T6.4 (ADR-0024), each subscription
+  keeps the authoritative rows and the last row sent to the subscriber:
+  statistics deltas are limited to the reported viewport (the UI reports the
+  rendered table range plus selected rows and open overlays; hidden rows catch
+  up when they enter the viewport), structural changes are still sent for
+  every row, and delta envelopes are split at 64 KiB preserving order.
+  `CoreEvent::StatsUpdated` carries a shared `Arc<[TorrentStatsSnapshot]>`;
+  `TorrentsChanged` and other non-statistics core events force an
+  authoritative refresh.
 - **Snapshot + delta rules:** the first message is a snapshot (`seq = 1`) that
   replaces the projection. A delta applies only while the projection is
   current and its `seq` is exactly `lastSeq + 1`. A snapshot with a higher
@@ -338,7 +350,9 @@ ADR-0019, and ADR-0020.
   `testing`).
 - Events: state transitions, completion, removal, and speed-limit changes are
   emitted immediately; `StatsUpdated` batches all managed torrents at most once
-  per 250 ms (≤ 4 Hz) and suppresses unchanged snapshots. `TorrentCompleted`
+  per 250 ms (≤ 4 Hz), shares one `Arc<[TorrentStatsSnapshot]>` across
+  subscribers, and suppresses unchanged snapshots; structural mutations also
+  emit `TorrentsChanged { at_ms }` (T6.4, ADR-0024). `TorrentCompleted`
   carries the configured completion actions for the platform shell to execute
   and fires once per torrent, before a goal-driven `TorrentRemoved` in the same
   sample.
@@ -1011,3 +1025,82 @@ target_os = "linux"))`), not for Android.
   Real signed update checks/downloads/installs, endpoint hosting, channel
   manifests, and tamper verification require H5/H6 provisioning and remain
   **Needs human verification**.
+
+## 18. Phase 6 performance pass T6.4 (ADR-0024)
+
+- **Viewport-scoped statistics deltas:** `core_set_viewport(info_hashes)` (IPC,
+  69 registered commands in total) accepts at most 256 info hashes, validates
+  each hash and deduplicates case-insensitively in order, and stores the
+  rendered row set plus selected rows/open overlays in a `watch` channel
+  (`ViewportState`). An empty list is a valid viewport distinct from the
+  default all-rows behavior before the first report. Invalid input returns the
+  stable `invalid_request` envelope with short `info_hashes`/`too_many` or
+  `info_hashes`/`invalid` tokens.
+- **Core stream cache and forwarder (`apps/app/src-tauri/src/core_stream.rs`):**
+  each subscription keeps the authoritative rows/hashes and the last row sent
+  to that subscriber (`sent: BTreeMap<InfoHash, TorrentDto>`). Statistics-only
+  deltas are emitted only for viewport rows whose cached row differs from the
+  sent baseline; hidden rows catch up when they scroll into view. Structural
+  changes (`TorrentsChanged` and other non-statistics core events) broadcast for
+  every row, with hidden rows limited to structural field changes, so queue
+  order, filters, and selection stay correct. `chunk_delta` reserves 512 bytes
+  of envelope overhead, measures serialized rows and removed hashes, and splits
+  batches at `MAX_DELTA_CHUNK_BYTES = 64 KiB` preserving order; an oversized
+  individual row is isolated, never truncated. Statistics flushes are
+  coalesced at 250 ms; lagged receivers and failed `apply_stats` calls trigger
+  an authoritative `core.list()` refresh.
+- **Core and DTO:** `CoreEvent::StatsUpdated.stats` is an
+  `Arc<[TorrentStatsSnapshot]>` built once per 250 ms sample and shared across
+  subscribers; unchanged snapshots are suppressed. Structural mutations emit
+  `CoreEvent::TorrentsChanged { at_ms }`. `apply_torrent_stats` updates only the
+  statistics-derived DTO fields while preserving structural fields, with a test
+  proving equivalence to a fresh snapshot conversion.
+- **UI:** `DataTable` reports its visible data-row range through
+  `onrangechange`; `TorrentsScreen` combines it with selected/details/label/remove
+  overlay rows and publishes it to `TorrentsStore`. The store normalizes without
+  reactive allocation, skips identical viewports, throttles to 250 ms, keeps one
+  invocation in flight with epoch-guarded stale-response handling, and resends
+  after a fresh snapshot. `applyTorrentEnvelope` uses an in-place fast path for
+  statistics-only deltas without removals or queue-position changes so untouched
+  row identities stay stable. The dev mock mirrors viewport tracking, hidden-row
+  statistics stride budget (32), structural dirty flags, catch-up on scroll,
+  and chunking.
+- **Measured budgets (Windows 11 shared host, release build; full method and
+  caveats in `docs/reviews/phase-6/README.md`):**
+  - cold start with 200 synthetic persisted torrents: wall 1.102-1.772 s with
+    CDP/Playwright attached (median 1.227 s), WebView page-to-ready 0.637-0.879 s;
+  - idle with 100/100 rows paused via IPC (detached CDP, ~10 s sample): app
+    process 40,349,696 bytes working set / 11,776,000 private (well under the
+    150 MB budget excluding WebView); total tree including 6 WebView2 processes
+    463,319,040 / 242,388,992 bytes (reported separately); total CPU 0.991% of
+    one core (app 0.14%, WebView2 0.85%); attached-CDP reference was 4.24%;
+  - Playwright performance suite on final code: 2,000-row scroll average
+    16.666 ms / p95 16.8 ms / max 16.8 ms (18 rows in DOM), statistics-frame
+    run average 16.666 ms / p95 16.7 ms / max 16.8 ms with 4 updates observed
+    (13 rows in DOM, `changedAfterBaseline=true`), search filter 35.6 ms
+    (budget <150 ms); all 50 Chromium E2E and 3 performance tests passed;
+  - Windows installer sizes versus T6.2 baseline: exe 30,612,480 vs 28,945,408
+    bytes (+5.76%), MSI 11,481,088 vs 10,817,536 bytes (+6.13%), NSIS 8,127,003
+    vs 7,775,374 bytes (+4.52%); all below the 10% regression threshold and
+    still excluding `libmpv-2.dll`.
+- **Tests and checks on final code:** `cargo fmt --all -- --check`; targeted
+  `cargo clippy -p swarm-core -p swarm-ipc -p swarm-app --all-targets
+--all-features -j 2 -- -D warnings`; `cargo test -p swarm-core -p swarm-ipc
+--all-features -j 2` (90 core + 1 integration + 45 IPC passed);
+  `cargo test -p swarm-app --all-features -j 2` (43 lib + 17 `ipc_roundtrip`
+  passed); bindings check (`coreSetViewport` present); hygiene OK (412 files);
+  secrets OK (547 files); `pnpm lint`; `pnpm typecheck` (0 errors/warnings);
+  `pnpm test` (`@swarm/ui` 13 files/172 tests, `@swarm/app/ui` 32 files/292
+  tests; 464 total); full `pnpm --dir apps/app/ui test:e2e` (50 Chromium + 3
+  performance passed); `just build` exit 0 with production-bundle check (30
+  files, no mock IPC markers). Full workspace `just check` and dependency
+  scans were not rerun on this slice per shared-machine limits; deny/audit/
+  license/SBOM inputs are unchanged since T6.3 (license report 577,424 bytes,
+  SBOM 744,374 bytes).
+- **Not verified / human steps:** mid-range-laptop and uninstrumented cold
+  start/idle measurements, real WebView frame pacing during Tauri IPC events,
+  byte-level IPC wire payload capture, macOS/Linux behavior, warm-swarm
+  first-frame ≤ 5 s and downloaded-range seek ≤ 2 s final-code benchmarks,
+  and Android battery/wake-lock limits (Phase 7) remain **Needs human
+  verification**; T6.1-T6.3 carry their own open items listed in
+  `docs/reviews/phase-6/README.md`.

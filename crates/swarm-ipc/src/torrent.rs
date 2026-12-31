@@ -25,7 +25,8 @@ use swarm_domain::{
     MESSAGE_TORRENT_NOT_FOUND, MagnetLink, RATIO_MAX_HUNDREDTHS, Ratio, TorrentState,
 };
 use swarm_engine::{
-    PeerConnectionKind, PeerState, TorrentFile as EngineTorrentFile, WebSeedSnapshot, WebSeedState,
+    PeerConnectionKind, PeerState, TorrentFile as EngineTorrentFile, TorrentStats, WebSeedSnapshot,
+    WebSeedState,
 };
 use swarm_store::StoreError;
 
@@ -709,21 +710,23 @@ pub enum CoreStreamEvent {
     },
 }
 
-/// Converts a core snapshot into its wire DTO.
-#[must_use]
+/// Applies a core state and statistics sample to an existing wire row.
+///
+/// Structural fields (name, queue position, labels, seeding goal, and rate
+/// limits) are left untouched so incremental stream updates do not rebuild
+/// fields that only change on an explicit mutation.
 #[allow(clippy::cast_precision_loss)]
-pub fn torrent_dto(snapshot: &TorrentSnapshot) -> TorrentDto {
-    let stats = &snapshot.stats;
-    let total = stats.total_bytes.get();
-    let progress_bytes = stats.progress_bytes.get();
+pub fn apply_torrent_stats(dto: &mut TorrentDto, state: TorrentState, sample: &TorrentStats) {
+    let total = sample.total_bytes.get();
+    let progress_bytes = sample.progress_bytes.get();
     let progress = if total == 0 {
         0.0
     } else {
         (progress_bytes as f64 / total as f64) * 100.0
     };
-    let ratio = f64::from(stats.ratio().hundredths()) / 100.0;
-    let download_speed = stats.download_speed_bps.get();
-    let eta_seconds = if snapshot.state == TorrentState::Downloading && download_speed > 0 {
+    let ratio = f64::from(sample.ratio().hundredths()) / 100.0;
+    let download_speed = sample.download_speed_bps.get();
+    let eta_seconds = if state == TorrentState::Downloading && download_speed > 0 {
         Some(
             total
                 .saturating_sub(progress_bytes)
@@ -732,23 +735,43 @@ pub fn torrent_dto(snapshot: &TorrentSnapshot) -> TorrentDto {
     } else {
         None
     };
-    TorrentDto {
+    let state_token = state.as_str();
+    if dto.state != state_token {
+        dto.state.clear();
+        dto.state.push_str(state_token);
+    }
+    dto.total_bytes = total;
+    dto.progress_bytes = progress_bytes;
+    dto.downloaded_bytes = sample.downloaded_bytes.get();
+    dto.uploaded_bytes = sample.uploaded_bytes.get();
+    dto.download_speed_bps = download_speed;
+    dto.upload_speed_bps = sample.upload_speed_bps.get();
+    dto.finished = sample.finished;
+    dto.progress = progress;
+    dto.ratio = ratio;
+    dto.eta_seconds = eta_seconds;
+}
+
+/// Converts a core snapshot into its wire DTO.
+#[must_use]
+pub fn torrent_dto(snapshot: &TorrentSnapshot) -> TorrentDto {
+    let mut dto = TorrentDto {
         info_hash: snapshot.info_hash.to_hex(),
         name: snapshot.name.clone(),
         output_folder: snapshot.output_folder.to_string_lossy().into_owned(),
         queue_position: snapshot.queue_position,
-        state: snapshot.state.as_str().to_owned(),
+        state: String::new(),
         force_start: snapshot.force_start,
-        total_bytes: total,
-        progress_bytes,
-        downloaded_bytes: stats.downloaded_bytes.get(),
-        uploaded_bytes: stats.uploaded_bytes.get(),
-        download_speed_bps: download_speed,
-        upload_speed_bps: stats.upload_speed_bps.get(),
-        finished: stats.finished,
-        progress,
-        ratio,
-        eta_seconds,
+        total_bytes: 0,
+        progress_bytes: 0,
+        downloaded_bytes: 0,
+        uploaded_bytes: 0,
+        download_speed_bps: 0,
+        upload_speed_bps: 0,
+        finished: false,
+        progress: 0.0,
+        ratio: 0.0,
+        eta_seconds: None,
         seed_goal: seed_goal_to_dto(&snapshot.seed_goal),
         seed_goal_reached: snapshot.seed_goal_reached,
         labels: snapshot.labels.clone(),
@@ -756,7 +779,9 @@ pub fn torrent_dto(snapshot: &TorrentSnapshot) -> TorrentDto {
         rate_limits: snapshot
             .rate_limits
             .map(|limits| speed_limits_to_dto(&limits)),
-    }
+    };
+    apply_torrent_stats(&mut dto, snapshot.state, &snapshot.stats);
+    dto
 }
 
 /// Converts an engine file entry into its wire DTO.
@@ -1339,6 +1364,18 @@ mod tests {
         assert_eq!(dto.seed_goal.action, "pause");
         let paused = torrent_dto(&snapshot(TorrentState::Paused, 4_000, 1_000, 4_000, 500));
         assert_eq!(paused.eta_seconds, None);
+    }
+
+    #[test]
+    fn apply_torrent_stats_matches_a_full_snapshot_conversion() {
+        let mut dto = torrent_dto(&snapshot(TorrentState::Queued, 8_000, 0, 0, 0));
+        let next = snapshot(TorrentState::Seeding, 4_000, 4_000, 2_000, 3_000);
+        apply_torrent_stats(&mut dto, next.state, &next.stats);
+        assert_eq!(dto, torrent_dto(&next));
+        assert_eq!(dto.state, "seeding");
+        assert_eq!(dto.progress, 100.0);
+        assert_eq!(dto.ratio, 1.5);
+        assert_eq!(dto.eta_seconds, None);
     }
 
     #[test]

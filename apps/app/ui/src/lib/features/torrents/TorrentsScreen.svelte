@@ -45,6 +45,9 @@
   let removeBusy = $state(false);
   let tableHeight = $state(460);
   let lastAnnounced = $state("");
+  let visibleStart = $state(0);
+  let visibleEnd = $state(0);
+  let rangeReported = $state(false);
 
   const filteredRows = $derived(filterTorrents(torrents.rows, query, stateFilter, labelFilter));
   const selected = $derived(torrents.selected);
@@ -166,6 +169,27 @@
     addOpen = true;
     addSession += 1;
   }
+
+  $effect(() => {
+    if (!rangeReported) {
+      return;
+    }
+    const hashes: string[] = [];
+    const end = Math.min(visibleEnd, filteredRows.length);
+    for (let index = Math.max(0, visibleStart); index < end; index += 1) {
+      const row = filteredRows[index];
+      if (row !== undefined) {
+        hashes.push(row.infoHash);
+      }
+    }
+    // Open overlays and the selected row stay live even when scrolled away.
+    for (const hash of [torrents.selectedHash, detailsHash, labelHash, removeHash]) {
+      if (hash !== null) {
+        hashes.push(hash);
+      }
+    }
+    torrents.setViewport(hashes);
+  });
 
   $effect(() => {
     const source = externalSources.next;
@@ -696,6 +720,11 @@
       height={tableHeight}
       {selectedIndex}
       emptyText={listEmptyText}
+      onrangechange={(start, end) => {
+        visibleStart = start;
+        visibleEnd = end;
+        rangeReported = true;
+      }}
       onrowselect={(row) => {
         torrents.select(row.infoHash);
       }}

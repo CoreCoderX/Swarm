@@ -1,10 +1,11 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { invoke } from "@tauri-apps/api/core";
 
 import {
   IPC_PROTOCOL_VERSION,
+  addTorrent,
   cancelSearch,
   cancelUpdate,
   checkForUpdate,
@@ -17,8 +18,11 @@ import {
   getSettings,
   getUpdateStatus,
   listTorrents,
+  pauseTorrent,
+  removeTorrent,
   runSampleRoundtrip,
   runSearch,
+  setCoreViewport,
   setDesktopLabels,
   setDesktopSettings,
   setNetworkSettings,
@@ -26,11 +30,15 @@ import {
   setSearchSettings,
   setTorznabKey,
   setUpdateSettings,
+  subscribeCore,
   subscribeExternalSources,
   subscribeUpdate,
   testProwlarrConnection,
   testTorznabConnection,
   toAppError,
+  type CoreDeltaDto_Serialize,
+  type CoreStreamEvent_Serialize,
+  type EventEnvelope,
 } from "./index";
 import { installMockIpc } from "./mock";
 
@@ -45,12 +53,33 @@ async function rejection(request: { label: string; increment: number }): Promise
   throw new Error("expected the mock command to reject");
 }
 
+function magnetUri(hash: string, name: string): string {
+  return `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(name)}`;
+}
+
+async function addMagnet(hash: string, name: string): Promise<void> {
+  await addTorrent({
+    sourceKind: "magnet",
+    source: magnetUri(hash, name),
+    trackers: [],
+    forceStart: false,
+  });
+}
+
+function deltaFrom(envelope: EventEnvelope<CoreStreamEvent_Serialize>): CoreDeltaDto_Serialize {
+  if (envelope.payload.type !== "delta") {
+    throw new Error("expected a delta envelope");
+  }
+  return envelope.payload.delta;
+}
+
 beforeEach(() => {
   installMockIpc();
 });
 
 afterEach(() => {
   clearMocks();
+  vi.useRealTimers();
 });
 
 describe("dev mock IPC", () => {
@@ -563,6 +592,103 @@ describe("dev mock IPC", () => {
       details: { field: "enabled", rule: "invalid" },
     });
 
+    subscription.close();
+  });
+
+  test("validates viewport reports before parsing and deduping hashes", async () => {
+    await expect(setCoreViewport(["not-a-hash"])).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "info_hash", rule: "invalid" },
+    });
+    const tooMany = Array.from({ length: 257 }, () => "a".repeat(40));
+    await expect(setCoreViewport(tooMany)).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "info_hashes", rule: "too_many" },
+    });
+    await expect(
+      invoke("core_set_viewport", { infoHashes: ["a".repeat(40), "A".repeat(40)] }),
+    ).resolves.toBeNull();
+  });
+
+  test("limits stats deltas to the viewport and catches rows up when scrolled in", async () => {
+    vi.useFakeTimers();
+    const hashA = "1".repeat(40);
+    const hashB = "2".repeat(40);
+    await addMagnet(hashA, "Alpha");
+    await addMagnet(hashB, "Beta");
+    const received: EventEnvelope<CoreStreamEvent_Serialize>[] = [];
+    const subscription = await subscribeCore((envelope) => {
+      received.push(envelope as EventEnvelope<CoreStreamEvent_Serialize>);
+    });
+    expect(received).toHaveLength(1);
+    expect(received[0]?.payload.type).toBe("snapshot");
+
+    // Duplicate and mixed-case entries collapse to the same single-row viewport.
+    await setCoreViewport([hashA, hashA, hashA.toUpperCase()]);
+    expect(received).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(received).toHaveLength(2);
+    const firstTick = deltaFrom(received[1] as EventEnvelope<CoreStreamEvent_Serialize>);
+    expect(firstTick.removed).toEqual([]);
+    expect(firstTick.upserted.map((row) => row.infoHash)).toEqual([hashA]);
+    expect(firstTick.upserted[0]?.progressBytes).toBeGreaterThan(0);
+
+    // Scrolling to Beta catches up the statistics updates that were deferred
+    // while the row sat outside the viewport.
+    await setCoreViewport([hashB]);
+    expect(received).toHaveLength(3);
+    const caughtUp = deltaFrom(received[2] as EventEnvelope<CoreStreamEvent_Serialize>);
+    expect(caughtUp.removed).toEqual([]);
+    expect(caughtUp.upserted.map((row) => row.infoHash)).toEqual([hashB]);
+    expect(caughtUp.upserted[0]?.progressBytes).toBeGreaterThan(0);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(received).toHaveLength(4);
+    const secondTick = deltaFrom(received[3] as EventEnvelope<CoreStreamEvent_Serialize>);
+    expect(secondTick.upserted.map((row) => row.infoHash)).toEqual([hashB]);
+
+    // Structural changes and removals for hidden rows are still forwarded.
+    await pauseTorrent(hashA);
+    expect(received).toHaveLength(5);
+    const paused = deltaFrom(received[4] as EventEnvelope<CoreStreamEvent_Serialize>);
+    expect(paused.upserted.map((row) => row.infoHash)).toEqual([hashA]);
+    expect(paused.upserted[0]?.state).toBe("paused");
+
+    await removeTorrent(hashA, false);
+    expect(received).toHaveLength(6);
+    const removed = deltaFrom(received[5] as EventEnvelope<CoreStreamEvent_Serialize>);
+    expect(removed.removed).toEqual([hashA]);
+    subscription.close();
+  });
+
+  test("chunks large deltas into envelopes within the 64 KiB budget", async () => {
+    vi.useFakeTimers();
+    const hashes: string[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      const hash = index.toString(16).padStart(40, "0");
+      hashes.push(hash);
+      await addMagnet(hash, `Long-${index}-${"x".repeat(2000)}`);
+    }
+    const received: EventEnvelope<CoreStreamEvent_Serialize>[] = [];
+    const subscription = await subscribeCore((envelope) => {
+      received.push(envelope as EventEnvelope<CoreStreamEvent_Serialize>);
+    });
+    expect(received[0]?.payload.type).toBe("snapshot");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const deltas = received.slice(1) as EventEnvelope<CoreStreamEvent_Serialize>[];
+    expect(deltas.length).toBeGreaterThan(1);
+    const encoder = new TextEncoder();
+    const delivered: string[] = [];
+    for (const envelope of deltas) {
+      expect(encoder.encode(JSON.stringify(envelope)).length).toBeLessThanOrEqual(64 * 1024);
+      const delta = deltaFrom(envelope);
+      expect(delta.removed).toEqual([]);
+      for (const row of delta.upserted) {
+        delivered.push(row.infoHash);
+      }
+    }
+    expect(delivered).toEqual(hashes);
     subscription.close();
   });
 });

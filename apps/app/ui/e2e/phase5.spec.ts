@@ -276,9 +276,11 @@ test.describe("phase 5 playback overlay", () => {
     await player.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(body).toHaveAttribute("data-player-status", "paused");
     await expect(video).toHaveJSProperty("paused", true);
-    const pausedMs = Number(
-      await player.getByRole("slider", { name: "Seek position" }).inputValue(),
-    );
+    // The video pause event reports telemetry after the pause control returns,
+    // so wait for the snapshot position to converge instead of racing it.
+    const seekSlider = player.getByRole("slider", { name: "Seek position" });
+    await expect.poll(async () => Number(await seekSlider.inputValue())).toBeGreaterThan(400);
+    const pausedMs = Number(await seekSlider.inputValue());
     expect(pausedMs).toBeGreaterThan(400);
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations).toEqual([]);

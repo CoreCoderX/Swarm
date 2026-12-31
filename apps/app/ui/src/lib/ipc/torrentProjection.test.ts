@@ -102,6 +102,55 @@ describe("core torrent snapshot + delta projection", () => {
     expect(fresh.rows.map((item) => item.name)).toEqual(["Fresh"]);
   });
 
+  test("reuses untouched row identities for stat-only upserts and empty deltas", () => {
+    const first = row({ infoHash: "1".repeat(40), queuePosition: 0, name: "First" });
+    const second = row({ infoHash: "2".repeat(40), queuePosition: 1, name: "Second" });
+    const third = row({ infoHash: "3".repeat(40), queuePosition: 2, name: "Third" });
+    let state = accepted(
+      applyTorrentEnvelope(EMPTY_TORRENT_PROJECTION, snapshot(1, [first, second, third])),
+    );
+    const initialRows = state.rows;
+
+    const statsOnly = row({
+      infoHash: "2".repeat(40),
+      queuePosition: 1,
+      name: "Second",
+      progressBytes: 500,
+      downloadSpeedBps: 250,
+    });
+    state = accepted(applyTorrentEnvelope(state, delta(2, [statsOnly])));
+    expect(state.lastSeq).toBe(2);
+    expect(state.rows[0]).toBe(initialRows[0]);
+    expect(state.rows[2]).toBe(initialRows[2]);
+    expect(state.rows[1]).toBe(statsOnly);
+    expect(state.rows[1]?.progressBytes).toBe(500);
+
+    const sameRows = state.rows;
+    state = accepted(applyTorrentEnvelope(state, delta(3, [])));
+    expect(state.lastSeq).toBe(3);
+    expect(state.rows).toBe(sameRows);
+  });
+
+  test("falls back to full reorder when a delta changes positions or membership", () => {
+    const first = row({ infoHash: "1".repeat(40), queuePosition: 0, name: "First" });
+    const second = row({ infoHash: "2".repeat(40), queuePosition: 1, name: "Second" });
+    const initial = accepted(
+      applyTorrentEnvelope(EMPTY_TORRENT_PROJECTION, snapshot(1, [first, second])),
+    );
+
+    const reordered = row({ infoHash: "1".repeat(40), queuePosition: 2, name: "First" });
+    const moved = accepted(applyTorrentEnvelope(initial, delta(2, [reordered])));
+    expect(moved.rows.map((item) => item.infoHash)).toEqual(["2".repeat(40), "1".repeat(40)]);
+
+    const added = row({ infoHash: "3".repeat(40), queuePosition: 1, name: "Third" });
+    const shifted = row({ infoHash: "2".repeat(40), queuePosition: 2, name: "Second" });
+    const inserted = accepted(applyTorrentEnvelope(initial, delta(2, [added, shifted])));
+    expect(inserted.rows.map((item) => item.name)).toEqual(["First", "Third", "Second"]);
+
+    const removed = accepted(applyTorrentEnvelope(initial, delta(2, [], ["1".repeat(40)])));
+    expect(removed.rows.map((item) => item.name)).toEqual(["Second"]);
+  });
+
   test("rejects malformed envelopes and payloads while keeping rows", () => {
     const state = accepted(applyTorrentEnvelope(EMPTY_TORRENT_PROJECTION, snapshot(1, [row()])));
     expect(rejected(applyTorrentEnvelope(state, null))).toBe("malformed_envelope");

@@ -31,6 +31,19 @@ export const commands = {
 	 */
 	coreSubscribe: (onEvent: Channel<EventEnvelope<CoreStreamEvent_Serialize>>, options?: InvokeOptions) => __TAURI_INVOKE<CoreSnapshotDto_Serialize>("core_subscribe", { onEvent }, options),
 	/**
+	 * Reports which torrent rows the UI is rendering (plus any open overlays) so
+	 * statistics updates are limited to visible rows.
+	 * 
+	 * An empty list is a valid viewport (nothing visible); it is not the same as
+	 * the pre-report all-rows default. Duplicate hashes are collapsed in order.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns `invalid_request` when more than 256 hashes are supplied or any
+	 * entry is not a valid info hash.
+	 */
+	coreSetViewport: (infoHashes: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("core_set_viewport", { infoHashes }, options),
+	/**
 	 * Returns aggregate session statistics and speed history.
 	 * 
 	 * # Errors

@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod core_stream;
 pub mod desktop;
 pub mod ipc;
 pub mod state;

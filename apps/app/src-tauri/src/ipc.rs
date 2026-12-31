@@ -6,7 +6,7 @@
 //! different command set than the shell serves. Commands stay thin: DTO
 //! conversion lives in `swarm-ipc` and all behavior lives in `swarm-core`.
 
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,7 +32,7 @@ use swarm_ipc::search::{
     search_request_from_dto, search_response_to_dto, search_settings_from_dto,
 };
 use swarm_ipc::torrent::{
-    AddTorrentRequestDto, AdvancedSettingsDto, CompletionActionsDto, CoreDeltaDto, CoreSnapshotDto,
+    AddTorrentRequestDto, AdvancedSettingsDto, CompletionActionsDto, CoreSnapshotDto,
     CoreStreamEvent, CreateTorrentRequestDto, CreatedTorrentDto, GlobalStatsDto, LabelDto,
     NetworkSettingsDto, PathsSettingsDto, PeerDto, PieceMapDto, PreviewRequest, QueueLimitsDto,
     SeedGoalDto, SettingsDto, SpeedLimitsDto, SpeedPointDto, SpeedSettingsDto, TorrentDetailsDto,
@@ -57,8 +57,15 @@ use tauri::State;
 use tauri::ipc::Channel;
 use tauri_specta::{Builder, collect_commands};
 
+use crate::core_stream::{CoreStreamCache, spawn_core_forwarder};
 use crate::state::AppState;
 use crate::update::{ChannelEventSink, UpdateEventSink};
+
+/// Largest viewport report accepted over IPC.
+///
+/// The viewport normally contains only rendered rows plus open overlays; the
+/// cap protects the forwarder from an unbounded subscriber request.
+const MAX_VIEWPORT_HASHES: usize = 256;
 
 /// Committed TypeScript bindings, resolved from the crate root so the path is
 /// independent of the working directory the generator runs in.
@@ -77,6 +84,7 @@ pub fn builder<R: Runtime>() -> Builder<R> {
         .commands(collect_commands![
             ipc_sample_roundtrip,
             core_subscribe,
+            core_set_viewport,
             core_stats,
             torrent_list,
             torrent_get,
@@ -263,8 +271,13 @@ pub async fn core_subscribe(
     // forwarder loop is lost.
     let receiver = core.subscribe();
     let snapshots = core.list().await.map_err(|error| core_error(&error))?;
-    let rows: Vec<TorrentDto> = snapshots.iter().map(torrent_dto).collect();
-    let snapshot = CoreSnapshotDto { torrents: rows };
+    let entries: Vec<(InfoHash, TorrentDto)> = snapshots
+        .iter()
+        .map(|snapshot| (snapshot.info_hash, torrent_dto(snapshot)))
+        .collect();
+    let snapshot = CoreSnapshotDto {
+        torrents: entries.iter().map(|(_, row)| row.clone()).collect(),
+    };
     let envelope = EventEnvelope::new(
         1,
         current_time_ms(),
@@ -275,91 +288,49 @@ pub async fn core_subscribe(
     on_event
         .send(envelope)
         .map_err(|_| AppError::internal("channel_send"))?;
-    let initial: BTreeMap<String, TorrentDto> = snapshot
-        .torrents
-        .iter()
-        .map(|row| (row.info_hash.clone(), row.clone()))
-        .collect();
-    spawn_core_forwarder(core, on_event, receiver, initial);
+    spawn_core_forwarder(
+        core,
+        on_event,
+        receiver,
+        CoreStreamCache::new(entries),
+        state.viewport(),
+    );
     Ok(snapshot)
 }
 
-fn spawn_core_forwarder(
-    core: Arc<Core>,
-    channel: Channel<EventEnvelope<CoreStreamEvent>>,
-    mut events: tokio::sync::broadcast::Receiver<CoreEvent>,
-    mut last: BTreeMap<String, TorrentDto>,
-) {
-    tauri::async_runtime::spawn(async move {
-        let mut seq: u64 = 1;
-        'outer: loop {
-            // Playback events only matter to the playback channel; a burst of
-            // them must not trigger a full torrent-list reload here. A lagged
-            // receiver still refreshes because torrent events may have been
-            // dropped from the broadcast ring.
-            let mut refresh = match events.recv().await {
-                Ok(event) => !is_playback_event(&event),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            // Coalesce bursts: every write triggers at most one delta computed
-            // from the authoritative list after draining queued events.
-            loop {
-                match events.try_recv() {
-                    Ok(event) => {
-                        if !is_playback_event(&event) {
-                            refresh = true;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
-                    Err(tokio::sync::broadcast::error::TryRecvError::Closed) => break 'outer,
-                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => refresh = true,
-                }
-            }
-            if !refresh {
-                continue;
-            }
-            let Ok(snapshots) = core.list().await else {
-                continue;
-            };
-            let rows: Vec<TorrentDto> = snapshots.iter().map(torrent_dto).collect();
-            let mut next: BTreeMap<String, TorrentDto> = BTreeMap::new();
-            let mut upserted: Vec<TorrentDto> = Vec::new();
-            for row in rows {
-                if last.get(&row.info_hash) != Some(&row) {
-                    upserted.push(row.clone());
-                }
-                next.insert(row.info_hash.clone(), row);
-            }
-            let removed: Vec<String> = last
-                .keys()
-                .filter(|hash| !next.contains_key(*hash))
-                .cloned()
-                .collect();
-            last = next;
-            if upserted.is_empty() && removed.is_empty() {
-                continue;
-            }
-            seq = seq.saturating_add(1);
-            let envelope = EventEnvelope::new(
-                seq,
-                current_time_ms(),
-                CoreStreamEvent::Delta {
-                    delta: CoreDeltaDto { upserted, removed },
-                },
-            );
-            if channel.send(envelope).is_err() {
-                break;
-            }
+/// Reports which torrent rows the UI is rendering (plus any open overlays) so
+/// statistics updates are limited to visible rows.
+///
+/// An empty list is a valid viewport (nothing visible); it is not the same as
+/// the pre-report all-rows default. Duplicate hashes are collapsed in order.
+///
+/// # Errors
+///
+/// Returns `invalid_request` when more than 256 hashes are supplied or any
+/// entry is not a valid info hash.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri commands receive owned State and deserialized argument values"
+)]
+#[tauri::command]
+pub fn core_set_viewport(
+    state: State<'_, AppState>,
+    info_hashes: Vec<String>,
+) -> Result<(), AppError> {
+    let count = info_hashes.len();
+    if count > MAX_VIEWPORT_HASHES {
+        return Err(AppError::invalid_request("info_hashes", "too_many"));
+    }
+    let mut seen = HashSet::with_capacity(count);
+    let mut hashes = Vec::with_capacity(count);
+    for raw in info_hashes {
+        let hash = parse_info_hash(&raw)?;
+        if seen.insert(hash) {
+            hashes.push(hash);
         }
-    });
-}
-
-fn is_playback_event(event: &CoreEvent) -> bool {
-    matches!(
-        event,
-        CoreEvent::PlaybackChanged { .. } | CoreEvent::PlaybackProgress { .. }
-    )
+    }
+    state.viewport().set(Some(Arc::from(hashes)));
+    Ok(())
 }
 
 /// Returns aggregate session statistics and speed history.
@@ -1728,7 +1699,7 @@ async fn launch_external(
     result.map_err(|error| external_launch_failed(&error.code))
 }
 
-fn current_time_ms() -> u64 {
+pub(crate) fn current_time_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| {

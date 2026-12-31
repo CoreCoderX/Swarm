@@ -2540,3 +2540,72 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: T6.4 performance pass against AGENTS.md §9 budgets with profiles
   attached; then Phase 6 gate/report.
+
+## 2026-12-31 11:11 — T6.4 performance pass — Needs human verification
+- Last job done: implemented viewport-scoped statistics deltas and the
+  Phase 6 performance pass (ADR-0024). Core `StatsUpdated` now shares an
+  `Arc<[TorrentStatsSnapshot]>` and structural mutations emit
+  `TorrentsChanged`; IPC `apply_torrent_stats` preserves structural fields;
+  `core_set_viewport` (69 registered commands total) validates at most 256
+  hashes and dedupes them for a watch-based viewport. Per-subscription
+  `core_stream.rs` caches authoritative rows plus last-sent baselines, sends
+  statistics-only deltas for viewport rows (catching hidden rows up on
+  scroll), broadcasts structural changes for all rows, and chunks batches at
+  64 KiB preserving order; forwarder coalesces flushes at 250 ms and refreshes
+  from `core.list()` on lag or failed apply. UI `DataTable` reports visible
+  ranges, `TorrentsScreen` adds selected/overlay rows, `TorrentsStore`
+  throttles/states viewport reporting, and `applyTorrentEnvelope` takes an
+  in-place statistics fast path; dev mock mirrors viewport/structural/chunking
+  semantics. Added Playwright performance specs (2000-row scroll, stats
+  frames, search) and fixed the Phase 5 pause spec race by polling telemetry.
+  Updated ADR-0024, architecture §4/§8/§18, threat model, CHANGELOG, TASK.md,
+  and `docs/reviews/phase-6/README.md`. Temporary measurement helper/scripts
+  and fixtures were deleted before final checks/commit.
+- Files: `apps/app/src-tauri/src/{core_stream.rs,ipc.rs,lib.rs,state.rs}`,
+  `apps/app/src-tauri/tests/ipc_roundtrip.rs`,
+  `apps/app/ui/e2e/{performance.spec.ts,phase5.spec.ts}`,
+  `apps/app/ui/src/lib/{features/torrents/TorrentsScreen.svelte,ipc/{bindings.ts,index.ts,mock.ts,mock.test.ts,torrentProjection.ts,torrentProjection.test.ts},state/{torrents.svelte.ts,torrents.test.ts}}`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs,events.rs}`,
+  `crates/swarm-ipc/src/torrent.rs`,
+  `packages/ui/src/lib/components/{DataTable.svelte,datatable.test.ts}`,
+  `docs/adr/0024-viewport-scoped-stats-delta.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `docs/reviews/phase-6/README.md`,
+  `CHANGELOG.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; `cargo clippy -p swarm-core
+  -p swarm-ipc -p swarm-app --all-targets --all-features -j 2 -- -D warnings`
+  exit 0 (23.11 s); `cargo test -p swarm-core -p swarm-ipc --all-features -j 2`
+  -> 90 core + 1 integration + 45 IPC passed; `cargo test -p swarm-app
+  --all-features -j 2` -> 43 lib + 17 `ipc_roundtrip` passed; bindings check
+  exit 0 (`coreSetViewport`); `hygiene: OK (412 files scanned)`; `secrets: OK
+  (547 files scanned)`; `pnpm lint` exit 0; `pnpm typecheck` 0 errors/0
+  warnings; `pnpm format:check` exit 0; `pnpm test` -> `@swarm/ui` 13 files/172
+  tests and `@swarm/app/ui` 32 files/292 tests (464 total) passed; full
+  `pnpm --dir apps/app/ui test:e2e` exit 0 (50 Chromium + 3 performance passed;
+  scroll avg 16.666 ms/p95 16.8/max 16.8 samples 121 rows 18; stats avg
+  16.666 ms/p95 16.7/max 16.8 samples 253 updates 4 rows 13; search 35.6 ms);
+  `pnpm --dir apps/app/ui build` -> production-bundle OK (30 files, no mock IPC
+  markers); `just build` exit 0 -> release exe 30,612,480 bytes (+5.76% vs
+  T6.2 28,945,408), MSI 11,481,088 (+6.13%), NSIS 8,127,003 (+4.52%), all
+  <10%. Real-app Windows release measurements: 200-torrent startup wall
+  1.102-1.772 s with CDP attached (median 1.227 s), page-to-ready 0.637-0.879
+  s; 100/100 paused idle (detached CDP, ~11 s) app 40,349,696 bytes working
+  set / 11,776,000 private, total tree incl 6 WebView2 463,319,040 /
+  242,388,992 bytes, total CPU 0.991% of one core (app 0.14%, WebView2 0.85%;
+  attached-CDP reference 4.24%). Shell chain exit codes: 0.
+- Not verified: mid-range-laptop/uninstrumented cold start and idle CPU/RAM,
+  real WebView2/WebKitGTK frame profiling and byte-level IPC wire capture,
+  final-code warm-swarm stream ≤5 s and downloaded-range seek ≤2 s benchmarks,
+  macOS/Linux behavior, Android battery/wake-lock limits (Phase 7), and all
+  prior T6.1-T6.3 NHV items (OS tray/login/association/notifications, macOS/
+  Linux/Flatpak installers, GPLv3 libmpv source-offer approval, H2/H5/H6
+  signing/endpoints/live signed updater). Full workspace `just check` and
+  deny/audit/licenses/SBOM checks were not rerun on this slice (shared-machine
+  narrow selections; no dependency or lockfile changes since T6.3). Windows 11
+  host only.
+- Sources: TASK.md T6.4; AGENTS.md §0/§3/§4/§5/§9/§12/§16; ADR-0024;
+  `docs/reviews/phase-6/README.md`; `tauri-plugin-updater`/Tauri configs
+  unchanged from T6.3; `packages/ui/DataTable` and Playwright performance
+  project; `cargo`/`pnpm` final command output logs captured locally.
+- Commit: this commit.
+- Next: Phase 6 gate report and human approval; open H2/H5/H6 and GPLv3
+  corresponding-source decisions remain blockers for signed/noticed releases.

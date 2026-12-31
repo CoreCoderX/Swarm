@@ -348,6 +348,14 @@ export async function subscribeCore(
   };
 }
 
+/**
+ * Reports which torrent rows the UI is rendering, plus any open overlay rows,
+ * so the shell limits statistics updates to visible entries.
+ */
+export function setCoreViewport(infoHashes: readonly string[]): Promise<void> {
+  return normalized(() => commands.coreSetViewport([...infoHashes])).then(() => undefined);
+}
+
 /** Lists every managed torrent in queue order. */
 export function listTorrents(): Promise<TorrentDto_Serialize[]> {
   return normalized(() => commands.torrentList());

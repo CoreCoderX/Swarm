@@ -259,6 +259,20 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
 
 ### Changed
 
+- Viewport-scoped statistics deltas and performance budgets (Phase 6, T6.4;
+  ADR-0024): added `core_set_viewport` (69 registered commands in total) so
+  each core subscription keeps an authoritative row cache plus the last row
+  sent to it, sends statistics-only deltas only for rows the virtualized
+  torrent table is rendering (plus selected rows and open overlays), catches
+  hidden rows up when they scroll into view, still broadcasts structural
+  changes for every row, and splits delta batches at 64 KiB preserving order.
+  `CoreEvent::StatsUpdated` now shares one `Arc<[TorrentStatsSnapshot]>` per
+  sample and structural mutations emit `TorrentsChanged`; the UI projection
+  applies statistics-only deltas in place to keep row identity stable for
+  untouched rows. Added Playwright performance tests for 2,000-row scroll
+  frame pacing, coalesced statistics frame budgets, and search/filter
+  latency, plus Rust unit/roundtrip/mock tests for the viewport protocol and
+  chunking.
 - The Home placeholder route was replaced by Torrents (`/`); primary
   navigation is now Torrents, Settings, Gallery, and Diagnostics, and the new
   `/settings` route hosts all settings sections. Appearance changes persist

@@ -154,6 +154,18 @@
 
 ### Phase 6 implementation status (2026-12-31)
 
+- **T6.4 viewport-scoped stats deltas (ADR-0024):** `core_set_viewport` (IPC)
+  accepts at most 256 entries, rejects malformed info hashes with stable
+  `invalid_request` tokens, and collapses case-insensitive duplicates before
+  updating the shared watch viewport; an empty list is distinct from the
+  pre-report all-rows default. Per-subscription caches compare rows against the
+  last sent baseline; statistics-only deltas are limited to the reported
+  viewport (rendered table range plus selected rows and open overlays), while
+  structural changes still broadcast for every row. Delta batches are split at
+  64 KiB preserving order (oversized single rows are isolated, never
+  truncated), the core shares one immutable `Arc` statistics batch across
+  subscribers, and stale/lagged streams refresh from the authoritative list.
+  Rendering untrusted names remains plain text.
 - **T6.3 signed updater (ADR-0023):** `tauri-plugin-updater` 2.14.1 is
   registered from Rust on desktop only; capabilities stay `core:default` and no
   JavaScript updater permissions exist. Provisioning (`SWARM_UPDATER_PUBKEY`,

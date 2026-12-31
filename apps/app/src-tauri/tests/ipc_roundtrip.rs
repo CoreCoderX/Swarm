@@ -741,6 +741,66 @@ fn core_stream_snapshot_and_settings_round_trip_through_real_state() {
 }
 
 #[test]
+fn core_set_viewport_validates_bounds_and_dedupes_in_order() {
+    let (_dir, app, window, _captured) = build_stateful_app();
+    let state = app.state::<AppState>();
+    let mut viewport = state.viewport().subscribe();
+    assert!(viewport.borrow_and_update().is_none());
+
+    let too_many: Vec<String> = (0..257).map(|index| format!("{index:040x}")).collect();
+    let error = invoke(
+        &window,
+        "core_set_viewport",
+        json!({ "infoHashes": too_many }),
+    )
+    .expect_err("oversized viewport is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(
+        json_str(&error, "/message_key"),
+        "error.ipc.invalid_request"
+    );
+    assert_eq!(json_str(&error, "/details/field"), "info_hashes");
+    assert_eq!(json_str(&error, "/details/rule"), "too_many");
+    assert!(!viewport.has_changed().expect("open viewport channel"));
+
+    let error = invoke(
+        &window,
+        "core_set_viewport",
+        json!({ "infoHashes": ["not-a-hash"] }),
+    )
+    .expect_err("malformed info hash is rejected");
+    assert_eq!(json_str(&error, "/code"), "invalid_request");
+    assert_eq!(json_str(&error, "/details/field"), "info_hash");
+    assert_eq!(json_str(&error, "/details/rule"), "invalid");
+    assert!(!viewport.has_changed().expect("open viewport channel"));
+
+    let first = "a".repeat(40);
+    let second = "b".repeat(40);
+    let accepted = invoke(
+        &window,
+        "core_set_viewport",
+        json!({ "infoHashes": [first, second, first.to_uppercase()] }),
+    )
+    .expect("valid viewport accepted");
+    assert_eq!(accepted, Value::Null);
+    assert!(viewport.has_changed().expect("open viewport channel"));
+    let reported = viewport.borrow_and_update().clone().expect("viewport set");
+    let hexes: Vec<String> = reported.iter().map(|hash| hash.to_hex()).collect();
+    assert_eq!(hexes, vec![first.clone(), second.clone()]);
+
+    let empty = invoke(&window, "core_set_viewport", json!({ "infoHashes": [] }))
+        .expect("empty viewport accepted");
+    assert_eq!(empty, Value::Null);
+    let reported = viewport.borrow_and_update().clone().expect("viewport set");
+    assert!(
+        reported.is_empty(),
+        "empty viewport is Some(empty), not None"
+    );
+
+    shutdown(&app);
+}
+
+#[test]
 #[allow(clippy::too_many_lines)]
 fn invalid_inputs_and_missing_torrents_return_typed_error_envelopes() {
     let (_dir, app, window, _captured) = build_stateful_app();

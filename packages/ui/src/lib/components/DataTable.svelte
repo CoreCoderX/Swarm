@@ -27,6 +27,11 @@
     onrowactivate?: (row: Row, index: number) => void;
     /** Called when a data cell is clicked or focused, for row selection. */
     onrowselect?: (row: Row, index: number) => void;
+    /**
+     * Called with the half-open `[start, end)` range of data rows currently
+     * visible in the scroll viewport, excluding overscan and the active row.
+     */
+    onrangechange?: (start: number, end: number) => void;
     /** Shown across the table when there are no rows. */
     emptyText?: string;
     /** Zero-based data row to mark selected; `null` disables row selection. */
@@ -44,6 +49,7 @@
     onsort,
     onrowactivate,
     onrowselect,
+    onrangechange,
     emptyText,
     selectedIndex = null,
     class: className = "",
@@ -69,10 +75,16 @@
       : columns.map((column) => column.width ?? "minmax(8rem, 1fr)").join(" "),
   );
 
+  const visibleRange = $derived.by(() => {
+    const total = rows.length;
+    const start = clamp(Math.floor(scrollTop / rowHeight), 0, total);
+    const end = clamp(Math.ceil((scrollTop + height - rowHeight) / rowHeight), start, total);
+    return { start, end };
+  });
+
   const windowIndices = $derived.by(() => {
     const total = rows.length;
-    const firstVisible = Math.floor(scrollTop / rowHeight);
-    const lastVisible = Math.ceil((scrollTop + height - rowHeight) / rowHeight);
+    const { start: firstVisible, end: lastVisible } = visibleRange;
     const start = clamp(firstVisible - OVERSCAN, 0, total);
     const end = clamp(lastVisible + OVERSCAN, 0, total);
     const indices: number[] = [];
@@ -87,6 +99,18 @@
       indices.sort((a, b) => a - b);
     }
     return indices;
+  });
+
+  let lastReportedStart = -1;
+  let lastReportedEnd = -1;
+  $effect(() => {
+    const { start, end } = visibleRange;
+    if (start === lastReportedStart && end === lastReportedEnd) {
+      return;
+    }
+    lastReportedStart = start;
+    lastReportedEnd = end;
+    onrangechange?.(start, end);
   });
 
   function cellDomId(row: number, col: number): string {
