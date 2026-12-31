@@ -5,7 +5,10 @@
   <project_license>GPL-3.0-or-later</project_license>
   <name>Swarm</name>
   <summary>Ad-free BitTorrent client with optional search and streaming</summary>
-  <developer_name>Swarm contributors</developer_name>
+  <developer id="dev.swarm.client">
+    <name>Swarm contributors</name>
+  </developer>
+  <url type="homepage">https://github.com/CoreCoderX/Swarm</url>
   <description>
     <p>Swarm is an open-source, ad-free BitTorrent client with a Rust core and a Tauri shell.</p>
     <p>Search and streaming connect only to services you configure. The app ships with no indexers, trackers, or content links; you choose what to download and are responsible for doing so lawfully.</p>

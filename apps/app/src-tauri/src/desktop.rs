@@ -833,6 +833,12 @@ fn parse_external_arg(raw: &str, cwd: Option<&Path>) -> Result<ExternalInput, &'
             return Ok(ExternalInput::Source(source));
         }
         if scheme.eq_ignore_ascii_case("file") {
+            // The URL parser resolves `file:relative.torrent` against the root
+            // on Unix but rejects it on Windows; require an absolute path form
+            // so both platforms classify relative file URLs the same way.
+            if !rest.starts_with('/') {
+                return Err("invalid_path");
+            }
             let url = Url::parse(trimmed).map_err(|_| "invalid_path")?;
             let path = url.to_file_path().map_err(|()| "invalid_path")?;
             return Ok(ExternalInput::TorrentPath(path));
