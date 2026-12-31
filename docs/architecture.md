@@ -1534,3 +1534,45 @@ restoredFromSavedState, alreadyCaptured)` is a pure decision: a cold intent
 --offline --no-daemon` and the plugin compiles through `compileDebugKotlin`.
   Real emulator process-death recreation remains part of the T7.3 emulator
   smoke tests (slice d); on-device verification is still pending.
+
+### 21.2 Doze behavior (slice b)
+
+- **Detection:** The Android `getBatteryStatus` plugin command now also reads
+  `PowerManager.isDeviceIdleMode` and returns it as `deviceIdle`
+  (`BatteryStatus.device_idle` in the plugin model, defaulting to `false`).
+  No broadcast receiver, new permission, or wake lock is added; the existing
+  mobile controller observes the fact through its 2 s conditions refresh and
+  the immediate refresh on controller resume.
+- **Policy:** `MobileConditions.device_idle` is a new fact (default `false`;
+  `MobileConditions::unrestricted()` keeps it `false`) and
+  `TransferBlocker::DeviceIdle` (`"device_idle"`) is appended after
+  `LowStorage` in blocker order. Like low storage, Doze always blocks active
+  transfers regardless of the Wi-Fi-only and battery-aware toggles, because
+  the system defers network traffic and ignores wake locks while the device is
+  idle. `set_transfer_conditions` pauses active torrents while idle and
+  resumes only the torrents that still want work once the device leaves Doze.
+  `SwarmTransferLocks.sync` already releases the partial wake lock and Wi-Fi
+  lock whenever `waitingReason` is non-empty.
+- **Reporting:** The shell maps `TransferBlocker::DeviceIdle` to
+  `MobileBlockerDto::DeviceIdle` (`"device_idle"`) and adds
+  `MobileBatteryDto.device_idle` (`deviceIdle`) to `MobileStatusDto.battery`;
+  the foreground notification receives `waitingReason = "device_idle"`.
+  `SwarmNotifications.waitingTextRes` maps scheduler tokens to string
+  resources (extracted for host tests) and adds
+  `notification_waiting_device_idle` ("Waiting for device to wake"). The UI
+  adds the `device_idle` blocker label, shows "Device idle (Doze)" in the
+  battery facts, and `messages.ts` carries both strings.
+- **Verification (slice b):** `swarm-core` mobile tests (11) cover the new
+  always-on blocker and its ordering; `tauri-plugin-platform-android` Rust
+  model tests (22) cover `deviceIdle` camelCase serialization and default;
+  `swarm-ipc` mobile tests (8) cover DTO mapping and serialization;
+  `swarm-app` mobile tests (23, including the new controller test
+  `device_idle_blocks_transfers_and_clears_when_device_wakes`) cover the
+  status, waiting reason, and clear-on-wake flow; the platform plugin's JUnit
+  suite (10 tests, including 6 new `SwarmNotificationsTest` cases) covers the
+  waiting-text mapping; `apps/app/ui` `MobileSection` tests (6) and the
+  affected `settingsStore`/mock tests (41 across 3 files) pass, `svelte-check`
+  reports 0 errors/0 warnings, and clippy is clean on the changed Rust crates.
+  Bindings were regenerated (`deviceIdle`, `"device_idle"`). Real-device Doze
+  transitions remain **Needs human verification**; emulator `force-idle`
+  coverage is part of slice d.

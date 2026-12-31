@@ -206,6 +206,15 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.3 slice (b) Doze behavior (ADR-0003):** `getBatteryStatus` reads
+  `PowerManager.isDeviceIdleMode` and reports `deviceIdle` (default `false`);
+  the core always blocks active transfers during Doze regardless of user
+  toggles, pauses active torrents, and releases transfer wake/Wi-Fi locks
+  through the existing empty-`waitingReason` rule while the notification says
+  the device is waiting to wake. No broadcast receiver, permission, wake lock,
+  command, or JavaScript surface is added; the existing controller refresh
+  clears the blocker after the device leaves Doze. Real-device Doze transitions
+  remain **Needs human verification**.
 - **T7.3 slice (a) process-death recovery (ADR-0003):** When Android recreates
   the activity from saved state after killing the background process, the
   original launch intent is still attached; `SwarmLaunchState` consumes a

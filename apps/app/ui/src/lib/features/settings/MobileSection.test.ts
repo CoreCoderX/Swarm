@@ -69,7 +69,7 @@ function statusFixture(
     supported: true,
     blockers: [],
     network: { connected: true, metered: false, transport: "wifi" },
-    battery: { percent: 80, charging: false, saver: false },
+    battery: { percent: 80, charging: false, saver: false, deviceIdle: false },
     storage: {
       availableBytes: 1024 * 1024 * 1024,
       low: false,
@@ -187,9 +187,9 @@ describe("MobileSection", () => {
   test("loads Android status, renders device facts, and refreshes on demand", async () => {
     const first = deferred<MobileStatusDto_Serialize>();
     const second = statusFixture({
-      blockers: ["wifi_only", "low_storage"],
+      blockers: ["wifi_only", "low_storage", "device_idle"],
       network: { connected: true, metered: true, transport: "cellular" },
-      battery: { percent: 15, charging: false, saver: true },
+      battery: { percent: 15, charging: false, saver: true, deviceIdle: true },
       storage: {
         availableBytes: 64 * 1024 * 1024,
         low: true,
@@ -248,6 +248,9 @@ describe("MobileSection", () => {
     expect(screen.getByTestId("mobile-battery")).toHaveTextContent(
       t("settings.mobile.battery.saver"),
     );
+    expect(screen.getByTestId("mobile-battery")).toHaveTextContent(
+      t("settings.mobile.battery.idle"),
+    );
     expect(screen.getByTestId("mobile-storage")).toHaveTextContent(
       t("settings.mobile.storage.low"),
     );
@@ -256,6 +259,9 @@ describe("MobileSection", () => {
     );
     expect(screen.getByTestId("mobile-blockers")).toHaveTextContent(
       t("settings.mobile.blocker.low_storage"),
+    );
+    expect(screen.getByTestId("mobile-blockers")).toHaveTextContent(
+      t("settings.mobile.blocker.device_idle"),
     );
     expect(screen.getByTestId("mobile-foreground")).toHaveTextContent(
       t("settings.mobile.foreground.running"),

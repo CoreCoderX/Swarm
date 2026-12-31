@@ -543,7 +543,7 @@ describe("dev mock IPC", () => {
       supported: false,
       blockers: [],
       network: { connected: false, metered: false, transport: "none" },
-      battery: { percent: null, charging: false, saver: false },
+      battery: { percent: null, charging: false, saver: false, deviceIdle: false },
       storage: { availableBytes: null, low: false, thresholdBytes: 256 * 1024 * 1024 },
       permissions: { notifications: "unknown", localNetwork: "unknown" },
       foreground: {

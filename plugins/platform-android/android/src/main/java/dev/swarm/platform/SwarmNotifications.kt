@@ -124,11 +124,16 @@ object SwarmNotifications {
   }
 
   private fun waitingText(context: Context, reason: String): String =
+    context.getString(waitingTextRes(reason))
+
+  /** Maps a scheduler waiting-reason token to its localized string resource. */
+  internal fun waitingTextRes(reason: String): Int =
     when (reason) {
-      "wifi_only" -> context.getString(R.string.notification_waiting_wifi)
-      "battery" -> context.getString(R.string.notification_waiting_battery)
-      "low_storage" -> context.getString(R.string.notification_waiting_low_storage)
-      else -> context.getString(R.string.notification_waiting_other)
+      "wifi_only" -> R.string.notification_waiting_wifi
+      "battery" -> R.string.notification_waiting_battery
+      "low_storage" -> R.string.notification_waiting_low_storage
+      "device_idle" -> R.string.notification_waiting_device_idle
+      else -> R.string.notification_waiting_other
     }
 
   private fun speedText(context: Context, downloadBps: Long, uploadBps: Long): String {

@@ -3115,3 +3115,57 @@ delete older entries. Format follows `AGENT.md` §0.5.
   AndroidX `SavedStateRegistry` 1.2.1 API inspected with `javap`.
 - Commit: this commit.
 - Next: T7.3 slice (b) Doze behavior.
+
+## 2027-01-01 01:40 - T7.3 mobile hardening slice (b): Doze behavior - In progress
+
+- Last job done: implemented Doze handling end to end. The Android platform
+  plugin's `getBatteryStatus` now reports `PowerManager.isDeviceIdleMode` as
+  `deviceIdle` (`BatteryStatus.device_idle` in the plugin model, default
+  false). `MobileConditions.device_idle` (default false, unrestricted false)
+  feeds a new always-on `TransferBlocker::DeviceIdle` (`"device_idle"`,
+  ordered after `LowStorage`) that pauses active transfers regardless of
+  mobile toggles while Doze defers traffic; existing controller refresh and
+  `SwarmTransferLocks.sync` release wake/Wi-Fi locks via the non-empty
+  waiting reason. Added `MobileBlockerDto::DeviceIdle`,
+  `MobileBatteryDto.device_idle`, controller/status mapping, the
+  `"device_idle"` notification waiting reason through the new pure
+  `SwarmNotifications.waitingTextRes` helper and
+  `notification_waiting_device_idle` string ("Waiting for device to wake"),
+  settings status labels ("Device idle (Doze)" / "Device idle"), message
+  keys, and regenerated TypeScript bindings. Updated ADR-0003 (slice b),
+  architecture 21.2, threat model, changelog, and this log.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {PlatformPlugin.kt,SwarmNotifications.kt}`,
+  `plugins/platform-android/android/src/main/res/values/strings.xml`,
+  `plugins/platform-android/android/src/test/java/dev/swarm/platform/
+  SwarmNotificationsTest.kt`, `plugins/platform-android/src/model.rs`,
+  `crates/swarm-core/src/{mobile.rs,core_tests.rs}`,
+  `crates/swarm-ipc/src/mobile.rs`, `apps/app/src-tauri/src/mobile.rs`,
+  `apps/app/ui/src/lib/features/settings/MobileSection.{svelte,test.ts}`,
+  `apps/app/ui/src/lib/i18n/messages.ts`,
+  `apps/app/ui/src/lib/ipc/bindings.ts`,
+  `apps/app/ui/src/lib/ipc/mock.ts`, `apps/app/ui/src/lib/ipc/mock.test.ts`,
+  `apps/app/ui/src/lib/features/settings/settingsStore.test.ts`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo test -p swarm-core --lib -j 2 mobile` 11 passed;
+  `cargo test -p tauri-plugin-platform-android --lib -j 2` 22 passed;
+  `cargo test -p swarm-ipc --lib -j 2 mobile` 8 passed;
+  `cargo test -p swarm-app --lib -j 2 mobile` 23 passed (including new
+  `device_idle_blocks_transfers_and_clears_when_device_wakes`);
+  `cargo clippy -p swarm-core -p swarm-ipc -p tauri-plugin-platform-android
+  -p swarm-app --all-targets -j 2 -- -D warnings` clean;
+  `:tauri-plugin-platform-android:testDebugUnitTest --offline --no-daemon`
+  BUILD SUCCESSFUL (XML reports: 10 tests across
+  `SwarmExternalIntentsTest` 4 and `SwarmNotificationsTest` 6, 0 failures);
+  `just bindings` regenerated `bindings.ts`; `svelte-check` 0 errors/0
+  warnings; vitest 41 passed across `MobileSection`, `settingsStore`, and
+  `ipc/mock` tests. All Cargo commands used `-j 2`/`CARGO_BUILD_JOBS=2`.
+- Not verified: real-device Doze transitions; emulator `deviceidle force-idle`
+  coverage is planned in slice (d). Slices (c)-(e) and T7.4 still pending;
+  Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 0/4/12/16; Android `PowerManager`
+  API; `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`.
+- Commit: this commit.
+- Next: T7.3 slice (c) low-storage handling.

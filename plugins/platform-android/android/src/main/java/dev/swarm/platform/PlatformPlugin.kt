@@ -188,10 +188,12 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
         status == BatteryManager.BATTERY_STATUS_FULL
     val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val saver = power?.isPowerSaveMode ?: false
+    val deviceIdle = power?.isDeviceIdleMode ?: false
     val result = JSObject()
     result.put("percent", percent ?: JSONObject.NULL)
     result.put("charging", charging)
     result.put("saver", saver)
+    result.put("deviceIdle", deviceIdle)
     invoke.resolve(result)
   }
 

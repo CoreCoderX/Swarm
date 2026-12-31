@@ -1362,6 +1362,8 @@ export type MobileBatteryDto_Deserialize = {
 	charging: boolean,
 	/**  Whether the system battery saver is enabled. */
 	saver: boolean,
+	/**  Whether the system is in Doze (device idle) mode. */
+	deviceIdle: boolean,
 };
 
 /**  Battery facts reported to the mobile settings screen. */
@@ -1372,6 +1374,8 @@ export type MobileBatteryDto_Serialize = {
 	charging: boolean,
 	/**  Whether the system battery saver is enabled. */
 	saver: boolean,
+	/**  Whether the system is in Doze (device idle) mode. */
+	deviceIdle: boolean,
 };
 
 /**  Reason active transfers are held back on a mobile device. */
@@ -1382,6 +1386,8 @@ export type MobileBlockerDto =
 "battery" | 
 /**  Free storage is below the low-storage threshold. */
 "low_storage" | 
+/**  The system is in Doze (device idle) mode. */
+"device_idle" | 
 /**
  *  A blocker introduced by a newer core; clients should show a generic
  *  restriction message.

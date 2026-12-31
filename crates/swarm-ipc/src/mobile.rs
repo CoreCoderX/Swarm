@@ -214,6 +214,8 @@ pub enum MobileBlockerDto {
     Battery,
     /// Free storage is below the low-storage threshold.
     LowStorage,
+    /// The system is in Doze (device idle) mode.
+    DeviceIdle,
     /// A blocker introduced by a newer core; clients should show a generic
     /// restriction message.
     Other,
@@ -226,6 +228,7 @@ pub const fn blocker_to_dto(blocker: TransferBlocker) -> MobileBlockerDto {
         TransferBlocker::WifiOnly => MobileBlockerDto::WifiOnly,
         TransferBlocker::Battery => MobileBlockerDto::Battery,
         TransferBlocker::LowStorage => MobileBlockerDto::LowStorage,
+        TransferBlocker::DeviceIdle => MobileBlockerDto::DeviceIdle,
         // `TransferBlocker` is non-exhaustive so new policy rules stay
         // forward-compatible on the wire.
         _ => MobileBlockerDto::Other,
@@ -314,6 +317,8 @@ pub struct MobileBatteryDto {
     pub charging: bool,
     /// Whether the system battery saver is enabled.
     pub saver: bool,
+    /// Whether the system is in Doze (device idle) mode.
+    pub device_idle: bool,
 }
 
 /// Storage facts reported to the mobile settings screen.
@@ -540,12 +545,20 @@ mod tests {
             MobileBlockerDto::LowStorage
         );
         assert_eq!(
+            blocker_to_dto(TransferBlocker::DeviceIdle),
+            MobileBlockerDto::DeviceIdle
+        );
+        assert_eq!(
             serde_json::to_value(MobileBlockerDto::WifiOnly).expect("serialize blocker"),
             "wifi_only"
         );
         assert_eq!(
             serde_json::to_value(MobileBlockerDto::LowStorage).expect("serialize blocker"),
             "low_storage"
+        );
+        assert_eq!(
+            serde_json::to_value(MobileBlockerDto::DeviceIdle).expect("serialize blocker"),
+            "device_idle"
         );
     }
 
@@ -607,6 +620,7 @@ mod tests {
                 percent: Some(42),
                 charging: false,
                 saver: true,
+                device_idle: true,
             },
             storage: MobileStorageDto {
                 available_bytes: Some(1_000),
@@ -629,6 +643,11 @@ mod tests {
         assert_eq!(
             json.get("battery").and_then(|value| value.get("percent")),
             Some(&json!(42))
+        );
+        assert_eq!(
+            json.get("battery")
+                .and_then(|value| value.get("deviceIdle")),
+            Some(&json!(true))
         );
         assert_eq!(
             json.get("storage").and_then(|value| value.get("low")),

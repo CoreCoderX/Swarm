@@ -3164,6 +3164,7 @@ async fn mobile_gate_pauses_active_torrents_and_resumes_after_unblock() {
         battery_percent: Some(10),
         battery_saver: false,
         available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 2),
+        device_idle: false,
     };
     assert_eq!(
         core.set_transfer_conditions(charging)
@@ -3370,6 +3371,7 @@ async fn transfer_work_tracks_desired_slots_visible_states_and_speeds() {
         battery_percent: Some(80),
         battery_saver: false,
         available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 4),
+        device_idle: false,
     };
     core.set_transfer_conditions(clear)
         .await

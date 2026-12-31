@@ -61,7 +61,7 @@ function mobileStatusFixture(
     supported: true,
     blockers: [],
     network: { connected: true, metered: false, transport: "wifi" },
-    battery: { percent: 80, charging: false, saver: false },
+    battery: { percent: 80, charging: false, saver: false, deviceIdle: false },
     storage: {
       availableBytes: 1024 * 1024 * 1024,
       low: false,

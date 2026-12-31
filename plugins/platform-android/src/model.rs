@@ -576,6 +576,8 @@ pub struct BatteryStatus {
     pub charging: bool,
     /// Whether the system battery saver is enabled.
     pub saver: bool,
+    /// Whether the system is in Doze (device idle) mode.
+    pub device_idle: bool,
 }
 
 impl BatteryStatus {
@@ -866,6 +868,7 @@ mod tests {
             percent: None,
             charging: true,
             saver: false,
+            device_idle: false,
         };
         assert_eq!(unknown.normalized_percent(), None);
         let negative = BatteryStatus {
@@ -892,15 +895,23 @@ mod tests {
         assert_eq!(serialized.get("percent"), Some(&json!(57)));
         assert_eq!(serialized.get("charging"), Some(&json!(false)));
         assert_eq!(serialized.get("saver"), Some(&json!(false)));
+        assert_eq!(serialized.get("deviceIdle"), Some(&json!(false)));
         let parsed: BatteryStatus = serde_json::from_value(json!({
             "percent": null,
             "charging": true,
-            "saver": true
+            "saver": true,
+            "deviceIdle": true
         }))
         .expect("battery status should deserialize");
         assert_eq!(parsed.percent, None);
         assert!(parsed.charging);
         assert!(parsed.saver);
+        assert!(parsed.device_idle);
+        let without_idle: BatteryStatus = serde_json::from_value(json!({
+            "percent": 50
+        }))
+        .expect("battery status defaults a missing deviceIdle");
+        assert!(!without_idle.device_idle);
     }
 
     #[test]

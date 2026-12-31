@@ -70,6 +70,7 @@
     wifi_only: "settings.mobile.blocker.wifi_only",
     battery: "settings.mobile.blocker.battery",
     low_storage: "settings.mobile.blocker.low_storage",
+    device_idle: "settings.mobile.blocker.device_idle",
     other: "settings.mobile.blocker.other",
   };
 
@@ -152,6 +153,9 @@
     ];
     if (battery.saver) {
       parts.push(t("settings.mobile.battery.saver"));
+    }
+    if (battery.deviceIdle) {
+      parts.push(t("settings.mobile.battery.idle"));
     }
     return parts.join(" · ");
   }

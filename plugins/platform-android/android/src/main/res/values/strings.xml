@@ -8,6 +8,7 @@
     <string name="notification_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="notification_waiting_battery">Waiting for battery</string>
     <string name="notification_waiting_low_storage">Low storage: transfers paused</string>
+    <string name="notification_waiting_device_idle">Waiting for device to wake</string>
     <string name="notification_waiting_other">Transfers paused</string>
     <string name="notification_separator">" · "</string>
     <string name="notification_speed_download">%1$s/s down</string>

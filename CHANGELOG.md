@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile hardening (Phase 7, T7.3 slice b - Doze behavior): Android's
+  `PowerManager.isDeviceIdleMode` is now reported as `deviceIdle` through the
+  battery status bridge and mapped to a new always-on `device_idle` transfer
+  blocker that pauses active torrents and releases transfer wake/Wi-Fi locks
+  while the device is in Doze, then resumes wanted torrents after it wakes.
+  The status DTO, notification waiting text ("Waiting for device to wake"),
+  settings status labels, and TypeScript bindings include the new field and
+  blocker; tests cover core policy and ordering, plugin deserialization, IPC
+  mapping, controller flow, Kotlin notification text, and UI rendering. Real
+  device Doze transitions remain to be verified on hardware.
 - Android mobile hardening (Phase 7, T7.3 slice a - process-death recovery):
   the platform plugin now records a saved-state sentinel through
   `SwarmLaunchState` and suppresses the replayed cold launch intent when

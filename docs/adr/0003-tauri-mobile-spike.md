@@ -901,3 +901,32 @@ restoredFromSavedState)`. A restored activity still carries the original
   the pure capture decision (`--offline --no-daemon`). A real Android process
   kill and task recreation is not exercised by host tests; it is covered by
   the emulator smoke tests in slice (d) and final on-device verification.
+
+### Slice (b): Doze behavior
+
+- **Fact and policy.** `PlatformPlugin.getBatteryStatus` reports
+  `PowerManager.isDeviceIdleMode` as `deviceIdle` in addition to percent,
+  charging, and saver. `BatteryStatus.device_idle` defaults to `false` (also
+  `MobileConditions::default()` and `unrestricted()`); the controller copies
+  it into `MobileConditions.device_idle` on its 2 s refresh and resume
+  refresh. `transfer_blockers` adds `TransferBlocker::DeviceIdle` after
+  `LowStorage`, unconditionally when `device_idle` is true, mirroring the
+  low-storage guard: the system defers network traffic and ignores wake locks
+  while idle, so active torrents are paused until the device wakes and
+  `SwarmTransferLocks.sync` releases its locks whenever `waitingReason` is
+  non-empty. No receiver, permission, or wake lock is added.
+- **Shell, notification, and UI.** `MobileBlockerDto::DeviceIdle`
+  (`"device_idle"`) and `MobileBatteryDto.device_idle` (`deviceIdle`) are
+  exported to TypeScript through the regenerated bindings. The notification
+  waiting reason `"device_idle"` maps through the new testable
+  `SwarmNotifications.waitingTextRes` to
+  `notification_waiting_device_idle` ("Waiting for device to wake"). The
+  settings screen adds the `device_idle` blocker and the "Device idle (Doze)"
+  battery label.
+- **Tests and limits.** Host tests cover the core policy and blocker order,
+  plugin camelCase/default deserialization, IPC mapping, the controller
+  status/waiting-reason/clear-on-wake flow, the Kotlin waiting-text mapping,
+  and the UI labels; `just bindings` regenerated the TypeScript DTOs.
+  Real-device Doze transitions remain **Needs human verification**; the
+  emulator smoke test in slice (d) exercises `cmd deviceidle force-idle` and
+  `unforce`.

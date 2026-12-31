@@ -538,6 +538,7 @@ fn conditions_from_facts(
         battery_percent: battery.normalized_percent(),
         battery_saver: battery.saver,
         available_storage_bytes: storage.available_bytes_for_storage(),
+        device_idle: battery.device_idle,
     }
 }
 
@@ -1293,6 +1294,7 @@ impl MobileActor {
                 percent: self.battery.normalized_percent(),
                 charging: self.battery.charging,
                 saver: self.battery.saver,
+                device_idle: self.battery.device_idle,
             },
             storage: MobileStorageDto {
                 available_bytes: available,
@@ -1592,6 +1594,7 @@ mod tests {
                     percent: Some(80),
                     charging: true,
                     saver: false,
+                    device_idle: false,
                 },
                 storage: StorageInfo {
                     platform: "android".into(),
@@ -2226,6 +2229,7 @@ mod tests {
                 battery_percent: Some(80),
                 battery_saver: false,
                 available_storage_bytes: Some(2_000_000_000),
+                device_idle: false,
             }
         );
         assert_eq!(core.condition_updates(), 1);
@@ -2253,6 +2257,7 @@ mod tests {
             percent: Some(10),
             charging: false,
             saver: false,
+            device_idle: false,
         });
         platform.set_storage(StorageInfo {
             platform: "android".into(),
@@ -2289,6 +2294,7 @@ mod tests {
                 battery_percent: Some(10),
                 battery_saver: false,
                 available_storage_bytes: Some(1_000),
+                device_idle: false,
             }
         );
 
@@ -2307,6 +2313,43 @@ mod tests {
         assert!(!status.foreground.running);
         assert_eq!(platform.action_count("start"), 1);
         assert_eq!(platform.action_count("stop"), 1);
+        controller.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn device_idle_blocks_transfers_and_clears_when_device_wakes() {
+        let platform = FakePlatform::new();
+        platform.set_battery(BatteryStatus {
+            percent: Some(80),
+            charging: true,
+            saver: false,
+            device_idle: true,
+        });
+        let core = FakeCore::new(settings(false, false), work(1, 1, 0));
+        let controller = spawn_controller(&platform, &core);
+        let status = controller.status().await.expect("status");
+        assert_eq!(status.blockers, vec![MobileBlockerDto::DeviceIdle]);
+        assert!(status.battery.device_idle);
+        assert!(status.battery.charging);
+        assert!(core.conditions().device_idle);
+        let request = platform.last_request().expect("start request");
+        assert_eq!(request.waiting_reason, "device_idle");
+        assert!(status.foreground.running);
+
+        platform.set_battery(BatteryStatus {
+            percent: Some(80),
+            charging: true,
+            saver: false,
+            device_idle: false,
+        });
+        let status = controller.refresh().await.expect("refresh after wake");
+        assert_eq!(status.blockers, Vec::new());
+        assert!(!status.battery.device_idle);
+        assert!(!core.conditions().device_idle);
+        let request = platform.last_request().expect("update request");
+        assert_eq!(request.waiting_reason, "");
+        assert_eq!(platform.action_count("start"), 1);
+        assert_eq!(platform.action_count("update"), 1);
         controller.shutdown().await;
     }
 

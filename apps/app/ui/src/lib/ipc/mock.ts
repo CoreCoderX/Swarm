@@ -1073,7 +1073,7 @@ function unsupportedMobileStatus(): MobileStatusDto_Serialize {
     supported: false,
     blockers: [],
     network: { connected: false, metered: false, transport: "none" },
-    battery: { percent: null, charging: false, saver: false },
+    battery: { percent: null, charging: false, saver: false, deviceIdle: false },
     storage: {
       availableBytes: null,
       low: false,

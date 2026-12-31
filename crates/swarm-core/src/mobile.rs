@@ -1,4 +1,4 @@
-//! Mobile transfer gate policy: Wi-Fi-only, battery-aware and low-storage.
+//! Mobile transfer gate policy: Wi-Fi-only, battery-aware, low-storage and Doze.
 //!
 //! The policy is pure so every rule is deterministic and testable without an
 //! engine. The shell supplies platform facts (network metering, charging
@@ -51,6 +51,8 @@ pub enum TransferBlocker {
     Battery,
     /// Free storage is below [`LOW_STORAGE_THRESHOLD_BYTES`].
     LowStorage,
+    /// The system is in Doze (device idle) mode and defers network traffic.
+    DeviceIdle,
 }
 
 impl TransferBlocker {
@@ -61,6 +63,7 @@ impl TransferBlocker {
             Self::WifiOnly => "wifi_only",
             Self::Battery => "battery",
             Self::LowStorage => "low_storage",
+            Self::DeviceIdle => "device_idle",
         }
     }
 }
@@ -83,6 +86,8 @@ pub struct MobileConditions {
     pub battery_saver: bool,
     /// Free bytes on the download volume, or `None` when unknown.
     pub available_storage_bytes: Option<u64>,
+    /// Whether the system is in Doze (device idle) mode.
+    pub device_idle: bool,
 }
 
 impl Default for MobileConditions {
@@ -93,6 +98,7 @@ impl Default for MobileConditions {
             battery_percent: None,
             battery_saver: false,
             available_storage_bytes: None,
+            device_idle: false,
         }
     }
 }
@@ -109,6 +115,7 @@ impl MobileConditions {
             battery_percent: Some(100),
             battery_saver: false,
             available_storage_bytes: None,
+            device_idle: false,
         }
     }
 
@@ -124,8 +131,9 @@ impl MobileConditions {
 
 /// Evaluates every configured mobile restriction against current conditions.
 ///
-/// Low storage always applies, even when the user disabled the mobile
-/// toggles, because writing past a nearly full volume risks data loss.
+/// Low storage and Doze always apply, even when the user disabled the mobile
+/// toggles: writing past a nearly full volume risks data loss, and the system
+/// defers network traffic and ignores wake locks while the device is idle.
 #[must_use]
 pub fn transfer_blockers(
     settings: &MobileSettings,
@@ -143,6 +151,9 @@ pub fn transfer_blockers(
         .is_some_and(|available| available < LOW_STORAGE_THRESHOLD_BYTES)
     {
         blockers.push(TransferBlocker::LowStorage);
+    }
+    if conditions.device_idle {
+        blockers.push(TransferBlocker::DeviceIdle);
     }
     blockers
 }
@@ -210,6 +221,7 @@ mod tests {
         let conditions = MobileConditions::default();
         assert!(conditions.metered);
         assert!(!conditions.charging);
+        assert!(!conditions.device_idle);
         assert_eq!(conditions.battery_percent, None);
         assert_eq!(
             transfer_blockers(&rules(true, false), &conditions),
@@ -241,6 +253,7 @@ mod tests {
             battery_percent: Some(5),
             battery_saver: true,
             available_storage_bytes: None,
+            device_idle: false,
         };
         assert_eq!(
             transfer_blockers(&rules(false, false), &conditions),
@@ -275,6 +288,7 @@ mod tests {
             battery_percent: Some(BATTERY_AWARE_MIN_PERCENT - 1),
             battery_saver: false,
             available_storage_bytes: None,
+            device_idle: false,
         };
         assert_eq!(
             transfer_blockers(&settings, &conditions),
@@ -319,6 +333,42 @@ mod tests {
     }
 
     #[test]
+    fn device_idle_always_blocks_and_is_reported_after_other_blockers() {
+        let mut conditions = MobileConditions {
+            metered: true,
+            charging: false,
+            battery_percent: Some(10),
+            battery_saver: false,
+            available_storage_bytes: Some(LOW_STORAGE_THRESHOLD_BYTES * 2),
+            device_idle: true,
+        };
+        assert_eq!(
+            transfer_blockers(&rules(false, false), &conditions),
+            vec![TransferBlocker::DeviceIdle]
+        );
+        assert_eq!(
+            transfer_blockers(&rules(true, true), &conditions),
+            vec![
+                TransferBlocker::WifiOnly,
+                TransferBlocker::Battery,
+                TransferBlocker::DeviceIdle
+            ]
+        );
+        conditions.available_storage_bytes = Some(LOW_STORAGE_THRESHOLD_BYTES - 1);
+        assert_eq!(
+            transfer_blockers(&rules(false, false), &conditions),
+            vec![TransferBlocker::LowStorage, TransferBlocker::DeviceIdle]
+        );
+        conditions.device_idle = false;
+        assert_eq!(
+            transfer_blockers(&rules(false, false), &conditions),
+            vec![TransferBlocker::LowStorage]
+        );
+        assert!(!MobileConditions::default().device_idle);
+        assert!(!MobileConditions::unrestricted().device_idle);
+    }
+
+    #[test]
     fn battery_percent_normalization_clamps_and_rejects_negative() {
         assert_eq!(MobileConditions::normalize_battery_percent(-1), None);
         assert_eq!(MobileConditions::normalize_battery_percent(0), Some(0));
@@ -332,5 +382,6 @@ mod tests {
         assert_eq!(TransferBlocker::WifiOnly.as_str(), "wifi_only");
         assert_eq!(TransferBlocker::Battery.as_str(), "battery");
         assert_eq!(TransferBlocker::LowStorage.as_str(), "low_storage");
+        assert_eq!(TransferBlocker::DeviceIdle.as_str(), "device_idle");
     }
 }
