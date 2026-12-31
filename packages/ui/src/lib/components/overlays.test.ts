@@ -11,6 +11,7 @@ import {
   TabPanel,
   Tabs,
   Tooltip,
+  dismissTopOverlay,
   type MenuItem,
   type TabItem,
 } from "../index.js";
@@ -298,6 +299,99 @@ describe("BottomSheet and SideSheet", () => {
       onclose,
     });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("overlay dismissal stack", () => {
+  function stackedDialog(title: string, onclose: () => void) {
+    return {
+      open: true,
+      title,
+      closeLabel: `Close ${title}`,
+      children: htmlSnippet("<p>Body</p>"),
+      onclose,
+    };
+  }
+
+  it("reports when no overlay is open", () => {
+    expect(dismissTopOverlay()).toBe("none");
+  });
+
+  it("dismisses only the topmost modal and exposes the one below afterwards", () => {
+    const lowerClose = vi.fn();
+    const upperClose = vi.fn();
+    const lower = render(Dialog, { props: stackedDialog("Lower dialog", lowerClose) });
+    const upper = render(Dialog, { props: stackedDialog("Upper dialog", upperClose) });
+
+    expect(dismissTopOverlay()).toBe("dismissed");
+    expect(upperClose).toHaveBeenCalledTimes(1);
+    expect(lowerClose).not.toHaveBeenCalled();
+
+    upper.unmount();
+    expect(dismissTopOverlay()).toBe("dismissed");
+    expect(lowerClose).toHaveBeenCalledTimes(1);
+    lower.unmount();
+  });
+
+  it("blocks dismissal for a non-dismissible alert dialog", () => {
+    const onclose = vi.fn();
+    render(Dialog, {
+      props: {
+        ...stackedDialog("Blocking alert", onclose),
+        role: "alertdialog",
+        dismissible: false,
+      },
+    });
+
+    expect(dismissTopOverlay()).toBe("blocked");
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("closes a menu over a dialog before closing the dialog", async () => {
+    const dialogClose = vi.fn();
+    const menuClose = vi.fn();
+    const dialog = render(Dialog, { props: stackedDialog("Player", dialogClose) });
+    const menu = render(Menu, {
+      props: {
+        open: true,
+        items: menuItems,
+        label: "Track actions",
+        onclose: menuClose,
+        onselect: vi.fn(),
+      },
+    });
+    const checked = screen.getByRole("menuitemcheckbox", { name: "Start when added" });
+    await waitFor(() => expect(checked).toHaveFocus());
+
+    expect(dismissTopOverlay()).toBe("dismissed");
+    expect(menuClose).toHaveBeenCalledTimes(1);
+    expect(dialogClose).not.toHaveBeenCalled();
+
+    menu.unmount();
+    await fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(dialogClose).toHaveBeenCalledTimes(1);
+    dialog.unmount();
+  });
+
+  it("routes Escape to the topmost modal only", async () => {
+    const lowerClose = vi.fn();
+    const upperClose = vi.fn();
+    const lower = render(Dialog, { props: stackedDialog("Lower dialog", lowerClose) });
+    const upper = render(Dialog, { props: stackedDialog("Upper dialog", upperClose) });
+    const upperDialog = screen.getAllByRole("dialog")[1];
+    if (upperDialog === undefined) {
+      throw new Error("upper dialog did not render");
+    }
+    const upperCloseButton = within(upperDialog).getByRole("button", {
+      name: "Close Upper dialog",
+    });
+    await waitFor(() => expect(upperCloseButton).toHaveFocus());
+
+    await fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(upperClose).toHaveBeenCalledTimes(1);
+    expect(lowerClose).not.toHaveBeenCalled();
+    upper.unmount();
+    lower.unmount();
   });
 });
 

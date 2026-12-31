@@ -2,6 +2,7 @@
   import { tick } from "svelte";
 
   import { Icon } from "../icons/index.js";
+  import { dismissibleOverlay } from "../internal/attachments.js";
   import { restoreFocus } from "../internal/dom.js";
   import type { MenuItem } from "./types.js";
 
@@ -263,25 +264,30 @@
     }
     const session = ++openSession;
     restoreOnClose = false;
+    const releaseOverlay = dismissibleOverlay(() => {
+      restoreOnClose = true;
+      onclose();
+    });
     const reposition = (): void => positionMenu();
     window.addEventListener("pointerdown", handleWindowPointerDown, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     let observer: ResizeObserver | undefined;
     void tick().then(() => {
-      if (session !== openSession) {
+      const el = menuEl;
+      if (session !== openSession || el === undefined || el === null) {
         return;
       }
-      positionMenu();
-      const el = menuEl;
-      const anchor = owner instanceof HTMLElement ? owner : (el?.parentElement ?? null);
-      if (typeof ResizeObserver !== "undefined" && el !== undefined && anchor !== null) {
+      positionMenu(el);
+      const anchor = owner instanceof HTMLElement ? owner : (el.parentElement ?? null);
+      if (typeof ResizeObserver !== "undefined" && anchor !== null) {
         observer = new ResizeObserver(reposition);
         observer.observe(el);
         observer.observe(anchor);
       }
     });
     return () => {
+      releaseOverlay();
       window.removeEventListener("pointerdown", handleWindowPointerDown, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);

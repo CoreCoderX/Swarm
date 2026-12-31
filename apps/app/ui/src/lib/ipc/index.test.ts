@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type {
   EventEnvelope,
@@ -23,6 +23,7 @@ import {
   cancelUpdate,
   checkForUpdate,
   downloadAndInstallUpdate,
+  exitApp,
   formatError,
   getAppPlatform,
   getMobileStatus,
@@ -42,6 +43,7 @@ import {
   setDesktopSettings,
   setMobileSettings,
   setUpdateSettings,
+  subscribeAndroidBackButton,
   subscribeExternalSources,
   subscribePlayback,
   subscribeUpdate,
@@ -491,6 +493,47 @@ describe("desktop IPC wrappers", () => {
       payload: { permission: "local_network" },
     });
     expect(calls[3]?.cmd).toBe("mobile_safe_area_insets");
+  });
+
+  test("subscribes to Android back presses and exits through the app plugin", async () => {
+    const calls: Array<{ cmd: string; payload: Record<string, unknown> }> = [];
+    let channelId = -1;
+    mockIPC((cmd, payload) => {
+      const body = (payload ?? {}) as Record<string, unknown>;
+      calls.push({ cmd, payload: body });
+      switch (cmd) {
+        case "plugin:app|register_listener": {
+          if (!(body["handler"] instanceof Channel)) {
+            throw new Error("handler is not a Channel");
+          }
+          channelId = body["handler"].id;
+          return null;
+        }
+        case "plugin:app|remove_listener":
+        case "plugin:app|exit":
+          return null;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    const onBack = vi.fn();
+    const unregister = await subscribeAndroidBackButton(onBack);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.cmd).toBe("plugin:app|register_listener");
+    expect(calls[0]?.payload["event"]).toBe("back-button");
+
+    deliver(channelId, 0, { canGoBack: false });
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    await unregister();
+    expect(calls[1]).toEqual({
+      cmd: "plugin:app|remove_listener",
+      payload: { event: "back-button", channelId },
+    });
+
+    await expect(exitApp()).resolves.toBeUndefined();
+    expect(calls[2]).toEqual({ cmd: "plugin:app|exit", payload: { code: 0 } });
   });
 
   test("subscribes to the update stream and forwards update commands", async () => {

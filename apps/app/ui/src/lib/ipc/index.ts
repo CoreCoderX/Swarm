@@ -4,6 +4,7 @@
 // `bindings.ts` (ADR-0007). This module adds error normalization and the
 // snapshot + delta stream rules; it adds no hand-written wire types.
 
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { Channel, isTauri } from "@tauri-apps/api/core";
 
 import {
@@ -664,6 +665,20 @@ export function cancelUpdate(): Promise<UpdateStatusDto_Serialize> {
 /** Returns the platform family the UI is running on (`desktop` or `android`). */
 export function getAppPlatform(): Promise<AppPlatformDto> {
   return normalized(() => commands.appPlatform());
+}
+
+/**
+ * Subscribes to Android back-button presses emitted by the Tauri app plugin.
+ * The returned function unregisters the listener and stops further calls.
+ */
+export async function subscribeAndroidBackButton(onBack: () => void): Promise<() => Promise<void>> {
+  const listener = await normalized(() => onBackButtonPress(() => onBack()));
+  return () => normalized(() => listener.unregister());
+}
+
+/** Asks the Tauri shell to exit the app gracefully (Android finishes the activity). */
+export function exitApp(): Promise<void> {
+  return normalized(() => exit(0)).then(() => undefined);
 }
 
 /** Applies localized tray and notification labels to the desktop shell. */

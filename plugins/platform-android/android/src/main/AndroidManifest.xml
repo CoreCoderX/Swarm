@@ -15,7 +15,7 @@
          (API 37) and above. It is inlined into the merged application manifest. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <application>
+    <application android:enableOnBackInvokedCallback="true">
         <service
             android:name="dev.swarm.platform.SwarmForegroundService"
             android:exported="false"

@@ -703,3 +703,44 @@ Reading of these numbers:
   landscape cutout) are **Needs human verification**. Predictive back, intent
   handling, dynamic color, and Media3 cue rendering are the remaining T7.2
   slices.
+
+### Slice (b): predictive back
+
+- **Platform opt-in.** `plugins/platform-android/android/src/main/AndroidManifest.xml`
+  sets `android:enableOnBackInvokedCallback="true"` on `<application>`; the
+  merged debug manifest carries the attribute. Tauri's `AppPlugin` enables its
+  `OnBackPressedCallback` only while a `back-button` listener is registered (or
+  the webview can navigate history), so the UI keeps the listener registered
+  for the Android session and never relies on webview history. The new
+  Android-only capability `apps/app/src-tauri/capabilities/android.json`
+  (`android-back`) grants only `core:app:allow-exit`; listener registration and
+  removal come from `core:app:default`, desktop capabilities remain
+  `core:default` only, and no plugin command is exposed beyond the stock app
+  plugin.
+- **Routing order.** `apps/app/ui/src/lib/layout/back.ts` implements the pure
+  routing policy: dismiss the topmost overlay (`dismissed`), stay put for a
+  non-dismissible alert (`blocked`), otherwise go to the torrents route from
+  any other path, and only exit from `/` with no overlay. Navigation and exit
+  failures are reported through the error-toast sink without throwing. The
+  root layout (`apps/app/ui/src/routes/+layout.svelte`) registers the listener
+  after `app_platform` reports `android`, so `/gallery` (outside the app shell)
+  is covered too; it unregisters on teardown and ignores late subscription
+  results. Desktop and browser mock runs never call the app plugin.
+- **Overlay stack.** `packages/ui/src/lib/internal/attachments.ts` owns one
+  shared overlay stack used by `modal()` surfaces (`Dialog`, `BottomSheet`,
+  `SideSheet`, `SearchView`) and dismissible non-modal overlays (`Menu` via
+  `dismissibleOverlay`). One document keydown capture listener routes Escape
+  and Tab focus trapping to the topmost entry only, so a menu over a dialog
+  closes first and stacked dialogs no longer close together; `dismissTopOverlay`
+  is exported from `@swarm/ui` for the Android back controller. `Menu` also
+  guards its deferred positioning against teardown.
+- **IPC boundary.** `apps/app/ui/src/lib/ipc/index.ts` is the only module that
+  imports `@tauri-apps/api/app`; `subscribeAndroidBackButton` wraps
+  `onBackButtonPress` and exposes an unregister function, and `exitApp` invokes
+  the app plugin's `exit` command (Android finishes the activity via
+  `finishAffinity`). Both normalize errors through `toAppError`.
+- **Limits.** The manifest attribute and listener plumbing are compiled and
+  tested on host, but Android 13+ gesture handling, prediction visuals,
+  activity finish, and physical-device back behavior remain **Needs human
+  verification**. Intent handling, dynamic color, and Media3 cue rendering are
+  the remaining T7.2 slices.

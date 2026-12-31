@@ -2822,3 +2822,62 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: T7.2 slice (b) predictive back (manifest opt-in, overlay-first back
   stack, Android back listener in the UI root layout, tests).
+
+## 2026-12-31 22:18 - T7.2 mobile UX slice (b): predictive back - In progress
+- Last job done: implemented T7.2 slice (b) across the Android plugin
+  manifest, Tauri capabilities, `@swarm/ui`, and the app UI. Added
+  `android:enableOnBackInvokedCallback="true"` to the plugin manifest
+  `<application>` (confirmed in the Gradle-merged debug manifest) and an
+  Android-only capability `android-back` (`capabilities/android.json`) granting
+  only `core:app:allow-exit`; added a shared ordered overlay stack in
+  `@swarm/ui` (`dismissTopOverlay`, `dismissibleOverlay`) used by
+  `modal()` surfaces (Dialogs, sheets, SearchView) and `Menu`, with one
+  keydown capture listener routing Escape and Tab trapping to the topmost
+  entry only; added `layout/back.ts` pure routing (overlay, then non-home
+  route to torrents, then exit from `/` only) with normalized subscription
+  lifecycle and sync/async error reporting; wrapped `onBackButtonPress` and
+  `exit(0)` in `ipc/index.ts` (the only `@tauri-apps/api/app` import); and
+  wired the listener in the root layout after `getAppPlatform()` reports
+  `android` so `/gallery` and shell routes share one controller, cleaning up
+  on teardown. Updated ADR-0003, architecture, threat model, changelog, and
+  progress docs.
+- Files: `plugins/platform-android/android/src/main/AndroidManifest.xml`,
+  `apps/app/src-tauri/capabilities/android.json`,
+  `apps/app/ui/src/routes/+layout.svelte`,
+  `apps/app/ui/src/lib/layout/{back.ts,back.test.ts}`,
+  `apps/app/ui/src/lib/ipc/{index.ts,index.test.ts}`,
+  `packages/ui/src/lib/internal/attachments.ts`,
+  `packages/ui/src/lib/components/{Menu.svelte,overlays.test.ts}`,
+  `packages/ui/src/lib/index.ts`, `docs/adr/0003-tauri-mobile-spike.md`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; narrow `cargo check -p
+  swarm-app -j 2` exit 0 (validates capability/permission configuration);
+  `just bindings-check` exit 0; `just hygiene` OK (431 files); `just secrets`
+  OK (570 files); `just ui-tokens-check` OK (3 generated files up to date);
+  `pnpm format:check` OK; `pnpm lint` exit 0 (0 warnings); `pnpm --dir
+  packages/ui run typecheck` 0 errors/0 warnings; `pnpm --dir apps/app/ui run
+  typecheck` 0 errors/0 warnings; Vitest `packages/ui` 13 files / 178 passed
+  (5 new overlay-stack tests) and `apps/app/ui` 37 files / 334 passed (11 new
+  back-controller tests, 1 new app-plugin IPC test); production UI build OK
+  (30 files checked, no mock IPC markers); Playwright Chromium full suite 51
+  passed (shell, gallery, phase3-phase5, axe); Gradle
+  `:app:processUniversalDebugMainManifest --offline --no-daemon` BUILD
+  SUCCESSFUL and the merged manifest contains
+  `android:enableOnBackInvokedCallback="true"`. No untracked `.gradle/`
+  caches were left under the plugin android directories.
+- Not verified: on-device Android 13+ predictive-back gesture handling,
+  prediction visuals, `finishAffinity` activity exit, and physical-device
+  back behavior remain **Needs human verification** (no emulator/device run
+  for this slice; emulator smoke tests are T7.3). No full `tauri android
+  build` APK was rerun for this slice. TASK.md T7.2 remains In progress; T7.2
+  slices (c) share-sheet and `magnet:` intent handling, (d) dynamic system
+  color, and (e) Media3 on-screen subtitle cues are not started; T7.3-T7.4
+  are not started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`; local Kotlin/Rust/TS/Svelte
+  sources listed above; `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (c) Android share-sheet and `magnet:` intent handling
+  (bounded Kotlin intent queue for cold start and `onNewIntent`, validation
+  and limits, typed bridge into the existing `ExternalHub`, manifest intent
+  filters, UI external-source startup on Android, tests).

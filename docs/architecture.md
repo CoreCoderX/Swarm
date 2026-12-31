@@ -1258,3 +1258,57 @@ target_os = "linux"))`), not for Android.
   axe, unit, typecheck, lint, Prettier, and build checks pass. On-device
   rendering of native insets remains **Needs human verification** (emulator
   smoke tests are T7.3).
+
+### 20.2 Predictive back (slice b)
+
+- **Android opt-in and capability:** `plugins/platform-android/android/src/main/AndroidManifest.xml`
+  sets `android:enableOnBackInvokedCallback="true"` on `<application>`; the
+  merged debug manifest produced by `:app:processUniversalDebugMainManifest`
+  contains the attribute. `apps/app/src-tauri/capabilities/android.json`
+  (`android-back`, `platforms: ["android"]`) grants only
+  `core:app:allow-exit`; back-listener registration and removal come from
+  `core:app:default`. Desktop capabilities remain `core:default` only, and no
+  plugin commands beyond the stock Tauri app plugin are exposed.
+- **Back controller:** `apps/app/ui/src/lib/layout/back.ts` is the pure routing
+  policy (`handleAndroidBack`) and subscription lifecycle
+  (`connectAndroidBack`). Order: dismiss the topmost overlay via
+  `dismissTopOverlay` (`dismissed`), stay put when a non-dismissible alert
+  blocks it (`blocked`), otherwise navigate to the torrents route from any
+  non-home path, and exit only from `/` with no overlay. Navigation and exit
+  failures are caught (sync and async) and reported to the error-toast sink;
+  teardown unregisters once, ignores late subscription results, and stops
+  routing events. The UI root layout (`apps/app/ui/src/routes/+layout.svelte`)
+  calls `getAppPlatform()` on mount, connects only when it reports `android`,
+  and disconnects on unmount, covering both shell routes and `/gallery`.
+  Desktop and browser mock platforms never invoke the app plugin.
+- **IPC boundary:** `apps/app/ui/src/lib/ipc/index.ts` is the only module that
+  imports `@tauri-apps/api/app`. `subscribeAndroidBackButton` wraps
+  `onBackButtonPress` and returns a normalized unregister function; `exitApp`
+  invokes the app plugin's `exit(0)` command, which resolves and calls
+  `finishAffinity()` on Android. The listener stays registered for the Android
+  session so Tauri's callback handles every back press instead of falling back
+  to webview history.
+- **Shared overlay stack:** `packages/ui/src/lib/internal/attachments.ts` keeps
+  one ordered stack of open overlays. `modal()` (`Dialog`, `BottomSheet`,
+  `SideSheet`, `SearchView`) pushes focus-trapping modal entries;
+  `Menu` registers a dismissible non-modal entry through
+  `dismissibleOverlay` while open. A single document keydown capture listener
+  routes Escape and Tab trapping to the topmost entry only, so menus over
+  dialogs close first and stacked dialogs no longer close together.
+  `dismissTopOverlay()` is exported from `@swarm/ui` and returns
+  `none`/`dismissed`/`blocked`; `Menu` also guards deferred positioning against
+  teardown.
+- **Verification (slice b):** `packages/ui` 13 files/178 tests pass (5 new
+  overlay-stack tests covering topmost modal dismissal, blocked alert dialogs,
+  menu-over-dialog ordering, and topmost-only Escape); `apps/app/ui` 37
+  files/334 tests pass (11 new back-controller tests for routing order,
+  blocked overlays, sync/async failures, teardown, and late unregistration;
+  1 new IPC test covering `plugin:app|register_listener`,
+  `plugin:app|remove_listener`, and `plugin:app|exit`); full Chromium e2e 51
+  passed; typecheck both packages 0 errors/0 warnings; ESLint 0 warnings;
+  Prettier clean; production UI build passes (30 files checked, no mock IPC
+  markers); Gradle manifest merge succeeds with the opt-in attribute; narrow
+  `cargo check -p swarm-app -j 2` validates the capability. On-device
+  predictive-back gesture handling, animation, activity finish, and
+  physical-device behavior remain **Needs human verification** (emulator smoke
+  tests are T7.3).

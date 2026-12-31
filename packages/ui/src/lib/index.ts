@@ -7,6 +7,8 @@ export * from "./components/types.js";
 export * from "./progress/geometry.js";
 export * from "./progress/schedule.js";
 export { FALLBACK_FPS, FramePacer, FULL_FPS } from "./internal/framePacer.js";
+export { dismissTopOverlay } from "./internal/attachments.js";
+export type { OverlayDismissal } from "./internal/attachments.js";
 
 export { default as AppBar } from "./components/AppBar.svelte";
 export { default as BottomSheet } from "./components/BottomSheet.svelte";

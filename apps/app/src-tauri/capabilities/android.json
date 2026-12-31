@@ -1,0 +1,7 @@
+{
+  "identifier": "android-back",
+  "description": "Grants Android the app exit command used after overlays and routes have been handled by the predictive-back controller.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:app:allow-exit"]
+}

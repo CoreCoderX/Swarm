@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile UX (Phase 7, T7.2 slice b — predictive back): opted into
+  Android predictive back (`android:enableOnBackInvokedCallback="true"` on the
+  plugin manifest application, verified in the merged manifest) and added an
+  Android-only capability (`android-back`, `core:app:allow-exit` only) for the
+  stock Tauri app plugin. The UI root layout registers a back-button listener
+  after `app_platform` reports Android and unregisters on teardown; back
+  dismisses the topmost overlay (shared overlay stack for `Dialog`,
+  `BottomSheet`, `SideSheet`, `SearchView`, and `Menu`, with topmost-only
+  Escape/Tab focus trapping), otherwise returns non-home routes (including
+  `/gallery`) to torrents, and exits only from `/` with no overlay. Desktop and
+  browser mock runs never call the app plugin; on-device gesture animation,
+  activity finish, and physical-device back behavior remain **Needs human
+  verification**.
 - Android mobile UX (Phase 7, T7.2 slice a — edge-to-edge safe areas and
   adaptive surfaces): `viewport-fit=cover` with a `--swarm-safe-*` safe-area
   contract (`max(env(safe-area-inset-*), var(--swarm-native-inset-*))`) applied

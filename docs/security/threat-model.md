@@ -204,6 +204,21 @@
   (**Needs human verification**). Android tray/notification/intent parity is
   T7.1/T7.2.
 
+### Phase 7 implementation status (2026-12-31)
+
+- **T7.2 slice (b) predictive back (ADR-0003):** Android opts into
+  `android:enableOnBackInvokedCallback`; the UI root layout registers a
+  `back-button` listener only after `app_platform` reports `android` and
+  unregisters on teardown. The Android-only capability `android-back`
+  (`capabilities/android.json`) grants only `core:app:allow-exit`; back-listener
+  registration and removal use `core:app:default`, desktop capabilities remain
+  `core:default` only, and no filesystem, shell, http, or desktop plugin
+  permission is added. Back dismisses the topmost overlay, returns other routes
+  to torrents, and exits only from `/` with no overlay via the stock app
+  plugin's `finishAffinity`; errors render as ordinary localized toasts.
+  Real-device gesture handling, prediction animation, and activity finish
+  remain **Needs human verification**.
+
 ## 6. Explicit non-goals and residual risks
 
 - **Organisation-level DoS against the user's Prowlarr**: Swarm cannot protect a
