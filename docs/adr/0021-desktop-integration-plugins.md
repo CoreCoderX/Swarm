@@ -134,8 +134,10 @@ DECORATIONS | FULLSCREEN` and explicitly excludes `VISIBLE`, so a window
   build and require `cargo deny`/`cargo audit` coverage. Tray creation blocks
   until the main thread can execute the build and is therefore deferred to
   the first label update. The behavior of tray menus, notifications, autostart
-  registration, and deep-link/file-association registration still needs
-  real-desktop verification on each OS and is not exercised by headless tests.
+  registration, and deep-link/file-association registration was verified on
+  Windows 11 on 2026-12-31, but still needs real-desktop verification on
+  macOS and Linux; visual toast rendering/click and user-chosen magnet
+  defaults remain human verification.
 - **Follow-ups:** T6.2 must ensure installers register the `magnet` scheme and
   `.torrent` association and package the libmpv DLL with GPLv3 notices/source
   offer. T6.3 adds the updater behind the same shell boundaries. T7.1/T7.2
@@ -160,7 +162,19 @@ swarm-core -p swarm-ipc -p swarm-app --all-targets -j 2 -- -D warnings`;
     `pnpm --filter @swarm/app typecheck`, `pnpm exec eslint . --max-warnings=0`,
     `pnpm --filter @swarm/app test` (252 passed, 27 files), and
     `pnpm --filter @swarm/app build`; bindings `--check`.
-- Not verified by automated tests: real tray/menu interaction, OS
-  notification display, login-item registration, single-instance forwarding,
-  file association/deep-link registration, and window-state restoration on
-  Windows/macOS/Linux. Tracked as **Needs human verification**.
+- Real-desktop Windows 11 verification on 2026-12-31 against final HEAD
+  `98ef9e3` (NSIS install): tray Show/Quit menu and left-click restore,
+  close-to-tray, start-on-login registry on/off, single-instance forwarding,
+  `.torrent` ShellExecute and magnet command-line handoff into the Add
+  dialog, completion notification recorded in `wpndatabase.db`, and
+  window-state save/exact restore all passed; silent uninstall removed the
+  install, shortcut, uninstall entry, and Swarm registry classes and restored
+  the prior `.torrent` state. On that host the effective `magnet:` shell
+  default remained qBittorrent (user-controlled Windows protocol choice),
+  while the registered handler and handoff both worked. Details and the
+  Windows gate rerun are in `docs/reviews/phase-6/README.md`.
+- Not verified by automated tests or this Windows run: visually displayed
+  toast banner and click/actions, macOS/Linux tray/menu bar, login item,
+  single-instance/deep-link handoff, associations, notifications, and
+  window-state restoration across monitors/DPI. Tracked as **Needs human
+  verification**.

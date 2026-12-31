@@ -173,6 +173,16 @@ Choose **Option B** and exclude libmpv from official installers.
   whose extracted/scripted contents contain only `swarm-app.exe`,
   `licenses/LICENSE`, and `licenses/THIRD-PARTY-NOTICES.txt`. Final build
   results and checks are recorded in `PROGRESS.md`.
+- Windows 11 NSIS real install/uninstall verification on final HEAD `98ef9e3`
+  (2026-12-31): NSIS `Swarm_0.1.0_x64-setup.exe` 8,126,299 bytes, MSI
+  11,481,088 bytes, installed `swarm-app.exe` 30,612,480 bytes. Silent
+  per-user install placed `swarm-app.exe` and `licenses/` under
+  `%LOCALAPPDATA%\Swarm`, created the Start Menu shortcut and HKCU uninstall
+  entry `Swarm` 0.1.0; silent uninstall exited 0 and removed them plus the
+  Swarm `magnet`/`BitTorrent metainfo` classes, restoring the prior `.torrent`
+  state. Details are in `docs/reviews/phase-6/README.md`; MSI
+  install/uninstall and macOS/Linux/Flatpak packaging remain **Needs human
+  verification**.
 - Files: `apps/app/src-tauri/tauri*.conf.json`, `about.toml`, `about.hbs`,
   `scripts/generate-licenses.mjs`, `scripts/generate-sbom.mjs`,
   `scripts/tauri-build.mjs`, `packaging/`, `crates/swarm-ipc/src/about.rs`,

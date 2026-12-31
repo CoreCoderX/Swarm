@@ -6,13 +6,13 @@ self-review, not human sign-off.
 
 ## Status summary
 
-| Item                                | Status                       | Evidence / reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| T6.1 native desktop integration     | **Needs human verification** | ADR-0021; tray/menu bar, start-on-login reconciliation with rollback, single-instance forwarding, `magnet:`/`.torrent` external source validation, completion notifications/actions, and window-state persistence are implemented with unit/roundtrip tests; real OS tray, login item, association, notification, and multi-monitor behavior were not exercised in this headless session.                                                                                            |
-| T6.2 packaging, licensing, and SBOM | **Needs human verification** | ADR-0022; Windows MSI 11,481,088 bytes and NSIS 8,127,003 bytes built with GPL-3.0-or-later and third-party notices, `libmpv-2.dll` excluded, About dialog and deterministic license report (577,424 bytes) + CycloneDX SBOM (744,374 bytes) verified; macOS/Linux/Flatpak installers, signing, clean-machine installs, and GPLv3 corresponding-source obligations remain open.                                                                                                      |
-| T6.3 signed updater                 | **Needs human verification** | ADR-0023; desktop-only `tauri-plugin-updater` 2.14.1 wired from Rust with fail-closed provisioning, minisign verification, stable/beta channels without fallback, opt-in default-off setting, proxy/interface policy, bounded channels/caps, six IPC commands, UI section, mock parity, and rollback guidance; no signing keys/endpoints exist (H5/H6), so no live signed update was executed.                                                                                       |
-| T6.4 performance pass               | **Needs human verification** | ADR-0024; viewport-scoped statistics deltas, structural broadcast, shared `Arc` stats, 64 KiB delta chunking, in-place UI projection, and performance tests implemented. Budgets measured on the shared Windows 11 host meet the one-core idle, app-process RAM, frame-pacing, search latency, and installer-size targets with the caveats below; other OSes, target hardware, Android battery, live stream/seek benchmarks, and uninstrumented profiling remain human verification. |
-| Phase 6 gate                        | Pending                      | Human approval required after reviewing this evidence and the open items below.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Item                                | Status                       | Evidence / reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T6.1 native desktop integration     | **Needs human verification** | ADR-0021; tray/menu bar, start-on-login reconciliation with rollback, single-instance forwarding, `magnet:`/`.torrent` external source validation, completion notifications/actions, and window-state persistence are implemented with unit/roundtrip tests. Windows 11 real-desktop checks passed on final HEAD `98ef9e3` (tray Show/Quit and left-click, close-to-tray, start-on-login on/off, single instance, `.torrent` ShellExecute and magnet command-line handoff into the Add dialog, completion notification recorded in WPDB, window-state save and exact restore). Residual NHV: macOS/Linux tray/menu bar and handoff, visually rendered toast/click/action, magnet default selection when another handler (qBittorrent) is already registered, multi-monitor/DPI window-state. |
+| T6.2 packaging, licensing, and SBOM | **Needs human verification** | ADR-0022; final-HEAD Windows NSIS 8,126,299 bytes and MSI 11,481,088 bytes built with GPL-3.0-or-later and third-party notices, `libmpv-2.dll` excluded, About dialog and deterministic license report (577,424 bytes) + CycloneDX SBOM (744,374 bytes) verified; silent NSIS install/uninstall on Windows 11 verified (files, Start Menu shortcut, uninstall key, licenses, registry cleanup/restore). macOS/Linux/Flatpak installers, signing, and GPLv3 corresponding-source obligations remain open.                                                                                                                                                                                                                                                                                     |
+| T6.3 signed updater                 | **Needs human verification** | ADR-0023; desktop-only `tauri-plugin-updater` 2.14.1 wired from Rust with fail-closed provisioning, minisign verification, stable/beta channels without fallback, opt-in default-off setting, proxy/interface policy, bounded channels/caps, six IPC commands, UI section, mock parity, and rollback guidance; no signing keys/endpoints exist (H5/H6), so no live signed update was executed.                                                                                                                                                                                                                                                                                                                                                                                               |
+| T6.4 performance pass               | **Needs human verification** | ADR-0024; viewport-scoped statistics deltas, structural broadcast, shared `Arc` stats, 64 KiB delta chunking, in-place UI projection, and performance tests implemented. Budgets measured on the shared Windows 11 host meet the one-core idle, app-process RAM, frame-pacing, search latency, and installer-size targets with the caveats below; other OSes, target hardware, Android battery, live stream/seek benchmarks, and uninstrumented profiling remain human verification.                                                                                                                                                                                                                                                                                                         |
+| Phase 6 gate                        | Pending                      | Human approval required after reviewing this evidence and the open items below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Budgets against AGENTS.md §9
 
@@ -31,9 +31,12 @@ self-review, not human sign-off.
 
 `just build` exited 0 on the final T6.4 code (release profile with `lto = "thin"`,
 `codegen-units = 1`, `strip = "symbols"`, Rust compile 11m38s). The UI production
-bundle check passed earlier in T6.4: 30 files, no mock IPC markers. Artifacts
-are unsigned until H6 signing credentials exist, and exclude `libmpv-2.dll`
-(ADR-0022, ADR-0020 deferred).
+bundle check passed earlier in T6.4: 30 files, no mock IPC markers. On final
+HEAD `98ef9e3` the bundles were rebuilt with `CARGO_BUILD_JOBS=2`: MSI
+11,481,088 bytes, NSIS `Swarm_0.1.0_x64-setup.exe` 8,126,299 bytes (704 bytes
+smaller than the T6.4 build, +4.51% vs T6.2), and installed `swarm-app.exe`
+30,612,480 bytes. Artifacts are unsigned until H6 signing credentials exist,
+and exclude `libmpv-2.dll` (ADR-0022, ADR-0020 deferred).
 
 | Artifact                                               | T6.2 baseline (bytes) | T6.4 (bytes) | Delta (bytes) | Delta (%) |
 | ------------------------------------------------------ | --------------------: | -----------: | ------------: | --------: |
@@ -128,13 +131,20 @@ same final T6.4 code before documentation-only edits.
 - `just build` -> exit 0; artifact sizes recorded above. UI production
   bundle check -> 30 files, no mock IPC markers.
 
-Not rerun on this final T6.4 slice (and why): a full workspace `cargo clippy`/
-`cargo test` and `just check` were avoided per AGENTS.md §16 shared-machine
-limits and narrow package selections; `cargo deny check`, `cargo audit`,
-`just licenses-check`, and `just sbom-check` were last verified in T6.3
-(license report 577,424 bytes; SBOM 744,374 bytes; no dependency or lockfile
-changes in T6.4). The temporary measurement helper (`measure_fixture.rs`) was
-deleted before final checks and commit.
+Final-HEAD gate rerun on 2026-12-31 (`CARGO_BUILD_JOBS=2`):
+`just check` exited 0 (fmt, workspace clippy `-D warnings`, workspace tests,
+bindings check, hygiene 413 files, secrets 549 files, licenses 577,424 bytes,
+SBOM deterministic 744,374 bytes, `cargo deny check` advisories/bans/licenses/
+sources ok, `cargo audit` exit 0 with 5 allowed unmaintained/yanked warnings,
+Prettier, tokens, ESLint, typecheck, `@swarm/ui` 13 files/172 tests, app UI
+32 files/292 tests, production bundle 30 files no mock IPC). Explicit
+`cargo deny check`, `cargo audit`, `just licenses-check`, and `just sbom-check`
+were then run individually and all exited 0. The temporary seeder example
+(`crates/swarm-cli/examples/p6_seed.rs`) was deleted before this run; workspace
+clippy had failed on it first, and was rerun clean after deletion.
+
+Earlier T6.4 narrow checks were not rerun separately because the workspace-wide
+`just check` above superseded them on the same final code.
 
 Test additions in T6.4: viewport cache/chunking/forwarder unit tests in
 `core_stream.rs` (8), core `Arc`/structural event tests, `apply_torrent_stats`
@@ -185,24 +195,90 @@ the test racy.
 - No change to earlier ADRs (including ADR-0020 libmpv deferral/source
   obligations and ADR-0007 IPC contract beyond the additive command).
 
+## Windows 11 real-desktop verification on final HEAD (98ef9e3)
+
+Run on the shared Windows 11 host against the freshly rebuilt NSIS/MSI from
+HEAD `98ef9e3` (`CARGO_BUILD_JOBS=2`; NSIS 8,126,299 bytes, MSI 11,481,088
+bytes). Test fixtures were synthetic: a 921,600-byte file served by a
+temporary local seeder; appdata and download directories were fresh and
+outside the repo. Temporary scripts/fixtures were removed after the run.
+
+- **Install/uninstall:** silent per-user NSIS install (`/S`) placed
+  `swarm-app.exe` (30,612,480 bytes) and `licenses/` in
+  `%LOCALAPPDATA%\Swarm`, created Start Menu `Swarm.lnk`, and registered HKCU
+  uninstall entry `Swarm` 0.1.0. Silent uninstall exited 0, removed the
+  install directory, shortcut, and uninstall entry, deleted the Swarm
+  `magnet`/`BitTorrent metainfo` classes, restored the saved `.torrent`
+  default, and left no Swarm Run value. Pre-install `.torrent` registry state
+  was restored from backup; the test `%APPDATA%\dev.swarm.client` directory
+  was removed while `%LOCALAPPDATA%\dev.swarm.client\EBWebView` was kept.
+- **Download and completion notification:** adding `p6-fixture`
+  (`772daf43b4b0af1d93be433117052f62b1904f8b`) through the UI reached
+  `Checking 100%` then `Seeding 100%`; the downloaded `fixture.bin` was
+  921,600 bytes with SHA-256
+  `5c0008aed5740e1813c62b5dad74a6ba6a86ebaf2579fe6e19e1c0b87f6bdfee`,
+  matching the seed. Windows notification platform recorded the completion
+  toast in `wpndatabase.db` (`HandlerId` 800 -> `PrimaryId`
+  `dev.swarm.client`, `HandlerType` `app:desktop`, payload
+  `<toast duration="short">` with `Download complete` and
+  `p6-fixture finished downloading.`, arrival
+  2026-12-31T13:44:25Z). The composited banner was not captured visually and
+  click/actions were not exercised.
+- **Start on login:** enabling wrote
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Swarm =
+"C:\Users\sivap\AppData\Local\Swarm\swarm-app.exe"`; disabling removed it.
+- **Close-to-tray and single instance:** enabling hide-to-tray saved
+  `hide_to_tray_on_close=true`; `WM_CLOSE` hid the window and kept the
+  process alive. A second instance without arguments exited 0, restored the
+  hidden window, and the process count stayed 1. A second instance with a
+  magnet exited 0 and left the first instance running.
+- **Tray and menu:** the tray icon was reachable as `Swarm` in the Windows 11
+  overflow; left-click Show restored the hidden window. Right-click opened the
+  native Win32 `#32768` menu with `Show Swarm` and `Quit Swarm`; the menu
+  stayed open across hiding (the window became invisible) and `Show Swarm`
+  restored it; `Quit Swarm` exited gracefully with code 0.
+- **Window state:** moving the window to outer rect `160,120,1160,780`
+  (1000x660) and quitting gracefully wrote
+  `%APPDATA%\dev.swarm.client\.window-state.json` (`width` 982, `height` 613,
+  `x` 160, `y` 120); relaunch restored the exact outer rect
+  `160,120,1160,780`. Kill without graceful exit did not write the file.
+- **Associations and handoff:** installer registration writes
+  `HKCU\Software\Classes\magnet` (`URL Protocol`, `DefaultIcon`,
+  `shell\open\command = "...\swarm-app.exe" "%1"`) and points
+  `HKCU\Software\Classes\.torrent` at `BitTorrent metainfo` (with backup value
+  for restore). On this PC `AssocQueryString` resolved `.torrent` to
+  `swarm-app.exe "%1"` (friendly `Swarm`) but `magnet` to
+  `qBittorrent.Url.Magnet` (`qBittorrent - A Bittorrent Client`), because
+  qBittorrent is already registered/selected as the system magnet handler;
+  Windows 10+ keeps protocol default selection user-controlled. Handoff
+  itself worked: `ShellExecute` on `p6-handoff.torrent` showed the Add dialog
+  File tab with `p6-handoff.torrent (486 B)`, and launching the registered
+  command shape with a magnet URL opened the Add dialog Magnet tab prefilled
+  with the canonical `magnet:?xt=urn%3Abtih%3A...&dn=Handoff+Probe`.
+  After uninstall, `.torrent` fell back to Windows `OpenWith.exe` (the
+  pre-install state) and `magnet` remained qBittorrent.
+
 ## Not verified and exact human steps
 
-1. **T6.1 native desktop integration (Windows/macOS/Linux).** Install or run
-   a build on a real desktop session and verify: tray/menu-bar Show/Quit
-   localized labels and close-to-tray behavior; opt-in completion notification
-   display/click/actions; start-on-login enable/disable and rollback; second
-   instance forwards arguments; `magnet:`/`.torrent` associations and open
-   flow; window-state restore across monitors/DPI and with `VISIBLE` excluded.
-   Check platform differences are visible in Settings and docs. Android
-   parity is Phase 7.
-2. **T6.2 packaging and legal (macOS/Linux/Flatpak + signing).** Build macOS
-   app/DMG and Linux deb/rpm/AppImage/Flatpak on those OSes or CI; install on
-   clean VMs, confirm GPL/third-party notices are present in the installer and
-   About dialog, confirm no `libmpv-2.dll`, run Flatpak builder/lint and
-   AppStream validation, and obtain human legal approval and H2/H5/H6
-   decisions. Resolve GPLv3 corresponding-source obligations for the exact
-   pinned libmpv build before shipping Tier 2; official installers stay Tier 1
-   until then.
+1. **T6.1 native desktop integration (macOS/Linux and residual Windows).**
+   Windows tray/menu, close-to-tray, start-on-login, single instance,
+   `.torrent` ShellExecute handoff, magnet argument handoff, notification
+   platform delivery, and window-state restore were verified as above. Still
+   human verification: visually displayed toast banner and click/action
+   buttons; manually selecting Swarm as the default `magnet:` handler when
+   another handler already owns it (Windows requires user choice); tray/menu
+   bar Show/Quit, login item, single-instance args, deep-link/association
+   open flow, and window-state restore across monitors/DPI on macOS and Linux;
+   MSI install/uninstall (NSIS was exercised); Android parity is Phase 7.
+2. **T6.2 packaging and legal (macOS/Linux/Flatpak + signing).** Windows MSI
+   and NSIS builds are green in CI and NSIS clean install/uninstall was
+   verified on Windows 11. Build macOS app/DMG and Linux
+   deb/rpm/AppImage/Flatpak on those OSes or CI; install on clean VMs, confirm
+   GPL/third-party notices are present in the installer and About dialog,
+   confirm no `libmpv-2.dll`, run Flatpak builder/lint and AppStream
+   validation, and obtain human legal approval and H2/H5/H6 decisions.
+   Resolve GPLv3 corresponding-source obligations for the exact pinned libmpv
+   build before shipping Tier 2; official installers stay Tier 1 until then.
 3. **T6.3 signed updater (H5/H6).** Provision real `SWARM_UPDATER_PUBKEY`,
    `SWARM_UPDATER_STABLE_ENDPOINT`, `SWARM_UPDATER_BETA_ENDPOINT`, hosting, and
    sign installers/Tauri updater artifacts; test check, download, signature
@@ -223,7 +299,30 @@ the test racy.
    manual NVDA/VoiceOver/Orca passes; Phase 5 physical Android device,
    non-x86_64, external intents, macOS/Linux external-player handoff, and
    manual screen-reader/keyboard passes remain open as listed in
-   `docs/reviews/phase-5/README.md`. Phase 7 Android work has not started.
+   `docs/reviews/phase-5/README.md`. Phase 7 Android work is tracked
+   separately.
 6. **Phase gate.** Review this evidence, the T6.1-T6.3 ADRs/runbooks, and the
    open human decisions (H2 name/bundle ID, H5 distribution, H6 signing,
    GPLv3 source offer) before approving Phase 6.
+
+## v0.1 release blockers (Needs human verification)
+
+These cannot be completed on this Windows host and remain open as release
+blockers:
+
+- Signed updater provisioning and live signed update testing (H5/H6 keys,
+  endpoints, hosting, signed installers); see T6.3.
+- macOS and Linux desktop runtime/installer verification (tray/menu bar,
+  autostart, deep links/associations, notifications, window state, packages,
+  Flatpak build/lint and AppStream validation).
+- On-device Android verification (emulator smoke is CI-covered; physical
+  device, non-x86_64, intents, on-screen subtitle rendering) and Android
+  battery/wake-lock measurement.
+- Manual screen-reader and keyboard passes on all platforms.
+- Visually rendered Windows toast banner and click/action buttons (WPDB
+  delivery evidence only so far).
+- `magnet:` default association on systems where another protocol handler
+  (here qBittorrent) is already selected; Windows requires user choice.
+- GPLv3 corresponding-source offer/archive approval for the pinned libmpv
+  build, OS code signing/notarization, and MSI install/uninstall on a clean
+  Windows machine.

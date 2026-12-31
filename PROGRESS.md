@@ -2609,3 +2609,70 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: Phase 6 gate report and human approval; open H2/H5/H6 and GPLv3
   corresponding-source decisions remain blockers for signed/noticed releases.
+
+## 2026-12-31 14:35 — Phase 6 gate: Windows desktop suite, NSIS uninstall, final local gates — Done
+- Last job done: rebuilt final-HEAD (`98ef9e3`) NSIS/MSI with
+  `CARGO_BUILD_JOBS=2` (NSIS `Swarm_0.1.0_x64-setup.exe` 8,126,299 bytes, MSI
+  11,481,088 bytes, installed `swarm-app.exe` 30,612,480 bytes); ran Windows 11
+  real-desktop suites against the installed NSIS build and cleaned up.
+  Verified synthetic `p6-fixture` (`772daf43b4b0af1d93be433117052f62b1904f8b`,
+  921,600 bytes) added via UI reached Checking 100% -> Seeding 100%, download
+  SHA-256 `5C0008AED5740E1813C62B5DAD74A6BA6A86EBAF2579FE6E19E1C0B87F6BDFEE`
+  matched seed, and Windows notification platform recorded the completion
+  toast in `wpndatabase.db` (`dev.swarm.client`, payload `Download complete` /
+  `p6-fixture finished downloading.`). Verified start-on-login registry on/off,
+  close-to-tray persistence/`WM_CLOSE` hide, single instance (silent second
+  launch restores hidden window, one process; magnet second launch exits 0 and
+  leaves first alive), tray left-click Show, native `#32768` context menu
+  `Show Swarm`/`Quit Swarm` with graceful exit 0, and `.window-state.json`
+  exact rect restore (160,120,1160,780; client 982x613). Verified `.torrent`
+  ShellExecute opens Add dialog prefilled (`p6-handoff.torrent (486 B)`), and
+  magnet command-line handoff opens Add dialog with canonical magnet prefilled.
+  Association evidence: `.torrent` effective handler resolved to Swarm
+  (`swarm-app.exe "%1"`, friendly `Swarm`, ProgID `BitTorrent metainfo`);
+  `magnet` effective handler remained qBittorrent (`qBittorrent.Url.Magnet`)
+  because qBittorrent is already registered/selected; Windows keeps protocol
+  default choice user-controlled while Swarm's HKCU `magnet` class/registered
+  command is present. Silent NSIS uninstall exited 0 and removed install dir,
+  Start Menu shortcut, uninstall entry, Swarm `magnet`/`BitTorrent metainfo`
+  classes, restored `.torrent` backup/default, left no Swarm Run value;
+  restored pre-install `.torrent` backup, removed test appdata
+  `%APPDATA%\dev.swarm.client` (kept `%LOCALAPPDATA%\dev.swarm.client\EBWebView`),
+  and confirmed effective `.torrent` reverted to pre-install `OpenWith.exe`.
+  Deleted temporary seeder example `crates/swarm-cli/examples/p6_seed.rs`
+  (its presence broke workspace clippy; rerun clean). Ran final local gates on
+  final code: `just check` exit 0 (fmt, workspace clippy `-D warnings`,
+  workspace tests, bindings check, hygiene 413 files, secrets 549 files,
+  licenses 577,424 bytes, SBOM deterministic 744,374 bytes, deny,
+  audit 5 allowed warnings, Prettier, tokens, ESLint, typecheck,
+  `@swarm/ui` 172 tests, app UI 292 tests, production bundle 30 files);
+  explicit `cargo deny check`, `cargo audit` (5 allowed warnings),
+  `just licenses-check`, `just sbom-check` all exit 0. Updated
+  `docs/reviews/phase-6/README.md`, ADR-0021, ADR-0022, and PROGRESS.md.
+- Files: `docs/reviews/phase-6/README.md`, `docs/adr/0021-desktop-integration-plugins.md`,
+  `docs/adr/0022-packaging-licensing-and-sbom.md`, `PROGRESS.md` (temporary
+  test artifacts outside repo removed).
+- Verified: `node scripts/tauri-build.mjs` with `CARGO_BUILD_JOBS=2` ->
+  installers built; Windows suite1/suite3/handoff/uninstall -> passed as
+  detailed above; `just check` -> exit 0; `cargo deny check` -> exit 0
+  (`advisories ok, bans ok, licenses ok, sources ok`); `cargo audit` -> exit 0
+  (5 allowed unmaintained/yanked warnings); `just licenses-check` -> `OK
+  (6 JavaScript production packages, report 577424 bytes)`; `just sbom-check`
+  -> `sbom: deterministic (744374 bytes)`.
+- Not verified: visual Windows toast banner/click/actions; manual selection of
+  Swarm as default `magnet:` handler when qBittorrent is already chosen; MSI
+  install/uninstall; macOS/Linux desktop runtime, installers, Flatpak
+  lint/build and AppStream validation; on-device Android (Phase 7), Android
+  battery/wake locks; manual screen readers/keyboard on all platforms;
+  signed updater live testing (H5/H6 keys/endpoints); GPLv3 corresponding
+  source offer and OS signing/notarization. These are recorded as v0.1 release
+  blockers in `docs/reviews/phase-6/README.md`.
+- Sources: `TASK.md` T6.1-T6.4; `AGENTS.md` §0/§3/§5/§9/§12/§16;
+  `docs/reviews/phase-6/README.md`; ADR-0021/0022; `justfile`;
+  `apps/app/src-tauri/src/desktop/platform.rs`; generated
+  `target/release/nsis/x64/installer.nsi`/`FileAssociation.nsh`; Windows 11
+  notification DB and registry/AssocQueryString evidence captured locally.
+- Commit: this commit.
+- Next: push docs update, verify final CI green on the new HEAD, update Phase 6
+  status board with run IDs, merge PR #7 through GitHub, then start Phase 7 on
+  a new branch and stop at its gate.
