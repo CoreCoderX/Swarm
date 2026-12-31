@@ -26,6 +26,7 @@ import {
   formatError,
   getAppPlatform,
   getMobileStatus,
+  getSafeAreaInsets,
   getUpdateStatus,
   playbackClose,
   playbackControl,
@@ -458,6 +459,7 @@ describe("desktop IPC wrappers", () => {
       mobile: { wifiOnly: true, batteryAware: false },
     } as unknown as SettingsDto_Serialize;
     const status = { supported: false } as unknown as Record<string, unknown>;
+    const insets = { top: 24, right: 0, bottom: 16, left: 0 };
     const calls: Array<{ cmd: string; payload: unknown }> = [];
     mockIPC((cmd, payload) => {
       calls.push({ cmd, payload });
@@ -468,6 +470,8 @@ describe("desktop IPC wrappers", () => {
           return status;
         case "mobile_request_permission":
           return status;
+        case "mobile_safe_area_insets":
+          return insets;
         default:
           throw new Error(`unexpected command ${cmd}`);
       }
@@ -477,14 +481,16 @@ describe("desktop IPC wrappers", () => {
     await expect(setMobileSettings(mobile)).resolves.toBe(settings);
     await expect(getMobileStatus()).resolves.toBe(status);
     await expect(requestMobilePermission("local_network")).resolves.toBe(status);
+    await expect(getSafeAreaInsets()).resolves.toBe(insets);
 
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     expect(calls[0]).toEqual({ cmd: "settings_set_mobile", payload: { mobile } });
     expect(calls[1]?.cmd).toBe("mobile_status");
     expect(calls[2]).toEqual({
       cmd: "mobile_request_permission",
       payload: { permission: "local_network" },
     });
+    expect(calls[3]?.cmd).toBe("mobile_safe_area_insets");
   });
 
   test("subscribes to the update stream and forwards update commands", async () => {

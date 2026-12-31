@@ -12,6 +12,9 @@ import android.os.StatFs
 import android.util.Log
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.tauri.Logger
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -159,6 +162,27 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     result.put("percent", percent ?: JSONObject.NULL)
     result.put("charging", charging)
     result.put("saver", saver)
+    invoke.resolve(result)
+  }
+
+  @Command
+  fun getSafeAreaInsets(invoke: Invoke) {
+    // Edge-to-edge drawing (enabled in MainActivity) puts the webview under the
+    // system bars and display cutout. Report the combined insets in CSS pixels
+    // (dp) so the UI can pad its own bars without relying on WebView support
+    // for env(safe-area-inset-*).
+    val density = activity.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+    val decor = activity.window?.decorView
+    val rootInsets = decor?.let { ViewCompat.getRootWindowInsets(it) }
+    val bars =
+      rootInsets?.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+      ) ?: Insets.NONE
+    val result = JSObject()
+    result.put("top", bars.top.toDouble() / density.toDouble())
+    result.put("right", bars.right.toDouble() / density.toDouble())
+    result.put("bottom", bars.bottom.toDouble() / density.toDouble())
+    result.put("left", bars.left.toDouble() / density.toDouble())
     invoke.resolve(result)
   }
 

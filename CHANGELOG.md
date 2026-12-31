@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile UX (Phase 7, T7.2 slice a — edge-to-edge safe areas and
+  adaptive surfaces): `viewport-fit=cover` with a `--swarm-safe-*` safe-area
+  contract (`max(env(safe-area-inset-*), var(--swarm-native-inset-*))`) applied
+  to `AppBar`, navigation bar/rail/drawer, the main shell region, dialogs,
+  bottom sheets, and side sheets; the `mobile_safe_area_insets` IPC command
+  (73 total) backed by `WindowInsetsCompat` system-bar/cutout insets on
+  Android, clamped in Rust and TypeScript and returning zeros on desktop or
+  platform failure, watched by the UI root layout on mount, resize, rotation,
+  and visibility changes; a shared reactive `viewport` store;
+  `AdaptiveDialog`/`AdaptiveSheet` wrappers that render bottom sheets on compact
+  windows (with footer actions, `alertdialog`, and non-dismissible support) and
+  dialogs/side sheets on medium/expanded windows; and a compact torrent queue
+  (Name/Status/Progress columns, Pause/Resume/Details plus a "More actions"
+  menu for Force start, Force recheck, Labels, Move up, Move down, and Remove)
+  sharing enablement rules with the full desktop toolbar. Verified by host
+  Rust/UI tests and Chromium e2e (compact flow, desktop suites, axe); on-device
+  inset rendering remains **Needs human verification**.
 - Android platform foundation (Phase 7, T7.1; ADR-0003 follow-up resolution): a
   `dataSync` foreground service with the 6 h/24 h budget (`onTimeout` pauses
   transfers and releases locks), low-importance `swarm_downloads` notification

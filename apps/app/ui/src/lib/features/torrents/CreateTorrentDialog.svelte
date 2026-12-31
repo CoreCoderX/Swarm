@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, Checkbox, Dialog, TextField } from "@swarm/ui";
+  import { Button, Checkbox, TextField } from "@swarm/ui";
 
+  import AdaptiveDialog from "#lib/components/AdaptiveDialog.svelte";
   import { formatBytes } from "#lib/format.ts";
   import { t } from "#lib/i18n/index.svelte.ts";
   import {
@@ -144,7 +145,7 @@
   {/if}
 {/snippet}
 
-<Dialog
+<AdaptiveDialog
   open={true}
   title={t("create.title")}
   closeLabel={t("create.close")}
@@ -271,7 +272,7 @@
       </div>
     {/if}
   </div>
-</Dialog>
+</AdaptiveDialog>
 
 <style>
   .create {

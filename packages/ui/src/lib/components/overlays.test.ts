@@ -239,6 +239,38 @@ describe("BottomSheet and SideSheet", () => {
     expect(onclose).toHaveBeenCalledTimes(2);
   });
 
+  it("renders footer actions and supports non-dismissible alert bottom sheets", async () => {
+    const onclose = vi.fn();
+    render(BottomSheet, {
+      props: {
+        open: true,
+        title: "Remove torrent?",
+        closeLabel: "Close remove confirmation",
+        role: "alertdialog",
+        dismissible: false,
+        children: htmlSnippet("<p>Delete the downloaded files too?</p>"),
+        actions: htmlSnippet(
+          '<span><button type="button">Cancel</button><button type="button">Remove</button></span>',
+        ),
+        onclose,
+      },
+    });
+    const sheet = screen.getByRole("alertdialog", { name: "Remove torrent?" });
+    expect(sheet).toHaveAttribute("aria-modal", "true");
+    expect(within(sheet).queryByRole("button", { name: "Close remove confirmation" })).toBeNull();
+    const footer = sheet.querySelector("footer");
+    expect(footer).not.toBeNull();
+    expect(
+      within(footer as HTMLElement).getByRole("button", { name: "Remove" }),
+    ).toBeInTheDocument();
+    expect(document.querySelector(".scrim__backdrop")).toBeDisabled();
+    expect(within(sheet).getByRole("button", { name: "Cancel" })).toHaveFocus();
+
+    await fireEvent.keyDown(sheet, { key: "Escape" });
+    await fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
   it("renders side sheets on either logical edge with footer actions", async () => {
     const onclose = vi.fn();
     const view = render(SideSheet, {

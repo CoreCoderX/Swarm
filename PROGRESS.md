@@ -2757,3 +2757,68 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: T7.2 mobile UX (compact layouts, bottom navigation, sheets, predictive
   back, share-sheet and `magnet:` intent handling, edge-to-edge, dynamic color,
   on-screen Android subtitle cues over Media3).
+
+## 2026-12-31 22:06 - T7.2 mobile UX slice (a): edge-to-edge safe areas and adaptive surfaces - In progress
+- Last job done: implemented T7.2 slice (a) across the platform plugin,
+  `swarm-ipc`, `swarm-app`, `@swarm/ui`, and the app UI. Added the
+  `SafeAreaInsets` bridge (`PlatformPlugin.getSafeAreaInsets` reading
+  `systemBars() or displayCutout()` in CSS pixels; Rust `SafeAreaInsets`
+  clamping to `[0, 200]`; `mobile_safe_area_insets` produce command, 73 total),
+  `--swarm-safe-*` tokens combining `env()` with native insets, safe-area
+  padding on `AppBar`, navigation bar/rail/drawer, `.shell__main`, `Dialog`,
+  `BottomSheet` (plus footer `actions`, `role`, non-dismissible support),
+  and `SideSheet`; a coalescing `watchSafeAreaInsets` root-layout watcher; a
+  shared reactive `viewport` store replacing the shell's local width;
+  `AdaptiveDialog`/`AdaptiveSheet` wrappers (bottom sheet on compact,
+  dialog/side sheet otherwise) wired into the shell appearance sheet,
+  add/create/label dialogs, torrent details sheet, remove confirmation, and
+  About dialog; compact torrent layout (Name/Status/Progress columns, compact
+  Pause/Resume/Details buttons, "More actions" overflow `Menu` for Force start,
+  Force recheck, Labels, Move up, Move down, Remove) with shared
+  enablement/menu helpers in `torrentView.ts`; mock/desktop fallbacks, unit
+  tests, compact e2e coverage, and documentation updates.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/PlatformPlugin.kt`,
+  `plugins/platform-android/src/{model.rs,lib.rs}`, `crates/swarm-ipc/src/{mobile.rs,lib.rs}`,
+  `apps/app/src-tauri/src/{mobile.rs,ipc.rs}`, `apps/app/src-tauri/tests/ipc_roundtrip.rs`,
+  `apps/app/ui/src/app.html`, `apps/app/ui/src/routes/+layout.svelte`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `apps/app/ui/src/lib/layout/{safeArea.ts,safeArea.test.ts,viewport.svelte.ts,viewport.svelte.test.ts}`,
+  `apps/app/ui/src/lib/components/{AdaptiveDialog.svelte,AdaptiveSheet.svelte,adaptive.test.ts}`,
+  `apps/app/ui/src/lib/ipc/{index.ts,index.test.ts,mock.ts,mock.test.ts,bindings.ts}`,
+  `apps/app/ui/src/lib/features/torrents/{TorrentsScreen.svelte,torrentView.ts,torrentView.test.ts,AddTorrentDialog.svelte,CreateTorrentDialog.svelte,LabelDialog.svelte,TorrentDetailsSheet.svelte}`,
+  `apps/app/ui/src/lib/features/settings/AboutSection.svelte`,
+  `apps/app/ui/src/lib/i18n/messages.ts`, `apps/app/ui/e2e/shell.spec.ts`,
+  `packages/ui/src/lib/styles/base.css`,
+  `packages/ui/src/lib/components/{AppBar.svelte,NavigationBar.svelte,NavigationRail.svelte,NavigationDrawer.svelte,BottomSheet.svelte,Dialog.svelte,SideSheet.svelte,overlays.test.ts}`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `CHANGELOG.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; targeted `cargo clippy -p
+  swarm-ipc -p tauri-plugin-platform-android -p swarm-app --all-targets
+  --all-features -j 2 -- -D warnings` exit 0; `cargo test -p
+  tauri-plugin-platform-android -p swarm-ipc -p swarm-app --all-features -j 2`
+  exit 0 (`swarm-app` 62 lib + 18 `ipc_roundtrip`, `swarm-ipc` 52,
+  `tauri-plugin-platform-android` 16); Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin --offline --no-daemon`
+  BUILD SUCCESSFUL; `just bindings-check` exit 0; `just hygiene` OK; `just
+  secrets` OK; `just ui-tokens-check` OK; Prettier check OK; ESLint
+  (`apps/app/ui`, `packages/ui`, `--max-warnings=0`) exit 0;
+  `pnpm --dir packages/ui run typecheck` 0 errors/warnings; `pnpm --dir
+  apps/app/ui run typecheck` 0 errors/warnings; Vitest `packages/ui` 13 files
+  / 173 passed and `apps/app/ui` 36 files / 322 passed; production UI build OK
+  (32 files, no mock IPC markers); Playwright Chromium `shell.spec.ts` 9
+  passed (new compact bottom-sheet/column/overflow-menu test plus axe) and
+  `phase3.spec.ts` + `phase4.spec.ts` + `phase5.spec.ts` + `gallery.spec.ts`
+  42 passed.
+- Not verified: on-device rendering of native window insets and safe-area
+  padding (gesture/3-button navigation, landscape cutouts) remains **Needs
+  human verification**; no full `tauri android build` APK was rerun for this
+  slice (only the Kotlin plugin module compiled via Gradle). T7.2 slices
+  (b) predictive back, (c) intents/share/magnet, (d) dynamic color, and
+  (e) Media3 on-screen subtitle cues are not started; T7.3-T7.4 are not
+  started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; local Kotlin/Rust/TS/Svelte sources listed above;
+  `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (b) predictive back (manifest opt-in, overlay-first back
+  stack, Android back listener in the UI root layout, tests).

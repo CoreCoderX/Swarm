@@ -38,6 +38,7 @@ import {
   type PlaybackSurfaceRectDto,
   type PreviewRequest_Deserialize,
   type QueueLimitsDto,
+  type SafeAreaInsetsDto_Serialize,
   type SampleRequest,
   type SearchProviderInfoDto_Serialize,
   type SearchRequestDto,
@@ -128,6 +129,7 @@ export type {
   PlaybackTrackDto_Serialize,
   PreviewRequest_Deserialize,
   QueueLimitsDto,
+  SafeAreaInsetsDto_Serialize,
   SampleRequest,
   SampleResponse,
   SampleStreamEvent,
@@ -590,6 +592,16 @@ export function requestMobilePermission(
   permission: MobilePermissionDto,
 ): Promise<MobileStatusDto_Serialize> {
   return normalized(() => commands.mobileRequestPermission(permission));
+}
+
+/**
+ * Returns the system bar and display cutout insets in CSS pixels.
+ *
+ * Android reports the native window insets; desktop and mock runs report
+ * zeros, so callers can apply the result unconditionally.
+ */
+export function getSafeAreaInsets(): Promise<SafeAreaInsetsDto_Serialize> {
+  return normalized(() => commands.mobileSafeAreaInsets());
 }
 
 /** Persists update preferences and applies them to the update controller. */

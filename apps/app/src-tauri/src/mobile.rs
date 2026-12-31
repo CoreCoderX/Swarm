@@ -25,12 +25,13 @@ use swarm_ipc::mobile::{
     MobilePermissionStateDto, MobilePermissionsDto, MobileStatusDto, MobileStorageDto,
     MobileTransportDto, RULE_MOBILE_CONTROLLER, RULE_MOBILE_NOT_ANDROID,
     RULE_MOBILE_PERMISSION_BUSY, RULE_MOBILE_PERMISSION_REJECTED, RULE_MOBILE_PLATFORM,
-    blocker_to_dto, mobile_permission_failed, mobile_unavailable, mobile_unsupported,
+    SafeAreaInsetsDto, blocker_to_dto, mobile_permission_failed, mobile_unavailable,
+    mobile_unsupported,
 };
 use tauri::Runtime;
 use tauri_plugin_platform_android::{
     BatteryStatus, ForegroundRequest, NetworkStatus, NetworkTransport, PermissionState,
-    PermissionStates, Platform, PlatformError, ServiceState, StorageInfo,
+    PermissionStates, Platform, PlatformError, SafeAreaInsets, ServiceState, StorageInfo,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -81,6 +82,8 @@ pub(crate) trait MobilePlatform: Send + Sync {
     fn update_foreground(&self, request: ForegroundRequest) -> PlatformFuture<'_, ServiceState>;
     /// Stops the foreground service and removes its notification.
     fn stop_foreground(&self) -> PlatformFuture<'_, ServiceState>;
+    /// System bar and display cutout insets in CSS pixels.
+    fn safe_area_insets(&self) -> PlatformFuture<'_, SafeAreaInsets>;
 }
 
 impl<R: Runtime> MobilePlatform for Platform<R> {
@@ -121,6 +124,22 @@ impl<R: Runtime> MobilePlatform for Platform<R> {
 
     fn stop_foreground(&self) -> PlatformFuture<'_, ServiceState> {
         Box::pin(async move { Platform::stop_foreground(self).await })
+    }
+
+    fn safe_area_insets(&self) -> PlatformFuture<'_, SafeAreaInsets> {
+        Box::pin(async move { Platform::safe_area_insets(self).await })
+    }
+}
+
+/// Converts validated platform insets into their wire DTO.
+#[must_use]
+fn safe_area_insets_to_dto(insets: SafeAreaInsets) -> SafeAreaInsetsDto {
+    let insets = insets.sanitized();
+    SafeAreaInsetsDto {
+        top: insets.top,
+        right: insets.right,
+        bottom: insets.bottom,
+        left: insets.left,
     }
 }
 
@@ -467,6 +486,9 @@ enum MobileCommand {
         permission: MobilePermissionDto,
         reply: oneshot::Sender<Result<MobileStatusDto, AppError>>,
     },
+    SafeAreaInsets {
+        reply: oneshot::Sender<SafeAreaInsetsDto>,
+    },
     Resumed,
     Shutdown {
         reply: oneshot::Sender<()>,
@@ -540,6 +562,23 @@ impl MobileController {
     ) -> Result<MobileStatusDto, AppError> {
         self.roundtrip(|reply| MobileCommand::RequestPermission { permission, reply })
             .await
+    }
+
+    /// Returns the current system bar and display cutout insets in CSS pixels.
+    ///
+    /// Falls back to zeros when the actor has stopped or the platform rejects
+    /// the query, so the UI keeps its CSS `env(safe-area-inset-*)` fallback.
+    pub async fn safe_area_insets(&self) -> SafeAreaInsetsDto {
+        let (reply, response) = oneshot::channel();
+        if self
+            .commands
+            .send(MobileCommand::SafeAreaInsets { reply })
+            .await
+            .is_err()
+        {
+            return SafeAreaInsetsDto::default();
+        }
+        response.await.unwrap_or_default()
     }
 
     /// Notifies the controller that the app returned to the foreground.
@@ -706,6 +745,21 @@ impl MobileActor {
             }
             MobileCommand::RequestPermission { permission, reply } => {
                 self.begin_permission(permission, reply);
+                false
+            }
+            MobileCommand::SafeAreaInsets { reply } => {
+                let insets = match self.platform.safe_area_insets().await {
+                    Ok(insets) => safe_area_insets_to_dto(insets),
+                    Err(error) => {
+                        let rule = platform_error_rule(&error);
+                        warn!(
+                            operation = "mobile_shell",
+                            rule, "safe-area inset query failed; keeping zero native insets"
+                        );
+                        SafeAreaInsetsDto::default()
+                    }
+                };
+                let _ = reply.send(insets);
                 false
             }
             MobileCommand::Resumed => {
@@ -1310,6 +1364,7 @@ mod tests {
         assert_eq!(planner.dismissed_start_error, "");
     }
 
+    #[allow(clippy::struct_excessive_bools)]
     struct FakePlatformInner {
         network: NetworkStatus,
         battery: BatteryStatus,
@@ -1322,6 +1377,8 @@ mod tests {
         request_behavior: PermissionRequestBehavior,
         network_failure: bool,
         permission_states_failure: bool,
+        safe_area_insets: SafeAreaInsets,
+        safe_area_insets_failure: bool,
         stop_failure: bool,
         permission_gate: Option<Arc<tokio::sync::Notify>>,
         actions: Vec<String>,
@@ -1392,6 +1449,8 @@ mod tests {
                 request_behavior: PermissionRequestBehavior::Grant,
                 network_failure: false,
                 permission_states_failure: false,
+                safe_area_insets: SafeAreaInsets::default(),
+                safe_area_insets_failure: false,
                 stop_failure: false,
                 permission_gate: None,
                 actions: Vec::new(),
@@ -1436,6 +1495,14 @@ mod tests {
 
         fn set_permission_states_failure(&self, failure: bool) {
             self.state().permission_states_failure = failure;
+        }
+
+        fn set_safe_area_insets(&self, insets: SafeAreaInsets) {
+            self.state().safe_area_insets = insets;
+        }
+
+        fn set_safe_area_insets_failure(&self, failure: bool) {
+            self.state().safe_area_insets_failure = failure;
         }
 
         fn set_request_behavior(&self, behavior: PermissionRequestBehavior) {
@@ -1662,6 +1729,20 @@ mod tests {
                 state.service.upload_bps = request.upload_bps;
                 state.service.updated_at_ms += 1;
                 Ok(state.service.clone())
+            })
+        }
+
+        fn safe_area_insets(&self) -> PlatformFuture<'_, SafeAreaInsets> {
+            Box::pin(async move {
+                let state = self.state();
+                if state.safe_area_insets_failure {
+                    Err(PlatformError::Invoke {
+                        command: "getSafeAreaInsets",
+                        message: "CANARY-PLATFORM-TEXT".into(),
+                    })
+                } else {
+                    Ok(state.safe_area_insets)
+                }
             })
         }
 
@@ -2265,6 +2346,45 @@ mod tests {
         assert!(status.foreground.running);
         assert_eq!(core.condition_updates(), 1);
         controller.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn safe_area_insets_are_sanitized_and_fall_back_to_zero_on_error() {
+        let platform = FakePlatform::new();
+        let core = FakeCore::new(settings(false, false), work(0, 0, 0));
+        let controller = spawn_controller(&platform, &core);
+        assert_eq!(
+            controller.safe_area_insets().await,
+            SafeAreaInsetsDto::default()
+        );
+
+        platform.set_safe_area_insets(SafeAreaInsets {
+            top: 28.5,
+            right: -4.0,
+            bottom: f64::NAN,
+            left: 500.0,
+        });
+        let insets = controller.safe_area_insets().await;
+        assert_eq!(
+            insets,
+            SafeAreaInsetsDto {
+                top: 28.5,
+                right: 0.0,
+                bottom: 0.0,
+                left: 200.0,
+            }
+        );
+
+        platform.set_safe_area_insets_failure(true);
+        assert_eq!(
+            controller.safe_area_insets().await,
+            SafeAreaInsetsDto::default()
+        );
+        controller.shutdown().await;
+        assert_eq!(
+            controller.safe_area_insets().await,
+            SafeAreaInsetsDto::default()
+        );
     }
 
     #[tokio::test(start_paused = true)]

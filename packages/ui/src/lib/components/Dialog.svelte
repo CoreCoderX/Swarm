@@ -9,7 +9,7 @@
     title: string;
     children: Snippet;
     /** Action buttons rendered in the footer (usually Buttons). */
-    actions?: Snippet;
+    actions?: Snippet | undefined;
     onclose: () => void;
     closeLabel: string;
     /** Escape, backdrop click and close button close the dialog when true. */
@@ -83,7 +83,12 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: var(--md-sys-space-4);
+    /* Stay clear of system bars and display cutouts on edge-to-edge windows
+       while keeping the usual spacing on desktop. */
+    padding-top: max(var(--md-sys-space-4), var(--swarm-safe-top, 0px));
+    padding-right: max(var(--md-sys-space-4), var(--swarm-safe-right, 0px));
+    padding-bottom: max(var(--md-sys-space-4), var(--swarm-safe-bottom, 0px));
+    padding-left: max(var(--md-sys-space-4), var(--swarm-safe-left, 0px));
   }
 
   .scrim__backdrop {

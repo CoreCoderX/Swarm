@@ -114,6 +114,50 @@ pub struct LaunchConfig {
     pub wifi_only: bool,
 }
 
+/// Edge insets reserved by the Android system bars and display cutout.
+///
+/// Values are density-independent pixels (Android `dp`, which match WebView
+/// CSS pixels at default zoom) so the UI can apply them directly as CSS lengths.
+/// On desktop every edge is zero.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SafeAreaInsets {
+    /// Inset from the top edge (status bar or cutout).
+    pub top: f64,
+    /// Inset from the right edge (navigation bar, cutout, or gesture area).
+    pub right: f64,
+    /// Inset from the bottom edge (navigation bar or gesture area).
+    pub bottom: f64,
+    /// Inset from the left edge (navigation bar, cutout, or gesture area).
+    pub left: f64,
+}
+
+/// Largest safe-area inset accepted from the platform bridge, in CSS pixels.
+pub const MAX_SAFE_AREA_INSET: f64 = 200.0;
+
+impl SafeAreaInsets {
+    /// Clamps every edge to a finite, non-negative value within the bridge cap.
+    ///
+    /// Kotlin reports `dp` as a float, so negative, non-finite, or implausibly
+    /// large values are treated as zero or capped instead of reaching CSS.
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        fn edge(value: f64) -> f64 {
+            if value.is_finite() {
+                value.clamp(0.0, MAX_SAFE_AREA_INSET)
+            } else {
+                0.0
+            }
+        }
+        Self {
+            top: edge(self.top),
+            right: edge(self.right),
+            bottom: edge(self.bottom),
+            left: edge(self.left),
+        }
+    }
+}
+
 /// Parameters for starting or refreshing the foreground-service notification.
 ///
 /// The notification text is composed on Android from localized string

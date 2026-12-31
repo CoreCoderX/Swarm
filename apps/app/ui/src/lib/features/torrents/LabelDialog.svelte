@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import { Button, Dialog, TextField } from "@swarm/ui";
+  import { Button, TextField } from "@swarm/ui";
 
+  import AdaptiveDialog from "#lib/components/AdaptiveDialog.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
   import { describeError, toAppError, type TorrentDto_Serialize } from "#lib/ipc/index.ts";
   import { torrents } from "#lib/state/torrents.svelte.ts";
@@ -46,7 +47,7 @@
   </Button>
 {/snippet}
 
-<Dialog
+<AdaptiveDialog
   open={true}
   title={t("details.general.labels")}
   closeLabel={t("details.close")}
@@ -68,7 +69,7 @@
       <p class="labels__error md-typescale-body-small" role="alert" data-labels-error>{error}</p>
     {/if}
   </div>
-</Dialog>
+</AdaptiveDialog>
 
 <style>
   .labels {

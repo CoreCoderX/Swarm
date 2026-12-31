@@ -8,7 +8,6 @@
     DataTable,
     IconButton,
     RadioGroup,
-    SideSheet,
     TabPanel,
     Tabs,
     TextField,
@@ -17,6 +16,7 @@
     type TableColumn,
   } from "@swarm/ui";
 
+  import AdaptiveSheet from "#lib/components/AdaptiveSheet.svelte";
   import {
     bpsToKib,
     formatBytes,
@@ -772,7 +772,7 @@
   </Button>
 {/snippet}
 
-<SideSheet
+<AdaptiveSheet
   open={true}
   title={t("details.title")}
   closeLabel={t("details.close")}
@@ -1270,7 +1270,7 @@
       </TabPanel>
     {/if}
   </div>
-</SideSheet>
+</AdaptiveSheet>
 
 <style>
   .details {

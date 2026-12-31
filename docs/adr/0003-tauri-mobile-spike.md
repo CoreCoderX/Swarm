@@ -4,9 +4,9 @@
 - **Date:** 2026-12-28
 - **Deciders:** Engineering agent (spike measurements and recommendation); project
   owner (H1 GPL-3.0-or-later, H3 iOS not in v1, H4 Prowlarr is user-run)
-- **Related tasks:** T0.3; T7.1 follow-up resolution recorded below
+- **Related tasks:** T0.3; T7.1 and T7.2 follow-up resolutions recorded below
 - **Related ADRs:** ADR-0001, ADR-0002, ADR-0007 (future IPC contract); follow-ups
-  in T7.1, T7.3, T7.4
+  in T7.1, T7.2, T7.3, T7.4
 
 ## Context
 
@@ -664,3 +664,42 @@ Reading of these numbers:
   `apps/app/src-tauri/src/{lib.rs,hello.rs}`, `apps/app/ui/src/lib/ipc.ts`,
   `apps/app/ui/src/routes/+page.svelte`, `spikes/engine/src/serve.rs`,
   `justfile`, `docs/security/threat-model.md`.
+
+## T7.2 mobile UX resolution (2026-12-31)
+
+### Slice (a): edge-to-edge safe areas and adaptive surfaces
+
+- **Safe-area bridge.** `MainActivity.kt` (Tauri template) already calls
+  `enableEdgeToEdge()`, so the webview draws under system bars and display
+  cutouts. `app.html` sets `viewport-fit=cover`;
+  `packages/ui/src/lib/styles/base.css` defines `--swarm-safe-*` as the maximum
+  of `env(safe-area-inset-*)` and the native `--swarm-native-inset-*` values.
+  `PlatformPlugin.getSafeAreaInsets` reports
+  `systemBars() or displayCutout()` in density-independent pixels;
+  `mobile_safe_area_insets` (IPC command 73 in the T7.2 slice) sanitizes
+  non-finite/negative values to zero and caps edges at 200 px in both Rust
+  (`SafeAreaInsets::sanitized`) and TypeScript (`normalizeSafeAreaInsets`).
+  Desktop and platform failures return zeros, so the CSS `env()` fallback stays
+  in charge. The command is called only from the UI root layout through
+  `ipc/index.ts`; no plugin commands are exposed to JavaScript.
+- **Watcher.** `watchSafeAreaInsets` applies the first reading immediately,
+  refreshes on `resize`, `orientationchange`, and `visibilitychange`, never
+  overlaps requests (a change during an in-flight request queues one follow-up),
+  ignores late responses after teardown, and keeps the last values on failure.
+  The root layout attaches the viewport store and the watcher in `onMount` and
+  tears both down on unmount.
+- **Adaptive layout.** The shell, dialogs, side sheets, and compact torrent
+  screen read one shared `viewport` store instead of each keeping a local
+  width. Material 3 window size classes keep their existing thresholds
+  (`compact <= 599`, `medium <= 839`, `expanded` above): compact windows use
+  `BottomSheet` for dialogs and side sheets, keep Pause/Resume/Details plus a
+  "More actions" menu on the torrent toolbar, and show only Name, Status, and
+  Progress in the queue table; medium/expanded windows keep `Dialog`,
+  `SideSheet`, the nine-button toolbar, and all nine columns. Enablement rules
+  live in `torrentActionEnabled`/`compactOverflowMenu` so the two layouts
+  cannot drift.
+- **Limits.** Native window insets are compiled and unit-tested at the Rust
+  boundary only; their real values on a device (gesture nav, 3-button nav,
+  landscape cutout) are **Needs human verification**. Predictive back, intent
+  handling, dynamic color, and Media3 cue rendering are the remaining T7.2
+  slices.

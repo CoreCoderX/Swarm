@@ -56,11 +56,16 @@
   .nav-bar__list {
     list-style: none;
     margin: 0;
-    padding: var(--md-sys-space-2) var(--md-sys-space-2) 0;
+    /* The bar's surface extends behind the gesture bar and side cutouts; the
+       destination row stays above them. */
+    padding-top: var(--md-sys-space-2);
+    padding-right: calc(var(--md-sys-space-2) + var(--swarm-safe-right, 0px));
+    padding-bottom: var(--swarm-safe-bottom, 0px);
+    padding-left: calc(var(--md-sys-space-2) + var(--swarm-safe-left, 0px));
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    min-height: var(--md-comp-nav-bar-height);
+    min-height: calc(var(--md-comp-nav-bar-height) + var(--swarm-safe-bottom, 0px));
   }
 
   .nav-bar__cell {

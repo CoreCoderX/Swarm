@@ -1,11 +1,24 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { Button, Card, Chip, DataTable, Dialog, SearchBar, type TableColumn } from "@swarm/ui";
+  import {
+    Button,
+    Card,
+    Chip,
+    DataTable,
+    IconButton,
+    Menu,
+    SearchBar,
+    type IconName,
+    type MenuItem,
+    type TableColumn,
+  } from "@swarm/ui";
 
+  import AdaptiveDialog from "#lib/components/AdaptiveDialog.svelte";
   import { formatBytes, formatEta, formatPercent, formatRatio, formatSpeed } from "#lib/format.ts";
-  import { formatNumber, t } from "#lib/i18n/index.svelte.ts";
+  import { formatNumber, t, type MessageKey } from "#lib/i18n/index.svelte.ts";
   import { toAppError, type TorrentDto_Serialize } from "#lib/ipc/index.ts";
+  import { viewport } from "#lib/layout/viewport.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
   import { externalSources } from "#lib/state/externalSources.svelte.ts";
   import { torrents } from "#lib/state/torrents.svelte.ts";
@@ -16,10 +29,15 @@
   import SpeedGraph from "./SpeedGraph.svelte";
   import TorrentDetailsSheet from "./TorrentDetailsSheet.svelte";
   import {
+    COMPACT_OVERFLOW_ACTIONS,
     TORRENT_STATE_FILTERS,
     classifyTorrentSource,
+    compactOverflowMenu,
     filterTorrents,
     stateLabelKey,
+    torrentActionEnabled,
+    torrentTableColumns,
+    type CompactOverflowActionId,
   } from "./torrentView.ts";
 
   type AddMode = "file" | "magnet" | "url";
@@ -48,7 +66,10 @@
   let visibleStart = $state(0);
   let visibleEnd = $state(0);
   let rangeReported = $state(false);
+  let overflowOpen = $state(false);
+  let overflowTrigger = $state<HTMLElement | null>(null);
 
+  const compact = $derived(viewport.size === "compact");
   const filteredRows = $derived(filterTorrents(torrents.rows, query, stateFilter, labelFilter));
   const selected = $derived(torrents.selected);
   const selectedIndex = $derived(
@@ -87,7 +108,7 @@
     { id: TORRENT_STATE_FILTERS[5], label: t("torrents.filter.checking") },
   ]);
 
-  const columns = $derived<TableColumn<TorrentDto_Serialize>[]>([
+  const allColumns = $derived<TableColumn<TorrentDto_Serialize>[]>([
     {
       id: "name",
       header: t("torrents.columns.name"),
@@ -149,6 +170,44 @@
       width: "8.25rem",
     },
   ]);
+  const columns = $derived(torrentTableColumns(allColumns, compact));
+
+  const OVERFLOW_LABEL_KEYS: Record<CompactOverflowActionId, MessageKey> = {
+    forceStart: "torrents.actions.forceStart",
+    recheck: "torrents.actions.recheck",
+    labels: "torrents.columns.labels",
+    moveUp: "torrents.actions.moveUp",
+    moveDown: "torrents.actions.moveDown",
+    remove: "torrents.actions.remove",
+  };
+  const OVERFLOW_ICONS: Record<CompactOverflowActionId, IconName> = {
+    forceStart: "play_arrow",
+    recheck: "refresh",
+    labels: "star",
+    moveUp: "expand_less",
+    moveDown: "expand_more",
+    remove: "delete",
+  };
+  const overflowItems = $derived<MenuItem[]>(
+    compactOverflowMenu(selected, queueIndex, torrents.rows.length).flatMap((entry) => {
+      const item: MenuItem = {
+        id: entry.id,
+        label: t(OVERFLOW_LABEL_KEYS[entry.id]),
+        icon: OVERFLOW_ICONS[entry.id],
+        disabled: !entry.enabled,
+        danger: entry.id === "remove",
+      };
+      return entry.id === "remove"
+        ? [{ id: "overflow-divider", label: "", kind: "divider" }, item]
+        : [item];
+    }),
+  );
+
+  $effect(() => {
+    if (!compact) {
+      overflowOpen = false;
+    }
+  });
 
   function updateTableHeight(): void {
     if (typeof window === "undefined") {
@@ -318,6 +377,43 @@
   function openDetails(row: TorrentDto_Serialize): void {
     torrents.select(row.infoHash);
     detailsHash = row.infoHash;
+  }
+
+  function isCompactOverflowAction(id: string): id is CompactOverflowActionId {
+    return (COMPACT_OVERFLOW_ACTIONS as readonly string[]).includes(id);
+  }
+
+  function runCompactAction(id: CompactOverflowActionId): void {
+    switch (id) {
+      case "forceStart":
+        forceStartSelected();
+        break;
+      case "recheck":
+        recheckSelected();
+        break;
+      case "labels":
+        if (selected !== undefined) {
+          labelHash = selected.infoHash;
+        }
+        break;
+      case "moveUp":
+        moveSelected(-1);
+        break;
+      case "moveDown":
+        moveSelected(1);
+        break;
+      case "remove":
+        if (selected !== undefined) {
+          removeHash = selected.infoHash;
+        }
+        break;
+    }
+  }
+
+  function handleOverflowSelect(item: MenuItem): void {
+    if (isCompactOverflowAction(item.id)) {
+      runCompactAction(item.id);
+    }
   }
 
   function hasAcceptedDrag(data: DataTransfer | null): boolean {
@@ -610,104 +706,160 @@
       {selectionLabel}
     </p>
     <div class="torrents__actions" role="toolbar" aria-label={t("torrents.actions.label")}>
-      <Button
-        variant="text"
-        size="sm"
-        icon="pause"
-        disabled={selected === undefined || selected.state === "paused"}
-        onclick={pauseSelected}
-      >
-        {t("torrents.actions.pause")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="play_arrow"
-        disabled={selected === undefined ||
-          selected.state === "downloading" ||
-          selected.state === "seeding" ||
-          selected.state === "checking"}
-        onclick={resumeSelected}
-      >
-        {t("torrents.actions.resume")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="play_arrow"
-        disabled={selected === undefined || selected.forceStart}
-        onclick={forceStartSelected}
-      >
-        {t("torrents.actions.forceStart")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="refresh"
-        disabled={selected === undefined}
-        onclick={recheckSelected}
-      >
-        {t("torrents.actions.recheck")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="info"
-        disabled={selected === undefined}
-        onclick={() => {
-          if (selected !== undefined) {
-            detailsHash = selected.infoHash;
-          }
+      {#if compact}
+        <Button
+          variant="text"
+          size="sm"
+          icon="pause"
+          disabled={!torrentActionEnabled("pause", selected, queueIndex, torrents.rows.length)}
+          onclick={pauseSelected}
+        >
+          {t("torrents.actions.pause")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="play_arrow"
+          disabled={!torrentActionEnabled("resume", selected, queueIndex, torrents.rows.length)}
+          onclick={resumeSelected}
+        >
+          {t("torrents.actions.resume")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="info"
+          disabled={!torrentActionEnabled("details", selected, queueIndex, torrents.rows.length)}
+          onclick={() => {
+            if (selected !== undefined) {
+              detailsHash = selected.infoHash;
+            }
+          }}
+        >
+          {t("torrents.actions.details")}
+        </Button>
+        <span class="torrents__overflow-anchor" bind:this={overflowTrigger}>
+          <IconButton
+            icon="more_vert"
+            label={t("torrents.actions.more")}
+            hasPopup="menu"
+            expanded={overflowOpen}
+            onclick={() => {
+              overflowOpen = !overflowOpen;
+            }}
+          />
+        </span>
+      {:else}
+        <Button
+          variant="text"
+          size="sm"
+          icon="pause"
+          disabled={selected === undefined || selected.state === "paused"}
+          onclick={pauseSelected}
+        >
+          {t("torrents.actions.pause")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="play_arrow"
+          disabled={selected === undefined ||
+            selected.state === "downloading" ||
+            selected.state === "seeding" ||
+            selected.state === "checking"}
+          onclick={resumeSelected}
+        >
+          {t("torrents.actions.resume")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="play_arrow"
+          disabled={selected === undefined || selected.forceStart}
+          onclick={forceStartSelected}
+        >
+          {t("torrents.actions.forceStart")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="refresh"
+          disabled={selected === undefined}
+          onclick={recheckSelected}
+        >
+          {t("torrents.actions.recheck")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="info"
+          disabled={selected === undefined}
+          onclick={() => {
+            if (selected !== undefined) {
+              detailsHash = selected.infoHash;
+            }
+          }}
+        >
+          {t("torrents.actions.details")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="star"
+          disabled={selected === undefined}
+          onclick={() => {
+            if (selected !== undefined) {
+              labelHash = selected.infoHash;
+            }
+          }}
+        >
+          {t("torrents.columns.labels")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="expand_less"
+          disabled={selected === undefined || queueIndex <= 0}
+          onclick={() => moveSelected(-1)}
+        >
+          {t("torrents.actions.moveUp")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="expand_more"
+          disabled={selected === undefined ||
+            queueIndex < 0 ||
+            queueIndex >= torrents.rows.length - 1}
+          onclick={() => moveSelected(1)}
+        >
+          {t("torrents.actions.moveDown")}
+        </Button>
+        <Button
+          variant="text"
+          size="sm"
+          icon="delete"
+          disabled={selected === undefined}
+          onclick={() => {
+            if (selected !== undefined) {
+              removeHash = selected.infoHash;
+            }
+          }}
+        >
+          {t("torrents.actions.remove")}
+        </Button>
+      {/if}
+      <Menu
+        open={compact && overflowOpen}
+        items={overflowItems}
+        label={t("torrents.actions.menu")}
+        placement="bottom-end"
+        owner={overflowTrigger ?? null}
+        onclose={() => {
+          overflowOpen = false;
         }}
-      >
-        {t("torrents.actions.details")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="star"
-        disabled={selected === undefined}
-        onclick={() => {
-          if (selected !== undefined) {
-            labelHash = selected.infoHash;
-          }
-        }}
-      >
-        {t("torrents.columns.labels")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="expand_less"
-        disabled={selected === undefined || queueIndex <= 0}
-        onclick={() => moveSelected(-1)}
-      >
-        {t("torrents.actions.moveUp")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="expand_more"
-        disabled={selected === undefined ||
-          queueIndex < 0 ||
-          queueIndex >= torrents.rows.length - 1}
-        onclick={() => moveSelected(1)}
-      >
-        {t("torrents.actions.moveDown")}
-      </Button>
-      <Button
-        variant="text"
-        size="sm"
-        icon="delete"
-        disabled={selected === undefined}
-        onclick={() => {
-          if (selected !== undefined) {
-            removeHash = selected.infoHash;
-          }
-        }}
-      >
-        {t("torrents.actions.remove")}
-      </Button>
+        onselect={handleOverflowSelect}
+      />
     </div>
   </div>
 
@@ -796,7 +948,7 @@
 {/if}
 
 {#if removeTarget !== undefined}
-  <Dialog
+  <AdaptiveDialog
     open={true}
     title={t("torrents.remove.title")}
     closeLabel={t("torrents.remove.cancel")}
@@ -809,7 +961,7 @@
     <p class="torrents__remove-body md-typescale-body-medium">
       {t("torrents.remove.body", { name: removeTarget.name })}
     </p>
-  </Dialog>
+  </AdaptiveDialog>
 {/if}
 
 <style>
@@ -911,6 +1063,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--md-sys-space-1);
+  }
+
+  .torrents__overflow-anchor {
+    display: inline-flex;
   }
 
   .torrents__table {

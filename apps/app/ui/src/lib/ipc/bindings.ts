@@ -428,6 +428,18 @@ export const commands = {
 	 */
 	mobileRequestPermission: (permission: MobilePermissionDto, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatusDto_Serialize>("mobile_request_permission", { permission }, options),
 	/**
+	 * Returns the Android system bar and display cutout insets in CSS pixels.
+	 * 
+	 * Returns zeros on desktop and in development builds without a mobile
+	 * controller, so the UI can call it unconditionally and keep the CSS
+	 * `env(safe-area-inset-*)` fallback.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns the mobile controller error envelope when startup failed.
+	 */
+	mobileSafeAreaInsets: (options?: InvokeOptions) => __TAURI_INVOKE<SafeAreaInsetsDto_Serialize>("mobile_safe_area_insets", undefined, options),
+	/**
 	 * Returns the application version and bundled third-party license notices.
 	 * 
 	 * The notices are compiled from the generated report so an installed build
@@ -1893,6 +1905,51 @@ export type QueueLimitsDto = {
 	maxActiveDownloads: number,
 	/**  Maximum non-forced active seeds. */
 	maxActiveSeeds: number,
+};
+
+/**
+ *  Edge insets reserved by the system bars and display cutout, in CSS pixels.
+ * 
+ *  Android reports these in density-independent pixels (`dp`); desktop and
+ *  development builds report zeros. The UI applies them as `--swarm-native-inset-*`
+ *  custom properties and combines them with `env(safe-area-inset-*)`.
+ */
+export type SafeAreaInsetsDto = SafeAreaInsetsDto_Serialize | SafeAreaInsetsDto_Deserialize;
+
+/**
+ *  Edge insets reserved by the system bars and display cutout, in CSS pixels.
+ * 
+ *  Android reports these in density-independent pixels (`dp`); desktop and
+ *  development builds report zeros. The UI applies them as `--swarm-native-inset-*`
+ *  custom properties and combines them with `env(safe-area-inset-*)`.
+ */
+export type SafeAreaInsetsDto_Deserialize = {
+	/**  Inset from the top edge (status bar or display cutout). */
+	top?: number | null,
+	/**  Inset from the right edge (navigation bar, cutout, or gesture area). */
+	right?: number | null,
+	/**  Inset from the bottom edge (navigation bar or gesture area). */
+	bottom?: number | null,
+	/**  Inset from the left edge (navigation bar, cutout, or gesture area). */
+	left?: number | null,
+};
+
+/**
+ *  Edge insets reserved by the system bars and display cutout, in CSS pixels.
+ * 
+ *  Android reports these in density-independent pixels (`dp`); desktop and
+ *  development builds report zeros. The UI applies them as `--swarm-native-inset-*`
+ *  custom properties and combines them with `env(safe-area-inset-*)`.
+ */
+export type SafeAreaInsetsDto_Serialize = {
+	/**  Inset from the top edge (status bar or display cutout). */
+	top: number | null,
+	/**  Inset from the right edge (navigation bar, cutout, or gesture area). */
+	right: number | null,
+	/**  Inset from the bottom edge (navigation bar or gesture area). */
+	bottom: number | null,
+	/**  Inset from the left edge (navigation bar, cutout, or gesture area). */
+	left: number | null,
 };
 
 /**  Incremental change sent after the snapshot. */

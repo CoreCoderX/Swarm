@@ -5,6 +5,8 @@
 // without a DOM. Rust remains the source of truth for validation; these
 // helpers only shape user input into request DTOs.
 
+import type { TableColumn } from "@swarm/ui";
+
 import type { MessageKey } from "#lib/i18n/messages.ts";
 import type { TorrentDto_Serialize } from "#lib/ipc/index.ts";
 
@@ -285,4 +287,111 @@ export function classifyTorrentSource(
     return { mode: "url", source: trimmed };
   }
   return null;
+}
+
+/** Torrent selection actions shared by the wide toolbar and compact controls. */
+export const TORRENT_ACTION_IDS = [
+  "pause",
+  "resume",
+  "forceStart",
+  "recheck",
+  "details",
+  "labels",
+  "moveUp",
+  "moveDown",
+  "remove",
+] as const;
+
+export type TorrentActionId = (typeof TORRENT_ACTION_IDS)[number];
+
+/** Actions that stay visible as buttons on compact layouts. */
+export const COMPACT_PRIMARY_ACTIONS = ["pause", "resume", "details"] as const;
+
+/** Secondary actions moved into the compact overflow menu, in display order. */
+export const COMPACT_OVERFLOW_ACTIONS = [
+  "forceStart",
+  "recheck",
+  "labels",
+  "moveUp",
+  "moveDown",
+  "remove",
+] as const;
+
+export type CompactOverflowActionId = (typeof COMPACT_OVERFLOW_ACTIONS)[number];
+
+const RESUME_DISABLED_STATES: readonly string[] = ["downloading", "seeding", "checking"];
+
+/**
+ * Whether a torrent action applies to the current selection and queue position.
+ * The wide toolbar and the compact overflow menu share these rules so the same
+ * action is never enabled in one layout and disabled in the other.
+ */
+export function torrentActionEnabled(
+  action: TorrentActionId,
+  row: TorrentDto_Serialize | undefined,
+  queueIndex: number,
+  queueLength: number,
+): boolean {
+  if (row === undefined) {
+    return false;
+  }
+  switch (action) {
+    case "pause":
+      return row.state !== "paused";
+    case "resume":
+      return !RESUME_DISABLED_STATES.includes(row.state);
+    case "forceStart":
+      return !row.forceStart;
+    case "moveUp":
+      return queueIndex > 0;
+    case "moveDown":
+      return queueIndex >= 0 && queueIndex < queueLength - 1;
+    case "recheck":
+    case "details":
+    case "labels":
+    case "remove":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Compact overflow entries with their shared enablement rules. */
+export function compactOverflowMenu(
+  row: TorrentDto_Serialize | undefined,
+  queueIndex: number,
+  queueLength: number,
+): { readonly id: CompactOverflowActionId; readonly enabled: boolean }[] {
+  return COMPACT_OVERFLOW_ACTIONS.map((id) => ({
+    id,
+    enabled: torrentActionEnabled(id, row, queueIndex, queueLength),
+  }));
+}
+
+/** Columns that remain visible in the compact torrent table, in table order. */
+export const COMPACT_TORRENT_COLUMN_IDS = ["name", "status", "progress"] as const;
+
+const COMPACT_TORRENT_COLUMN_WIDTHS: Readonly<Record<string, string>> = {
+  name: "minmax(0, 1fr)",
+  status: "5.5rem",
+  progress: "4.5rem",
+};
+
+/**
+ * Keeps the full column set on wide layouts or narrows it to the compact
+ * columns with widths that fit a phone without horizontal scrolling.
+ */
+export function torrentTableColumns<T>(
+  columns: readonly TableColumn<T>[],
+  compact: boolean,
+): TableColumn<T>[] {
+  if (!compact) {
+    return [...columns];
+  }
+  return columns
+    .filter((column) => (COMPACT_TORRENT_COLUMN_IDS as readonly string[]).includes(column.id))
+    .map((column) => {
+      const width = COMPACT_TORRENT_COLUMN_WIDTHS[column.id];
+      return width === undefined ? column : { ...column, width };
+    });
 }

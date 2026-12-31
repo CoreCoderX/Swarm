@@ -1514,6 +1514,12 @@ fn mobile_settings_status_and_permission_commands_fail_closed_on_desktop() {
             .expect("typed mobile status");
     assert_eq!(status, MobileStatusDto::unsupported());
 
+    let insets: swarm_ipc::mobile::SafeAreaInsetsDto = serde_json::from_value(
+        invoke(&window, "mobile_safe_area_insets", json!({})).expect("insets"),
+    )
+    .expect("typed safe-area insets");
+    assert_eq!(insets, swarm_ipc::mobile::SafeAreaInsetsDto::default());
+
     let error = invoke(
         &window,
         "mobile_request_permission",

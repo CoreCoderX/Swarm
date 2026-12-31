@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, Card, Dialog } from "@swarm/ui";
+  import { Button, Card } from "@swarm/ui";
 
+  import AdaptiveDialog from "#lib/components/AdaptiveDialog.svelte";
   import { t } from "#lib/i18n/index.svelte.ts";
   import {
     describeError,
@@ -85,7 +86,7 @@
     </div>
   </Card>
 
-  <Dialog
+  <AdaptiveDialog
     {open}
     title={t("settings.about.dialogTitle")}
     closeLabel={t("settings.about.close")}
@@ -122,7 +123,7 @@
         value={notices.text}
         data-testid="about-notices"></textarea>
     {/if}
-  </Dialog>
+  </AdaptiveDialog>
 </section>
 
 <style>

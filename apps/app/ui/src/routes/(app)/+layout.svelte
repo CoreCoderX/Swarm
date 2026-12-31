@@ -10,12 +10,12 @@
     IconButton,
     Navigation,
     RadioGroup,
-    SideSheet,
     applyDesignAttributes,
     type NavigationItem,
     type RadioOption,
   } from "@swarm/ui";
 
+  import AdaptiveSheet from "#lib/components/AdaptiveSheet.svelte";
   import PlaybackOverlay from "#lib/features/player/PlaybackOverlay.svelte";
   import ErrorToastHost from "#lib/features/shell/ErrorToastHost.svelte";
   import { desktopLabels } from "#lib/i18n/desktopLabels.ts";
@@ -27,7 +27,7 @@
     toAppError,
     type AppPlatformDto,
   } from "#lib/ipc/index.ts";
-  import { windowSizeClass } from "#lib/layout/windowSize.ts";
+  import { viewport } from "#lib/layout/viewport.svelte.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
   import { externalSources } from "#lib/state/externalSources.svelte.ts";
@@ -36,25 +36,13 @@
 
   const { children } = $props();
 
-  let width = $state(typeof window === "undefined" ? 1280 : window.innerWidth);
-  const size = $derived(windowSizeClass(width));
+  const size = $derived(viewport.size);
   let appearanceOpen = $state(false);
   let platform = $state<AppPlatformDto | null>(null);
   const desktopShell = $derived(platform === "desktop" || platform === "flatpak");
 
   $effect(() => {
     applyDesignAttributes(document.documentElement, appearance.current);
-  });
-
-  $effect(() => {
-    const update = (): void => {
-      width = window.innerWidth;
-    };
-    window.addEventListener("resize", update);
-    update();
-    return () => {
-      window.removeEventListener("resize", update);
-    };
   });
 
   $effect(() => {
@@ -257,7 +245,7 @@
     </main>
   </div>
 
-  <SideSheet
+  <AdaptiveSheet
     open={appearanceOpen}
     title={t("shell.appearance.title")}
     closeLabel={t("shell.appearance.close")}
@@ -298,7 +286,7 @@
         }}
       />
     </div>
-  </SideSheet>
+  </AdaptiveSheet>
 
   <PlaybackOverlay />
   <ErrorToastHost />
@@ -335,7 +323,20 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: var(--md-sys-space-5);
+    /* The app bar owns the top inset and the navigation owns its own edges;
+       the main region clears side cutouts and, on wide layouts, the bottom
+       system bar. The compact navigation bar already sits below this region. */
+    padding-top: var(--md-sys-space-5);
+    padding-right: calc(var(--md-sys-space-5) + var(--swarm-safe-right, 0px));
+    padding-bottom: calc(var(--md-sys-space-5) + var(--swarm-safe-bottom, 0px));
+    padding-left: calc(var(--md-sys-space-5) + var(--swarm-safe-left, 0px));
+  }
+
+  .shell[data-size="compact"] .shell__main {
+    padding-top: var(--md-sys-space-4);
+    padding-right: calc(var(--md-sys-space-4) + var(--swarm-safe-right, 0px));
+    padding-bottom: var(--md-sys-space-4);
+    padding-left: calc(var(--md-sys-space-4) + var(--swarm-safe-left, 0px));
   }
 
   .appearance {

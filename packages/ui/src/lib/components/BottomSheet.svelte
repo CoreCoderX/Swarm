@@ -8,9 +8,13 @@
     open: boolean;
     title: string;
     children: Snippet;
+    /** Footer actions rendered at the bottom of the sheet (usually Buttons). */
+    actions?: Snippet | undefined;
     onclose: () => void;
     closeLabel: string;
+    /** Escape, backdrop tap and close button dismiss the sheet when true. */
     dismissible?: boolean;
+    role?: "dialog" | "alertdialog";
     class?: string;
   }
 
@@ -18,9 +22,11 @@
     open,
     title,
     children,
+    actions,
     onclose,
     closeLabel,
     dismissible = true,
+    role = "dialog",
     class: className = "",
   }: Props = $props();
 
@@ -47,7 +53,7 @@
     ></button>
     <div
       class="sheet {className}"
-      role="dialog"
+      {role}
       aria-modal="true"
       aria-labelledby={titleId}
       tabindex="-1"
@@ -61,6 +67,9 @@
         {/if}
       </div>
       <div class="sheet__body md-typescale-body-medium">{@render children()}</div>
+      {#if actions !== undefined}
+        <footer class="sheet__actions">{@render actions()}</footer>
+      {/if}
     </div>
   </div>
 {/if}
@@ -73,6 +82,11 @@
     display: flex;
     align-items: flex-end;
     justify-content: center;
+    /* Keep the sheet clear of the status bar and side cutouts; the dim layer
+       still covers the full window. */
+    padding-top: var(--swarm-safe-top, 0px);
+    padding-right: var(--swarm-safe-right, 0px);
+    padding-left: var(--swarm-safe-left, 0px);
   }
 
   .scrim__backdrop {
@@ -89,8 +103,12 @@
     z-index: 1;
     width: min(100%, 40rem);
     max-height: min(85vh, 36rem);
+    max-height: min(85dvh, 36rem);
     overflow-y: auto;
-    padding: var(--md-sys-space-2) var(--md-sys-space-5) var(--md-sys-space-6);
+    /* The bottom safe inset lives inside the sheet so its surface extends
+       behind the gesture bar while actions stay reachable. */
+    padding: var(--md-sys-space-2) var(--md-sys-space-5)
+      calc(var(--md-sys-space-6) + var(--swarm-safe-bottom, 0px));
     border-start-start-radius: var(--md-sys-shape-corner-extra-large);
     border-start-end-radius: var(--md-sys-shape-corner-extra-large);
     background: var(--md-sys-color-surface-container-low);
@@ -124,5 +142,13 @@
   .sheet__body {
     color: var(--md-sys-color-on-surface-variant);
     overflow-wrap: anywhere;
+  }
+
+  .sheet__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--md-sys-space-2);
+    padding-top: var(--md-sys-space-2);
   }
 </style>

@@ -21,7 +21,7 @@ use swarm_ipc::desktop::{
 };
 use swarm_ipc::mobile::{
     MobilePermissionDto, MobileSettingsDto, MobileStatusDto, RULE_MOBILE_NOT_ANDROID,
-    mobile_settings_from_dto, mobile_unsupported,
+    SafeAreaInsetsDto, mobile_settings_from_dto, mobile_unsupported,
 };
 use swarm_ipc::playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, ExternalHandoffDto,
@@ -136,6 +136,7 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             app_platform,
             mobile_status,
             mobile_request_permission,
+            mobile_safe_area_insets,
             third_party_notices,
             desktop_set_labels,
             external_sources_subscribe,
@@ -1268,6 +1269,25 @@ pub async fn mobile_request_permission(
         return Err(mobile_unsupported(RULE_MOBILE_NOT_ANDROID));
     };
     mobile.request_permission(permission).await
+}
+
+/// Returns the Android system bar and display cutout insets in CSS pixels.
+///
+/// Returns zeros on desktop and in development builds without a mobile
+/// controller, so the UI can call it unconditionally and keep the CSS
+/// `env(safe-area-inset-*)` fallback.
+///
+/// # Errors
+///
+/// Returns the mobile controller error envelope when startup failed.
+#[tauri::command]
+pub async fn mobile_safe_area_insets(
+    state: State<'_, AppState>,
+) -> Result<SafeAreaInsetsDto, AppError> {
+    let Some(mobile) = state.mobile().await? else {
+        return Ok(SafeAreaInsetsDto::default());
+    };
+    Ok(mobile.safe_area_insets().await)
 }
 
 /// Returns the application version and bundled third-party license notices.

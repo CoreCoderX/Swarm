@@ -57,6 +57,24 @@ pub fn mobile_unavailable(rule: &'static str) -> AppError {
     AppError::new(CODE_MOBILE_UNAVAILABLE, MESSAGE_MOBILE_UNAVAILABLE).with_detail("rule", rule)
 }
 
+/// Edge insets reserved by the system bars and display cutout, in CSS pixels.
+///
+/// Android reports these in density-independent pixels (`dp`); desktop and
+/// development builds report zeros. The UI applies them as `--swarm-native-inset-*`
+/// custom properties and combines them with `env(safe-area-inset-*)`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct SafeAreaInsetsDto {
+    /// Inset from the top edge (status bar or display cutout).
+    pub top: f64,
+    /// Inset from the right edge (navigation bar, cutout, or gesture area).
+    pub right: f64,
+    /// Inset from the bottom edge (navigation bar or gesture area).
+    pub bottom: f64,
+    /// Inset from the left edge (navigation bar, cutout, or gesture area).
+    pub left: f64,
+}
+
 /// Persisted mobile transfer restriction preferences DTO.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]

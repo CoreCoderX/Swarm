@@ -744,6 +744,8 @@ export const enMessages = {
   "torrents.row.selected": "Selected torrent: {name}",
   "torrents.row.none": "Select a torrent in the list to use queue actions.",
   "torrents.actions.label": "Torrent actions",
+  "torrents.actions.more": "More actions",
+  "torrents.actions.menu": "More torrent actions",
   "torrents.actions.add": "Add torrent",
   "torrents.actions.create": "Create torrent",
   "torrents.actions.pause": "Pause",

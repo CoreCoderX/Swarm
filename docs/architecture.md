@@ -1195,3 +1195,66 @@ target_os = "linux"))`), not for Android.
   service timeout remain **Needs human verification**; emulator smoke tests
   are T7.3 and the public-release export flow (MediaStore/SAF) is a follow-up
   before mobile public release.
+
+## 20. Phase 7 Android mobile UX T7.2 (ADR-0003 follow-up resolution)
+
+### 20.1 Edge-to-edge safe areas and adaptive surfaces (slice a)
+
+- **Safe-area contract:** `apps/app/ui/src/app.html` opts into
+  `viewport-fit=cover`. `packages/ui/src/lib/styles/base.css` defines
+  `--swarm-safe-{top,right,bottom,left}` as
+  `max(env(safe-area-inset-*), var(--swarm-native-inset-*))`; the native
+  variables fall back to `0px`, so desktop and the component gallery render
+  unchanged. The native bridge `mobile_safe_area_insets` returns
+  `SafeAreaInsetsDto` from `PlatformPlugin.getSafeAreaInsets`, which reads
+  `WindowInsetsCompat.Type.systemBars() or displayCutout()`, divides by the
+  display density, and resolves `{top,right,bottom,left}` in CSS pixels.
+  `SafeAreaInsets::sanitized` (Rust) and `normalizeSafeAreaInsets` (UI) clamp
+  non-finite/negative values to zero and cap each edge at 200 px; desktop and
+  platform errors fall back to zeros. The UI root layout
+  (`apps/app/ui/src/routes/+layout.svelte`) watches the command on mount,
+  resize, orientation change, and visibility change, coalesces overlapping
+  refreshes, ignores responses after teardown, and writes
+  `--swarm-native-inset-*` on `document.documentElement`.
+- **Shell chrome:** `AppBar` adds the top inset to its height and pads content
+  away from the top and side insets. `NavigationBar` pads its destination row
+  above the bottom inset and beside horizontal insets.
+  `NavigationRail`/`NavigationDrawer` widen their surface by the horizontal
+  insets and pad all edges. `.shell__main` pads inline edges and (on
+  medium/expanded) the bottom inset; compact windows delegate the bottom inset
+  to the navigation bar. `Dialog.scrim` pads with
+  `max(--md-sys-space-4, --swarm-safe-*)` on each physical side. `BottomSheet`
+  gains a footer `actions` snippet, `role` (`dialog` | `alertdialog`), and
+  non-dismissible support; its surface extends behind the gesture bar while
+  content pads above it, and its height is clamped to `min(85dvh, 36rem)` with
+  a `vh` fallback. `SideSheet` clamps to the viewport width and pads physical
+  edges.
+- **Viewport store and adaptive surfaces:**
+  `apps/app/ui/src/lib/layout/viewport.svelte.ts` exposes a reactive
+  `ViewportStore` (`width`, derived `size` using the existing Material 3
+  `windowSizeClass` thresholds) and a `viewport` singleton. The root layout
+  attaches it to window resizes; `(app)/+layout.svelte` reads `viewport.size`
+  instead of tracking its own width. `AdaptiveDialog` renders `Dialog` on
+  medium/expanded and `BottomSheet` on compact; `AdaptiveSheet` renders
+  `SideSheet` on medium/expanded and `BottomSheet` on compact, forwarding
+  title, content, close label, role, side and dismissible semantics. The shell
+  appearance sheet, add/create/label dialogs, torrent details sheet, torrent
+  removal confirmation, and About dialog use these wrappers.
+- **Compact torrents:** `TorrentsScreen` uses `viewport.size === "compact"` to
+  narrow the queue to Name, Status, and Progress columns
+  (`torrentTableColumns`) and to keep Pause, Resume, and Details as buttons
+  while moving Force start, Force recheck, Labels, Move up, Move down, and
+  Remove into a `Menu` anchored to a "More actions" icon button.
+  `torrentActionEnabled` and `compactOverflowMenu` in `torrentView.ts` are the
+  single source of action enablement for both the compact menu and the wide
+  toolbar. Wide layouts keep all nine columns and nine toolbar buttons.
+- **Verification (slice a):** host tests cover safe-area normalization and
+  watcher coalescing, the viewport store, adaptive surface swapping,
+  `BottomSheet` footer actions/alertdialog semantics, compact column/action
+  helpers, and IPC desktop/mock fallbacks; `e2e/shell.spec.ts` exercises
+  compact bottom sheets, compact columns, overflow-menu enablement, the remove
+  confirmation rendered as a bottom sheet, and restoration of the desktop
+  toolbar after widening. Existing desktop phase3-phase5 and gallery e2e,
+  axe, unit, typecheck, lint, Prettier, and build checks pass. On-device
+  rendering of native insets remains **Needs human verification** (emulator
+  smoke tests are T7.3).

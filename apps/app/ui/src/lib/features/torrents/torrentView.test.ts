@@ -1,9 +1,12 @@
+import type { TableColumn } from "@swarm/ui";
 import { describe, expect, test } from "vitest";
 
 import type { TorrentDto_Serialize } from "#lib/ipc/index.ts";
 
 import {
+  COMPACT_OVERFLOW_ACTIONS,
   classifyTorrentSource,
+  compactOverflowMenu,
   filePriorityLabelKey,
   filterTorrents,
   isFilePriority,
@@ -15,6 +18,8 @@ import {
   selectedBytes,
   sortedSelection,
   stateLabelKey,
+  torrentActionEnabled,
+  torrentTableColumns,
   trackerStateLabelKey,
   trackerStatusDetail,
   webSeedStateLabelKey,
@@ -153,5 +158,84 @@ describe("torrent view helpers", () => {
   test("summarizes piece availability from peer counts", () => {
     expect(pieceAvailabilityStats([0, 1, 3, 2])).toEqual({ available: 3, max: 3 });
     expect(pieceAvailabilityStats([])).toEqual({ available: 0, max: 0 });
+  });
+
+  test("enables torrent actions from state, force-start flag, and queue position", () => {
+    const downloading = row({ state: "downloading" });
+    const paused = row({ state: "paused", forceStart: true });
+    expect(torrentActionEnabled("pause", undefined, -1, 3)).toBe(false);
+    expect(torrentActionEnabled("pause", downloading, 0, 3)).toBe(true);
+    expect(torrentActionEnabled("pause", paused, 1, 3)).toBe(false);
+    expect(torrentActionEnabled("resume", downloading, 0, 3)).toBe(false);
+    expect(torrentActionEnabled("resume", row({ state: "seeding" }), 0, 3)).toBe(false);
+    expect(torrentActionEnabled("resume", row({ state: "checking" }), 0, 3)).toBe(false);
+    expect(torrentActionEnabled("resume", paused, 1, 3)).toBe(true);
+    expect(torrentActionEnabled("forceStart", downloading, 0, 3)).toBe(true);
+    expect(torrentActionEnabled("forceStart", paused, 1, 3)).toBe(false);
+    expect(torrentActionEnabled("moveUp", downloading, 0, 3)).toBe(false);
+    expect(torrentActionEnabled("moveUp", downloading, 1, 3)).toBe(true);
+    expect(torrentActionEnabled("moveDown", downloading, 1, 3)).toBe(true);
+    expect(torrentActionEnabled("moveDown", downloading, 2, 3)).toBe(false);
+    expect(torrentActionEnabled("moveDown", downloading, -1, 3)).toBe(false);
+    for (const action of ["recheck", "details", "labels", "remove"] as const) {
+      expect(torrentActionEnabled(action, downloading, 0, 3)).toBe(true);
+      expect(torrentActionEnabled(action, undefined, 0, 3)).toBe(false);
+      expect(torrentActionEnabled(action, downloading, 0, 1)).toBe(true);
+    }
+  });
+
+  test("builds the compact overflow menu with the shared enablement rules", () => {
+    expect(COMPACT_OVERFLOW_ACTIONS).toEqual([
+      "forceStart",
+      "recheck",
+      "labels",
+      "moveUp",
+      "moveDown",
+      "remove",
+    ]);
+    expect(compactOverflowMenu(undefined, -1, 0)).toEqual([
+      { id: "forceStart", enabled: false },
+      { id: "recheck", enabled: false },
+      { id: "labels", enabled: false },
+      { id: "moveUp", enabled: false },
+      { id: "moveDown", enabled: false },
+      { id: "remove", enabled: false },
+    ]);
+    const paused = row({ state: "paused", forceStart: true });
+    expect(compactOverflowMenu(paused, 0, 2)).toEqual([
+      { id: "forceStart", enabled: false },
+      { id: "recheck", enabled: true },
+      { id: "labels", enabled: true },
+      { id: "moveUp", enabled: false },
+      { id: "moveDown", enabled: true },
+      { id: "remove", enabled: true },
+    ]);
+  });
+
+  test("narrows the torrent table to fitting compact columns and keeps all columns wide", () => {
+    const columns: TableColumn<TorrentDto_Serialize>[] = [
+      { id: "name", header: "Name", cell: (item) => item.name, width: "minmax(10rem, 2fr)" },
+      { id: "status", header: "Status", cell: (item) => item.state, width: "7.5rem" },
+      {
+        id: "progress",
+        header: "Progress",
+        cell: (item) => `${item.progress}%`,
+        width: "6rem",
+        numeric: true,
+      },
+      { id: "size", header: "Size", cell: (item) => `${item.totalBytes}`, width: "6.5rem" },
+      { id: "labels", header: "Labels", cell: (item) => item.labels.join(", "), width: "8.25rem" },
+    ];
+
+    const wide = torrentTableColumns(columns, false);
+    expect(wide).toEqual(columns);
+    expect(wide).not.toBe(columns);
+
+    const compact = torrentTableColumns(columns, true);
+    expect(compact.map((column) => column.id)).toEqual(["name", "status", "progress"]);
+    expect(compact.map((column) => column.width)).toEqual(["minmax(0, 1fr)", "5.5rem", "4.5rem"]);
+    expect(compact[2]?.header).toBe("Progress");
+    expect(compact[2]?.numeric).toBe(true);
+    expect(compact[0]?.cell(row({ name: "Compact row" }))).toBe("Compact row");
   });
 });

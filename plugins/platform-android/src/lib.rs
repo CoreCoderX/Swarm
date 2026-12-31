@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use async_trait::async_trait;
 pub use model::{
     BatteryStatus, DeviceInfo, ForegroundRequest, LaunchConfig, NetworkStatus, NetworkTransport,
-    PermissionState, PermissionStates, ServiceState, StorageInfo,
+    PermissionState, PermissionStates, SafeAreaInsets, ServiceState, StorageInfo,
 };
 #[cfg(target_os = "android")]
 use serde::{Deserialize, Serialize};
@@ -388,6 +388,28 @@ impl<R: Runtime> Platform<R> {
         }
     }
 
+    /// Edge insets reserved by the system bars and display cutout, in CSS
+    /// pixels.
+    ///
+    /// Android reads the root window insets (`systemBars() | displayCutout()`)
+    /// and converts them from pixels to `dp`. Desktop returns zeros so the UI
+    /// can call the same command on every platform.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn safe_area_insets(&self) -> Result<SafeAreaInsets, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            let insets: SafeAreaInsets = self.call("getSafeAreaInsets", ()).await?;
+            Ok(insets.sanitized())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ok(SafeAreaInsets::default())
+        }
+    }
+
     /// Battery level, charging state, and battery-saver state (Android only).
     #[cfg_attr(
         not(target_os = "android"),
@@ -650,6 +672,46 @@ mod tests {
     use super::{
         LaunchConfig, PlatformError, map_secret_error, parse_launch_args, validate_loaded_secret,
     };
+    use crate::model::{MAX_SAFE_AREA_INSET, SafeAreaInsets};
+
+    #[test]
+    fn safe_area_insets_clamp_invalid_values_and_keep_valid_edges() {
+        let valid = SafeAreaInsets {
+            top: 24.0,
+            right: 0.5,
+            bottom: 48.0,
+            left: 12.0,
+        };
+        assert_eq!(valid.sanitized(), valid);
+        let malformed = SafeAreaInsets {
+            top: -8.0,
+            right: f64::NAN,
+            bottom: f64::INFINITY,
+            left: MAX_SAFE_AREA_INSET + 25.0,
+        };
+        assert_eq!(
+            malformed.sanitized(),
+            SafeAreaInsets {
+                top: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+                left: MAX_SAFE_AREA_INSET,
+            }
+        );
+    }
+
+    #[test]
+    fn safe_area_insets_deserialize_missing_edges_as_zero() {
+        let parsed: SafeAreaInsets = serde_json::from_value(serde_json::json!({ "top": 24.0 }))
+            .expect("partial inset payload should deserialize");
+        assert_eq!(
+            parsed,
+            SafeAreaInsets {
+                top: 24.0,
+                ..SafeAreaInsets::default()
+            }
+        );
+    }
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()

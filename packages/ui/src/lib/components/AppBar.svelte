@@ -54,22 +54,26 @@
     display: flex;
     align-items: center;
     gap: var(--md-sys-space-2);
-    min-height: var(--md-comp-appbar-small-height);
-    padding-inline: var(--md-sys-space-4);
-    padding-block: var(--md-sys-space-2);
+    /* The bar paints behind the status bar and side cutouts; its content
+       clears them through the safe-area insets. */
+    min-height: calc(var(--md-comp-appbar-small-height) + var(--swarm-safe-top, 0px));
+    padding-top: calc(var(--md-sys-space-2) + var(--swarm-safe-top, 0px));
+    padding-right: calc(var(--md-sys-space-4) + var(--swarm-safe-right, 0px));
+    padding-bottom: var(--md-sys-space-2);
+    padding-left: calc(var(--md-sys-space-4) + var(--swarm-safe-left, 0px));
     background: var(--appbar-bg);
     color: var(--appbar-fg);
   }
 
   .appbar[data-size="medium"] {
-    min-height: var(--md-comp-appbar-medium-height);
+    min-height: calc(var(--md-comp-appbar-medium-height) + var(--swarm-safe-top, 0px));
     align-items: flex-end;
   }
 
   .appbar[data-size="large"] {
-    min-height: var(--md-comp-appbar-large-height);
+    min-height: calc(var(--md-comp-appbar-large-height) + var(--swarm-safe-top, 0px));
     align-items: flex-end;
-    padding-block-end: var(--md-sys-space-4);
+    padding-bottom: var(--md-sys-space-4);
   }
 
   .appbar[data-color="primary"] {

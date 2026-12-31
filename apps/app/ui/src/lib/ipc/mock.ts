@@ -47,6 +47,7 @@ import {
   type PlaybackSubtitleDto_Serialize,
   type PlaybackTrackDto_Serialize,
   type PreviewRequest_Deserialize,
+  type SafeAreaInsetsDto_Serialize,
   type SampleRequest,
   type SampleResponse,
   type SampleStreamEvent,
@@ -1502,6 +1503,8 @@ class MockBackend {
         return unsupportedMobileStatus();
       case "mobile_request_permission":
         return this.mobileRequestPermission(body["permission"]);
+      case "mobile_safe_area_insets":
+        return { top: 0, right: 0, bottom: 0, left: 0 } satisfies SafeAreaInsetsDto_Serialize;
       case "app_platform":
         return "desktop" satisfies AppPlatformDto;
       case "third_party_notices":
