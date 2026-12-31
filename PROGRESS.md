@@ -3213,3 +3213,38 @@ delete older entries. Format follows `AGENT.md` §0.5.
   `docs/architecture.md`; `docs/security/threat-model.md`.
 - Commit: this commit.
 - Next: T7.3 slice (d) emulator smoke tests in CI.
+
+## 2027-01-01 05:04 - T7.3 mobile hardening slice (d): emulator smoke tests in CI - In progress
+
+- Last job done: added `scripts/android-smoke.mjs` (adb-only, no new
+  dependencies) and `just android-smoke` to install the debug APK on a booted
+  emulator/device and run cold start, warm and cold `magnet:` intents,
+  process-death activity restoration (`HOME`, `run-as dev.swarm.client kill -9`,
+  launcher relaunch must restore the same task id in a new pid), and a forced
+  deep-Doze cycle (`dumpsys battery unplug`, `cmd deviceidle force-idle deep`,
+  `get deep == IDLE`, wait, `unforce`, `dumpsys battery reset`) while checking
+  a resumed activity, live process, and crash-free logcat. Wired the `android`
+  CI job to install `emulator` and `system-images;android-36;google_apis;x86_64`,
+  enable KVM, create a `pixel_5` `swarm-smoke` AVD, boot it headless, run the
+  script, and upload logcat plus the emulator log on failure. Rebuilt the
+  x86_64 debug APK and ran the smoke test locally headless on
+  `Medium_Phone_API_36.1` (Android 16/API 36) through `just android-smoke`:
+  all checks passed (79 s) and battery/Doze state was restored. Updated
+  ADR-0003 (slice d), architecture 21.4, threat model, changelog, and this log.
+- Files: `scripts/android-smoke.mjs`, `justfile`, `.github/workflows/ci.yml`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `node scripts/android-smoke.mjs --help`; ESLint clean on the new
+  script; Prettier check clean on CI, script, and docs; workflow YAML parsed
+  (15 android steps); `just --dry-run android-smoke`; `just android x86_64`
+  rebuilt the debug APK (exit 0) with `-j 2`/`CARGO_BUILD_JOBS=2`;
+  `just android-smoke` passed install, cold start, warm and cold magnet
+  intents, process-death restore (same task t37, new pid 4391), and Doze
+  force/release.
+- Not verified: GitHub Actions execution of the new emulator steps (KVM,
+  system image download, headless boot) and physical-device behavior remain
+  pending; slice (e) and T7.4 remain; Phase 7 gate pending.
+- Sources: `TASK.md` T7.3; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`; local AVD run.
+- Commit: this commit.
+- Next: T7.3 slice (e) APK/AAB size budget.

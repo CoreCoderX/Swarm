@@ -1611,3 +1611,38 @@ restoredFromSavedState, alreadyCaptured)` is a pure decision: a cold intent
   harness now establishes a known ample-storage baseline after startup so
   tests that are not about mobile gating keep their previous behavior.
   Real-device low-storage behavior remains **Needs human verification**.
+
+### 21.4 Emulator smoke tests in CI (slice d)
+
+- **Script:** `scripts/android-smoke.mjs` is an adb-only Node script (no new
+  dependencies) run through `just android-smoke`. Against one booted emulator
+  or test device and a debuggable debug APK it clears app data and checks:
+  cold start from the launcher intent; warm `magnet:` intent delivery into the
+  running process; cold `magnet:` launch from an external intent;
+  process-death recovery (HOME, `run-as <package> kill -9 <pid>`, launcher
+  relaunch restores the same task id in a new process); and a Doze cycle
+  (`dumpsys battery unplug`, `cmd deviceidle force-idle deep`, `get deep ==
+IDLE`, wait past the controller refresh, `unforce`, `dumpsys battery
+reset`). Each phase asserts the activity is resumed, the process is alive,
+  and logcat contains no `FATAL EXCEPTION`/ANR for `dev.swarm.client`; the
+  script restores Doze and battery state in a `finally` block and fails with a
+  clear message on timeout or unexpected `am start` output. It is destructive
+  (clears app data, toggles battery/Doze state) and requires a debuggable APK
+  for `run-as`.
+- **CI:** the `android` job in `.github/workflows/ci.yml`, after building and
+  verifying the x86_64 debug APK, installs the SDK `emulator` package and
+  `system-images;android-36;google_apis;x86_64` with `sdkmanager`, enables KVM
+  through a udev rule, creates a `pixel_5` AVD named `swarm-smoke`, boots it
+  headless (`-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+-no-snapshot -no-metrics`), waits for `sys.boot_completed=1`, and runs
+  `node scripts/android-smoke.mjs`. On failure the step saves logcat to
+  `android-smoke-logcat.txt` and uploads it with the emulator log as the
+  `android-smoke-diagnostics` artifact. No new GitHub Actions were added (all
+  existing actions remain pinned by commit SHA).
+- **Verification (slice d):** local headless runs via `just android-smoke` on
+  the `Medium_Phone_API_36.1` AVD (Android 16, API 36, x86_64) against a
+  freshly rebuilt debug APK containing slices (a)-(c) passed install, cold
+  start, warm and cold magnet intents, process-death restoration of the same
+  task in a new pid, and the forced deep-Doze cycle, with battery/Doze state
+  restored afterwards. Real-device behavior and a green run of the new CI
+  steps remain **Needs human verification**.

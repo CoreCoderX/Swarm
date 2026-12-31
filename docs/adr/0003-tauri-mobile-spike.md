@@ -954,3 +954,27 @@ restoredFromSavedState)`. A restored activity still carries the original
   UI test covers unknown-storage rendering. The core test harness sets a known
   ample-storage baseline after startup for non-mobile tests. Real-device
   low-storage conditions remain **Needs human verification**.
+
+### Slice (d): emulator smoke tests in CI
+
+- **What runs.** `scripts/android-smoke.mjs` (invoked by `just android-smoke`)
+  installs the debug APK on a running emulator/device and drives adb-only
+  scenarios: cold launch; warm and cold `magnet:` intents; process-death
+  recreation (HOME, `run-as ... kill -9`, launcher relaunch restoring the same
+  task id in a new process); and a Doze cycle (`dumpsys battery unplug`,
+  `cmd deviceidle force-idle deep`, `unforce`, `dumpsys battery reset`). Each
+  scenario asserts the activity is resumed, the process is alive, and logcat
+  has no app `FATAL EXCEPTION`/ANR. The script is destructive and requires a
+  debuggable APK.
+- **CI wiring.** The `android` job installs `emulator` and
+  `system-images;android-36;google_apis;x86_64`, enables KVM, creates a
+  `pixel_5` `swarm-smoke` AVD, boots it headless, waits for
+  `sys.boot_completed=1`, and runs the script; failure diagnostics (logcat and
+  emulator log) upload as an artifact. No new GitHub Actions were added.
+- **Verification and limits.** Local headless runs via `just android-smoke`
+  on `Medium_Phone_API_36.1` passed all scenarios against a freshly rebuilt
+  debug APK containing slices (a)-(c), with battery/Doze state restored. Emulator smoke tests exercise
+  lifecycle and lifecycle-adjacent behavior only; they do not replace
+  physical-device verification (real Doze transitions, low storage, permission
+  flows, Media3 rendering), and a green GitHub Actions run must be confirmed
+  on the next push.

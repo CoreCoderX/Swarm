@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile hardening (Phase 7, T7.3 slice d - emulator smoke tests in
+  CI): added `scripts/android-smoke.mjs` and `just android-smoke`, an
+  adb-only Node script that installs the debug APK on a booted emulator,
+  exercises cold start, warm and cold `magnet:` intents, process-death
+  activity recreation in the same task, and a forced deep-Doze cycle while
+  asserting a resumed activity, a live process, and crash-free logcat. The CI
+  `android` job installs the API 36 x86_64 Google APIs system image and
+  emulator, enables KVM, boots a headless `swarm-smoke` AVD, runs the script,
+  and uploads failure diagnostics. Local headless emulator runs passed;
+  real-device verification and a green GitHub Actions run remain pending.
 - Android mobile hardening (Phase 7, T7.3 slice c - low-storage handling):
   unknown free storage now fails closed as an active `low_storage` transfer
   blocker instead of bypassing the guard, while desktop conditions report

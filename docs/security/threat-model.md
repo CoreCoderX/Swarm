@@ -206,6 +206,15 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.3 slice (d) emulator smoke tests (ADR-0003):** The CI Android job boots
+  a headless API 36 `google_apis` x86_64 emulator and runs
+  `scripts/android-smoke.mjs` using adb only. The script installs only the
+  debug APK, clears app data, sends a fixed synthetic `magnet:` URI, simulates
+  process death with `run-as ... kill -9` (debug build only), and toggles
+  Doze/battery state, restoring it in a `finally` block. No release artifact is
+  published, no new actions or dependencies are added, and failure artifacts
+  contain only logcat and emulator logs (no signing keys or user data). The
+  emulator smoke test complements, not replaces, physical-device verification.
 - **T7.3 slice (c) low-storage handling (ADR-0003):** Unknown free space is
   now treated as low storage (`TransferBlocker::LowStorage`) instead of
   bypassing the storage guard, so a failed Android storage query
