@@ -1499,3 +1499,38 @@ dev/swarm/player/SwarmSubtitleTextTest.kt` (JUnit 4.13.2 added as
   compositing above the WebView, layout with edge-to-edge insets) remains
   **Needs human verification** (emulator smoke tests are T7.3); no full
   `tauri android build` APK was rerun for this slice.
+
+## 21. Phase 7 Android mobile hardening T7.3 (ADR-0003 follow-up resolution)
+
+### 21.1 Process-death recovery (slice a)
+
+- **Problem:** Android may kill Swarm's background process while the task stays
+  in recents. When the user returns, the activity is recreated with the
+  original launch intent still attached, and the platform plugin's cold intent
+  intake previously treated that replay as a new external request, reopening an
+  old `magnet:` link or shared `.torrent` in the Add Torrent flow.
+- **Saved-state sentinel:** `PlatformPlugin.load` asks `SwarmLaunchState` (new
+  Kotlin helper) whether the activity was restored from saved state.
+  `SwarmLaunchState.consumeRestored` consumes the `dev.swarm.platform.launch`
+  key from the activity's `SavedStateRegistry` (available because
+  `MainActivity` extends `AppCompatActivity`), reads a boolean sentinel, and
+  registers a saved-state provider that writes the sentinel on the next save.
+  Saved-state registration failures are caught and treated as a fresh launch so
+  a real cold start is never suppressed. The helper adds
+  `androidx.savedstate:savedstate:1.2.1` explicitly to the platform plugin
+  module (already present transitively through AndroidX Activity).
+- **Intent intake decision:** `SwarmExternalIntents.shouldCaptureColdIntent(
+restoredFromSavedState, alreadyCaptured)` is a pure decision: a cold intent
+  is captured only for a fresh launch that has not captured one yet. The
+  replayed intent is marked as consumed even when suppressed, so later
+  recreations cannot pick it up either; `onNewIntent` warm delivery and the
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` recents check are unchanged. Process
+  death inside the Rust core remains covered by the existing persisted state
+  and active-torrent restart behavior.
+- **Verification (slice a):** `SwarmExternalIntentsTest` (JUnit 4.13.2 added as
+  `testImplementation` in the platform plugin module, 4 tests) covers fresh
+  capture, restored-state suppression, once-per-process capture, and the
+  combined case; all pass with `:tauri-plugin-platform-android:testDebugUnitTest
+--offline --no-daemon` and the plugin compiles through `compileDebugKotlin`.
+  Real emulator process-death recreation remains part of the T7.3 emulator
+  smoke tests (slice d); on-device verification is still pending.

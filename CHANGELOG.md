@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile hardening (Phase 7, T7.3 slice a - process-death recovery):
+  the platform plugin now records a saved-state sentinel through
+  `SwarmLaunchState` and suppresses the replayed cold launch intent when
+  Android recreates the activity after killing the background process, so an
+  old `magnet:` link or shared `.torrent` is not reopened merely because the
+  user returned to the app. The pure
+  `SwarmExternalIntents.shouldCaptureColdIntent` decision is covered by four
+  new JUnit tests; saved-state failures fall back to treating the intent as a
+  fresh launch. Emulator/device process-death verification remains part of
+  T7.3 and the final Android gate.
 - Android mobile UX (Phase 7, T7.2 slice e - on-screen Media3 subtitle cues):
   the native player stage now uses a `TextureView` with a plain-text caption
   `TextView` layered above the video instead of a top-z-ordered `SurfaceView`,

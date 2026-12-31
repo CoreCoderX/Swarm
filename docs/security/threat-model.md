@@ -206,6 +206,15 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.3 slice (a) process-death recovery (ADR-0003):** When Android recreates
+  the activity from saved state after killing the background process, the
+  original launch intent is still attached; `SwarmLaunchState` consumes a
+  saved-state sentinel and `SwarmExternalIntents.captureCold` suppresses that
+  replay (marking it consumed for the process) instead of resubmitting a
+  previously handled `magnet:` link or shared file. Saved-state failures fall
+  back to a fresh launch, and warm `onNewIntent` delivery plus the
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` recents check are unchanged. No user
+  text is logged and no new command or JavaScript surface is added.
 - **T7.2 slice (e) on-screen Media3 subtitle cues (ADR-0003, ADR-0019
   amendment):** Selected subtitle cues are drawn in a caption `TextView`
   layered above the video `TextureView` inside the top 45% native stage. Cue

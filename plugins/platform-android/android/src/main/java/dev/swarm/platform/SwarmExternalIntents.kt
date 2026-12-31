@@ -86,18 +86,32 @@ internal object SwarmExternalIntents {
     }
   }
 
-  /** Enqueues the intent that launched the activity, once per process. */
-  fun captureCold(intent: Intent?) {
+  /**
+   * Whether the launch intent should be enqueued.
+   *
+   * An intent replayed from saved state after process death is not a new
+   * external request, and a process captures its cold intent only once.
+   */
+  internal fun shouldCaptureColdIntent(
+    restoredFromSavedState: Boolean,
+    alreadyCaptured: Boolean,
+  ): Boolean = !restoredFromSavedState && !alreadyCaptured
+
+  /**
+   * Enqueues the intent that launched the activity, once per process.
+   *
+   * [restoredFromSavedState] is true when the activity was recreated from
+   * saved state (for example after Android killed the background process).
+   * The replay is consumed so later recreations cannot capture it either.
+   */
+  fun captureCold(intent: Intent?, restoredFromSavedState: Boolean) {
     if (intent == null) return
-    val first = synchronized(lock) {
-      if (coldCaptured) {
-        false
-      } else {
-        coldCaptured = true
-        true
-      }
+    val capture = synchronized(lock) {
+      val alreadyCaptured = coldCaptured
+      if (!alreadyCaptured) coldCaptured = true
+      shouldCaptureColdIntent(restoredFromSavedState, alreadyCaptured)
     }
-    if (first) submit(intent)
+    if (capture) submit(intent)
   }
 
   /** Enqueues a warm intent delivered through `onNewIntent`. */

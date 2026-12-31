@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.savedstate.SavedStateRegistryOwner
 import app.tauri.Logger
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -76,8 +77,11 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     }
     SwarmExternalIntents.attach(app)
     // Capture the launching intent once per process; Tauri loads the plugin
-    // on the main thread while the activity is being created.
-    SwarmExternalIntents.captureCold(activity.intent)
+    // on the main thread while the activity is being created. A recreated
+    // activity after process death still carries the original intent, so the
+    // saved-state sentinel suppresses replaying it as a new external request.
+    val restored = SwarmLaunchState.consumeRestored(activity as? SavedStateRegistryOwner)
+    SwarmExternalIntents.captureCold(activity.intent, restored)
   }
 
   override fun onNewIntent(intent: Intent) {

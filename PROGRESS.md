@@ -3074,3 +3074,44 @@ delete older entries. Format follows `AGENT.md` §0.5.
   Doze behavior, emulator smoke tests in CI, APK/AAB size budget) per
   `TASK.md`, then stop before T7.4 release work until the user confirms
   `Swarm / dev.swarm.client / 0.1.0`.
+
+## 2027-01-01 01:32 - T7.3 mobile hardening slice (a): process-death recovery - In progress
+
+- Last job done: started T7.3 with the process-death recovery slice in the
+  Android platform plugin. Added `SwarmLaunchState` which consumes a boolean
+  sentinel from the activity's `SavedStateRegistry` under
+  `dev.swarm.platform.launch` and registers a provider that writes it on the
+  next save; `PlatformPlugin.load` passes the result to
+  `SwarmExternalIntents.captureCold(intent, restoredFromSavedState)`. The new
+  pure `SwarmExternalIntents.shouldCaptureColdIntent` allows capture only for a
+  fresh launch not yet captured, so a recreated activity replayed from saved
+  state after process death no longer resubmits an old `magnet:` link or shared
+  `.torrent`; the replay is still marked consumed for the process. Saved-state
+  failures are caught and treated as a fresh launch. Declared
+  `androidx.savedstate:savedstate:1.2.1` and test-only
+  `junit:junit:4.13.2` in the platform plugin's Gradle module. Updated
+  ADR-0003 (T7.3 resolution and slice a), architecture 21.1, threat model
+  (T7.3 slice a status), changelog, TASK.md (T7.3 -> In progress), and this
+  log.
+- Files: `plugins/platform-android/android/build.gradle.kts`,
+  `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {PlatformPlugin.kt,SwarmExternalIntents.kt,SwarmLaunchState.kt}`,
+  `plugins/platform-android/android/src/test/java/dev/swarm/platform/
+  SwarmExternalIntentsTest.kt`, `docs/adr/0003-tauri-mobile-spike.md`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, `CHANGELOG.md`,
+  `TASK.md`.
+- Verified: `:tauri-plugin-platform-android:testDebugUnitTest --offline
+  --no-daemon` BUILD SUCCESSFUL (XML report: 4 tests, 0 failures, 0 errors) and
+  `:tauri-plugin-platform-android:compileDebugKotlin` succeeded from the
+  offline Gradle cache (only the pre-existing `Bundle.get` deprecation warnings).
+  No Rust or UI sources changed. Real process death and task recreation on an
+  emulator/device were not run yet (T7.3 slice d emulator smoke tests and final
+  on-device verification).
+- Not verified: physical-device process-death recreation behavior; slices
+  (b)-(e) of T7.3 and T7.4 remain to do; Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 0/4/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; generated `WryActivity.kt`/`TauriActivity.kt`;
+  AndroidX `SavedStateRegistry` 1.2.1 API inspected with `javap`.
+- Commit: this commit.
+- Next: T7.3 slice (b) Doze behavior.

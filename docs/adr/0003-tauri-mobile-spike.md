@@ -874,3 +874,30 @@ Reading of these numbers:
   complete across slices (a)-(e), so `TASK.md` moves T7.2 to **Needs human
   verification** while T7.3 and T7.4 remain not started and the Phase 7 gate
   remains pending.
+
+## T7.3 mobile hardening resolution (2027-01-01)
+
+T7.3 is implemented in slices (a) process-death recovery, (b) Doze behavior,
+(c) low-storage handling, (d) emulator smoke tests in CI, and (e) APK/AAB size
+budget. Each slice keeps persistent code in Rust, Kotlin plugin modules, UI, or
+scripts/CI (no edits to the generated Android project), adds host tests where
+the logic is testable off-device, and leaves physical-device behavior under
+**Needs human verification**.
+
+### Slice (a): process-death recovery
+
+- **Saved-state sentinel.** `SwarmLaunchState` consumes a boolean sentinel
+  from the activity's `SavedStateRegistry` under `dev.swarm.platform.launch` and
+  registers a provider that writes it on the next save. `PlatformPlugin.load`
+  passes the result to `SwarmExternalIntents.captureCold(intent,
+restoredFromSavedState)`. A restored activity still carries the original
+  launch intent; the sentinel makes `shouldCaptureColdIntent` false so the
+  replay is not submitted as a new external request, while the intent is still
+  marked consumed for the process. Saved-state failures default to a fresh
+  launch. `androidx.savedstate:savedstate:1.2.1` is declared explicitly (already
+  on the AndroidX Activity classpath) and `junit:junit:4.13.2` is added as a
+  test dependency.
+- **Tests and limits.** Four JUnit tests in `SwarmExternalIntentsTest` cover
+  the pure capture decision (`--offline --no-daemon`). A real Android process
+  kill and task recreation is not exercised by host tests; it is covered by
+  the emulator smoke tests in slice (d) and final on-device verification.
