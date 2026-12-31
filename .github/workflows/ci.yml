@@ -83,12 +83,11 @@ jobs:
       - name: Run all quality gates
         run: just check
 
-  # Packaging dry-run (T6.2): license freshness, deterministic SBOM, and
-  # platform installers on every desktop OS. Runs manually and on the weekly
-  # schedule until T6.3 adds the signed release workflow.
+  # Packaging (T6.2): license freshness, deterministic SBOM, and platform
+  # installers on every desktop OS, plus the Linux Flatpak bundle. Runs on
+  # every push/PR and manual/scheduled invocation; no release is published.
   package:
     name: package (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -112,7 +111,11 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
+            librsvg2-dev \
+            flatpak \
+            flatpak-builder \
+            appstream \
+            desktop-file-utils
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
@@ -146,6 +149,31 @@ jobs:
 
       - name: Run release dry-run
         run: just release-dry-run
+
+      - name: Install Flathub runtime and SDK
+        if: runner.os == 'Linux'
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            org.gnome.Platform//51 org.gnome.Sdk//51
+
+      - name: Validate AppStream metadata
+        if: runner.os == 'Linux'
+        run: appstreamcli validate --no-net packaging/linux/dev.swarm.client.metainfo.xml
+
+      - name: Build Flatpak bundle
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          epoch="$(git log -1 --format=%ct)"
+          flatpak-builder --force-clean --user --disable-rofiles-fuse \
+            --install-deps-from=flathub --repo=repo --jobs=2 \
+            --override-source-date-epoch="$epoch" \
+            build-dir packaging/flatpak/dev.swarm.client.yml
+          mkdir -p target/release/bundle/flatpak
+          flatpak build-bundle repo target/release/bundle/flatpak/Swarm.flatpak dev.swarm.client
+          test -s target/release/bundle/flatpak/Swarm.flatpak
+          ls -lh target/release/bundle/flatpak/Swarm.flatpak
 
       - name: Upload installers and SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
