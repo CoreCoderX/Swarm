@@ -2676,3 +2676,24 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: push docs update, verify final CI green on the new HEAD, update Phase 6
   status board with run IDs, merge PR #7 through GitHub, then start Phase 7 on
   a new branch and stop at its gate.
+
+## 2026-12-31 14:54 — Phase 6 gate approval recorded — Done
+- Last job done: committed the Phase 6 evidence/ADR/PROGRESS doc updates on
+  `phase/6-desktop-polish` (`ab43a9a`); GitHub Actions CI for that SHA is fully
+  green on all 10 jobs for both push run 52936849556 and pull-request run
+  52936855626, including `check` on macOS/Ubuntu/Windows, `package` on
+  macOS/Ubuntu/Windows, Android x86_64 debug APK, fuzz, gallery, and MSRV.
+  Updated TASK.md Status Board Phase 6 to Approved with the run IDs and
+  residual NHV blockers. Phase 6 gate conditions (CI fully green and Windows
+  NSIS/real-desktop tests passing) are met per the owner's instruction.
+- Files: `TASK.md`, `PROGRESS.md`.
+- Verified: read GitHub Actions run/job results via API for
+  `ab43a9ac6b1544f83071b7d9a10c3e6e8c3e2c57`: both runs `completed/success`,
+  all 10 jobs each `completed/success`; `git push` pre-commit checks passed.
+- Not verified: nothing new; residual Phase 6 NHV items are listed in
+  `docs/reviews/phase-6/README.md` and TASK.md.
+- Sources: GitHub Actions API for CoreCoderX/Swarm runs 52936849556 and
+  52936855626; `docs/reviews/phase-6/README.md`; `TASK.md` §9.
+- Commit: this commit.
+- Next: wait for CI green on this status commit, update PR #7 and merge it
+  through GitHub, then create the Phase 7 branch and start T7.1.
