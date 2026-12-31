@@ -7,6 +7,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pnpmCommand, pnpmShell } from "./pnpm-command.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = join(root, "apps", "app", "src-tauri");
 const configPath = join(tauriDir, "tauri.conf.json");
@@ -146,11 +148,10 @@ function verifyExpectedArtifacts() {
 
 verifyBundleSources();
 
-const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const result = spawnSync(pnpmCommand, ["--dir", "apps/app", "exec", "tauri", "build"], {
   cwd: root,
   env: { ...process.env, CARGO_BUILD_JOBS: "2" },
-  shell: process.platform === "win32",
+  shell: pnpmShell,
   stdio: "inherit",
 });
 if (result.error !== undefined) {

@@ -13,10 +13,11 @@ use std::time::Duration;
 use reqwest::header::ACCEPT;
 use swarm_core::{NetworkSettings, UpdateChannel};
 use swarm_domain::AppError;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+use swarm_ipc::update::RULE_UPDATE_INTERFACE_UNSUPPORTED;
 use swarm_ipc::update::{
-    RULE_UPDATE_DOWNLOAD_SIZE, RULE_UPDATE_HTTP, RULE_UPDATE_INSTALL,
-    RULE_UPDATE_INTERFACE_UNSUPPORTED, RULE_UPDATE_INVALID_RESPONSE, RULE_UPDATE_NETWORK,
-    RULE_UPDATE_SIGNATURE, RULE_UPDATE_TIMEOUT, RULE_UPDATE_UNSUPPORTED,
+    RULE_UPDATE_DOWNLOAD_SIZE, RULE_UPDATE_HTTP, RULE_UPDATE_INSTALL, RULE_UPDATE_INVALID_RESPONSE,
+    RULE_UPDATE_NETWORK, RULE_UPDATE_SIGNATURE, RULE_UPDATE_TIMEOUT, RULE_UPDATE_UNSUPPORTED,
     RULE_UPDATE_UNSUPPORTED_FORMAT, update_cancelled, update_check_failed, update_download_failed,
     update_install_failed, update_unconfigured, update_unsupported,
 };

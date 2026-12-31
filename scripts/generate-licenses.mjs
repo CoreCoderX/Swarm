@@ -20,6 +20,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pnpmCommand, pnpmShell } from "./pnpm-command.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const checkOnly = process.argv.includes("--check");
 const reportPath = join(root, "docs", "licenses", "THIRD-PARTY-NOTICES.txt");
@@ -94,9 +96,8 @@ function generateRustNotices(directory) {
 
 function pnpmLicenses(workspaceDirectory) {
   const args = ["licenses", "list", "--json", "--prod", "--dir", workspaceDirectory];
-  const command = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-  const stdout = run(command, args, {
-    shell: process.platform === "win32",
+  const stdout = run(pnpmCommand, args, {
+    shell: pnpmShell,
   });
   const parsed = JSON.parse(stdout);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {

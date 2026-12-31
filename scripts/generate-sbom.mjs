@@ -28,6 +28,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pnpmCommand, pnpmShell } from "./pnpm-command.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriConfigPath = join(root, "apps", "app", "src-tauri", "tauri.conf.json");
 const tauriConfig = JSON.parse(readFileSync(tauriConfigPath, "utf8"));
@@ -410,7 +412,6 @@ try {
   }
   const rust = JSON.parse(readFileSync(rustOutput, "utf8"));
 
-  const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   run(
     pnpmCommand,
     [
@@ -430,7 +431,7 @@ try {
       "--out",
       temporaryPnpmFile,
     ],
-    { shell: process.platform === "win32" },
+    { shell: pnpmShell },
   );
   if (!existsSync(temporaryPnpmFile)) {
     fail("pnpm sbom did not write its output file");
@@ -438,7 +439,7 @@ try {
   const pnpm = JSON.parse(readFileSync(temporaryPnpmFile, "utf8"));
   const pnpmList = JSON.parse(
     run(pnpmCommand, ["--dir", "apps/app/ui", "list", "--prod", "--depth", "Infinity", "--json"], {
-      shell: process.platform === "win32",
+      shell: pnpmShell,
     }),
   );
 
