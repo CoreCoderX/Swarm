@@ -206,6 +206,24 @@
 
 ### Phase 7 implementation status (2026-12-31)
 
+- **T7.2 slice (c) share-sheet and `magnet:` intents (ADR-0003):** The
+  generated activity accepts `VIEW` `magnet:` links and `SEND` `text/plain`
+  shares alongside the existing `.torrent` file associations. Native intake
+  (`SwarmExternalIntents`) bounds itself to 8 in-flight/ready entries, 4 MiB per
+  streamed file, 16,384 magnet chars, and 8 MiB of queued payload characters;
+  it parses on a private background thread, ignores
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` replays, requires a `.torrent` display
+  name or the BitTorrent MIME fallback, rejects empty/oversized streams and
+  unknown shapes with stable log tokens only (never user text, names, or
+  URIs), and is drained solely by Rust through the `takeExternalIntents`
+  plugin command with no JavaScript exposure. Rust re-validates the intent kind,
+  field shape, and strict canonical padded Base64 with a 16 MiB decoded cap,
+  then passes only normalized `ExternalSourceDto` values into the existing
+  bounded external-source hub and UI stream; malformed intents are dropped
+  with stable rule tokens. Platform errors never include payload text and do
+  not stop the mobile controller. Real-device delivery, recents behavior,
+  content-provider streams, and the on-device Add Torrent flow remain **Needs
+  human verification**.
 - **T7.2 slice (b) predictive back (ADR-0003):** Android opts into
   `android:enableOnBackInvokedCallback`; the UI root layout registers a
   `back-button` listener only after `app_platform` reports `android` and

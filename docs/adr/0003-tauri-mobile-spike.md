@@ -744,3 +744,63 @@ Reading of these numbers:
   activity finish, and physical-device back behavior remain **Needs human
   verification**. Intent handling, dynamic color, and Media3 cue rendering are
   the remaining T7.2 slices.
+
+### Slice (c): share-sheet and `magnet:` intents
+
+- **Manifest.** `plugins/platform-android/build.rs` injects a
+  `SWARM EXTERNAL INTENTS` block into the generated activity with `VIEW`
+  `magnet` (`DEFAULT` + `BROWSABLE`) and `SEND` `text/plain` (`DEFAULT`)
+  filters via `tauri_plugin::mobile::update_android_manifest`. The
+  `tauri-file-associations` block generated from `bundle.fileAssociations`
+  already handles `.torrent` (`application/x-bittorrent` / `.*\.torrent`,
+  `SEND`, `SEND_MULTIPLE`, `VIEW`), so it is not duplicated. The build script
+  logs a Cargo warning instead of failing when the manifest cannot be updated;
+  the helper is a no-op outside Android builds.
+- **Native intake.** `SwarmExternalIntents.kt` is a process-wide bounded queue
+  and background reader. `PlatformPlugin.load()` attaches the application
+  context and captures the cold `activity.intent` once per process;
+  `onNewIntent(intent)` submits warm intents. Intents with
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` are skipped. `ACTION_VIEW` accepts
+  `magnet:`, `content:`, and `file:` URIs; `ACTION_SEND` takes magnet text from
+  `EXTRA_TEXT` plus a single `EXTRA_STREAM`; `ACTION_SEND_MULTIPLE` takes
+  stream URIs; `clipData` is the fallback when no stream extra exists. Text is
+  trimmed and required to start with `magnet:` (case-insensitive, at most
+  16,384 chars); streams are named from `OpenableColumns.DISPLAY_NAME` (or the
+  `file:` last path segment, or `shared.torrent` when the provider reports
+  `application/x-bittorrent`), must end in `.torrent`, are read through a
+  16 KiB buffer up to 4 MiB, and must be non-empty. The queue holds at most 8
+  in-flight and ready entries, 8 MiB of queued payload characters, and parses
+  on one daemon executor thread so the main thread never blocks on a provider
+  stream. Rejections log only stable tokens, never names or URIs. The
+  `takeExternalIntents` command drains ready entries oldest first as
+  `{kind, text, fileName, fileBase64}` and has no JavaScript exposure.
+- **Bridge and validation.** The Rust plugin models the batch as
+  `ExternalIntent`/`ExternalIntents` (camelCase, defaults) and exposes
+  `Platform::take_external_intents()`, which calls `takeExternalIntents` on
+  Android and returns `UnsupportedPlatform` elsewhere. `base64` canonical
+  padded decoding uses a pre-decode encoded-length bound and a post-decode byte
+  bound of 16 MiB (`MAX_EXTERNAL_INTENT_FILE_BYTES`), surfacing `too_large`,
+  `empty`, or `invalid_base64`. The native 4 MiB read cap is intentionally
+  lower than the 16 MiB shell cap.
+  `ShellDesktop::ingest_external_intents` validates each intent
+  (`unexpected_file`, `unexpected_text`, `name_missing`, `file_missing`,
+  `unsupported_kind`, `magnet_empty`, `invalid_magnet`, and the existing
+  `torrent_file` rule tokens) and publishes only normalized
+  `ExternalSourceDto` values into the existing bounded `ExternalHub` queue; a
+  rejected intent is dropped and logged by rule token only. The UI therefore
+  needs no new intent-specific state: `(app)/+layout.svelte` starts
+  `externalSources` for `android` via `supportsExternalSources`, using the
+  existing snapshot for cold-start intents and live events for warm ones.
+- **Controller seam.** `MobilePlatform` gains `take_external_intents`;
+  `MobileExternalSink` is implemented by `ShellDesktop` and injected in
+  `bootstrap_android`. The mobile actor drains at startup, on every one-second
+  tick (warm intents while resumed plus asynchronous native reads), and after
+  `Resumed` (Tauri calls `onNewIntent` before `onResume`). Empty batches are
+  ignored, and platform failures are logged through `platform_error_rule` and
+  retried without stopping the controller.
+- **Limits.** Kotlin/Rust/TS boundaries are compiled and covered by host tests
+  and the merged manifest check; no emulator/device run was performed for this
+  slice. Real share-sheet and `magnet:` delivery, cold/warm activity lifecycle,
+  recents relaunch flags, content-provider streams, and the Add Torrent flow on
+  device remain **Needs human verification**. Dynamic color and Media3 cue
+  rendering are the remaining T7.2 slices.

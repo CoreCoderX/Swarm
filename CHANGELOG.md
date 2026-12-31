@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile UX (Phase 7, T7.2 slice c - share-sheet and `magnet:` intent
+  handling): the platform plugin's bounded native intake
+  (`SwarmExternalIntents`) captures the cold launch intent once per process and
+  warm `onNewIntent` deliveries, skips history relaunches, parses on a private
+  background thread, and drains ready `magnet` links, shared magnet text, and
+  shared `.torrent` files through a Rust-only `takeExternalIntents` command
+  (8-entry bound, 4 MiB stream-read cap, 16,384-char magnet cap, stable
+  rejection tokens only, never user text). The plugin build script adds `VIEW`
+  `magnet` and `SEND` `text/plain` filters to the generated activity alongside
+  Tauri's `.torrent` file associations. Rust validates kind and payload shape,
+  enforces a 16 MiB cap and strict canonical padded Base64, and maps failures
+  to stable rule tokens before feeding the existing bounded external hub. The
+  mobile controller drains at startup, on each one-second tick, and on resume
+  through a `MobileExternalSink` implemented by `ShellDesktop`, and the UI
+  starts the external-source subscription on Android so cold and warm intents
+  reach the Add Torrent dialog. On-device share-sheet delivery and activity
+  lifecycle remain **Needs human verification**.
 - Android mobile UX (Phase 7, T7.2 slice b — predictive back): opted into
   Android predictive back (`android:enableOnBackInvokedCallback="true"` on the
   plugin manifest application, verified in the merged manifest) and added an

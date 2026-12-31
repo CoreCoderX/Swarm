@@ -1,8 +1,9 @@
 //! Swarm platform glue for the Tauri shell.
 //!
 //! On Android this crate registers the native `dev.swarm.platform.PlatformPlugin`
-//! (foreground service, storage paths, network status, runtime permissions and
-//! launch intent extras) and exposes typed async methods to the shell crate.
+//! (foreground service, storage paths, network status, runtime permissions,
+//! launch intent extras and external-intent intake) and exposes typed async
+//! methods to the shell crate.
 //! On desktop the same methods return real local application-data storage facts
 //! and launch configuration from CLI flags, and report
 //! [`PlatformError::UnsupportedPlatform`] for Android-only operations.
@@ -19,8 +20,9 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 pub use model::{
-    BatteryStatus, DeviceInfo, ForegroundRequest, LaunchConfig, NetworkStatus, NetworkTransport,
-    PermissionState, PermissionStates, SafeAreaInsets, ServiceState, StorageInfo,
+    BatteryStatus, DeviceInfo, ExternalIntent, ExternalIntents, ForegroundRequest, LaunchConfig,
+    MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus, NetworkTransport, PermissionState,
+    PermissionStates, SafeAreaInsets, ServiceState, StorageInfo,
 };
 #[cfg(target_os = "android")]
 use serde::{Deserialize, Serialize};
@@ -424,6 +426,31 @@ impl<R: Runtime> Platform<R> {
         {
             Err(PlatformError::UnsupportedPlatform {
                 operation: "battery_status",
+            })
+        }
+    }
+
+    /// Drains external sources delivered through Android intents (Android only).
+    ///
+    /// Returns ready `magnet:` links, shared magnet text and shared `.torrent`
+    /// files, oldest first. File payloads stay Base64-encoded until the shell
+    /// calls [`ExternalIntent::decode_file_base64`], which enforces the size
+    /// limit. The native side may still be reading a just-shared file on its
+    /// background thread, so callers drain periodically.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn take_external_intents(&self) -> Result<Vec<ExternalIntent>, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            let batch: ExternalIntents = self.call("takeExternalIntents", ()).await?;
+            Ok(batch.intents)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "take_external_intents",
             })
         }
     }

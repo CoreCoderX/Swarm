@@ -1312,3 +1312,85 @@ target_os = "linux"))`), not for Android.
   predictive-back gesture handling, animation, activity finish, and
   physical-device behavior remain **Needs human verification** (emulator smoke
   tests are T7.3).
+
+### 20.3 Share-sheet and `magnet:` intents (slice c)
+
+- **Manifest filters:** `plugins/platform-android/build.rs` calls
+  `tauri_plugin::mobile::update_android_manifest("SWARM EXTERNAL INTENTS",
+"activity", ...)` to add `VIEW` `magnet` (`DEFAULT` + `BROWSABLE`) and `SEND`
+  `text/plain` (`DEFAULT`) filters to the generated activity. Tauri's
+  `tauri-file-associations` block from `bundle.fileAssociations` already covers
+  `SEND`/`SEND_MULTIPLE`/`VIEW` for `application/x-bittorrent` and
+  `.*\.torrent`, so no MIME `.torrent` filter is duplicated. The build script
+  emits a Cargo warning and keeps building if the manifest cannot be updated
+  (the helper is a no-op off Android). The merged `universalDebug` manifest
+  contains both blocks inside the exported `singleTask` activity.
+- **Native intake:** `SwarmExternalIntents.kt` holds a bounded queue (8
+  in-flight and ready entries, 4 MiB per streamed file, 16,384 magnet chars,
+  8 MiB queued payload chars) and reads content-provider streams on a private
+  daemon executor so the Android main thread never blocks.
+  `PlatformPlugin.load()` attaches the application context and captures the
+  cold intent once per process; `onNewIntent(intent)` forwards warm intents.
+  Intents carrying `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` are ignored so
+  returning from recents never replays an old share. `ACTION_VIEW` accepts
+  `magnet:`, `content:`, and `file:` URIs; `ACTION_SEND` accepts magnet text
+  from `EXTRA_TEXT` plus one stream URI; `ACTION_SEND_MULTIPLE` accepts stream
+  URIs; `clipData` is the fallback when a stream extra is absent. Shared text
+  is not MIME-filtered (the platform filter cannot inspect text), and
+  non-magnet text is ignored. Stream names come from
+  `OpenableColumns.DISPLAY_NAME` (or the `file:` last path segment, or
+  `shared.torrent` when the MIME type is `application/x-bittorrent`), must end
+  in `.torrent`, and are read with a bounded 16 KiB buffer; rejections log only
+  stable tokens (`queue_full`, `not_attached`, `executor_rejected`,
+  `processing_failed`, `name_missing`, `extension`, `open`, `too_large`,
+  `empty`, `read`, `intent_parse`). The `takeExternalIntents` plugin command
+  returns ready entries oldest first as `{kind, text, fileName, fileBase64}`
+  (`fileName`/`fileBase64` may be null) and is reachable only from Rust, like
+  every other platform-plugin command.
+- **Bridge and validation:** `ExternalIntent`/`ExternalIntents` in
+  `plugins/platform-android/src/model.rs` mirror that payload in camelCase;
+  `Platform::take_external_intents` calls the plugin on Android and returns
+  `UnsupportedPlatform { operation: "take_external_intents" }` elsewhere.
+  Base64 is decoded with a pre-decode encoded-length check and a post-decode
+  byte check against `MAX_EXTERNAL_INTENT_FILE_BYTES` (16 MiB), requiring
+  canonical padding and rejecting non-zero trailing bits with `too_large`,
+  `empty`, or `invalid_base64`. The native 4 MiB stream cap is deliberately
+  tighter than the 16 MiB shell DTO limit so a content provider is never read
+  past a mobile-friendly bound. `ShellDesktop::ingest_external_intents`
+  converts each intent into `ExternalSourceDto::magnet` or
+  `ExternalSourceDto::torrent_file`, rejecting mismatched fields
+  (`unexpected_file`, `unexpected_text`), missing values (`name_missing`,
+  `file_missing`), unknown kinds (`unsupported_kind`), and mapping magnet and
+  file validation failures to stable rule tokens before publishing to the
+  existing bounded `ExternalHub` queue (32 entries) that feeds the UI stream.
+  Rejected intents are dropped and logged with only the rule token.
+- **Controller and UI:** `MobilePlatform::take_external_intents` and the new
+  `MobileExternalSink` trait decouple the controller; the production sink is
+  `ShellDesktop`, passed by `bootstrap_android`. The mobile actor drains at
+  startup (before `refresh_all`), on every one-second tick (warm intents can
+  arrive while the activity stays resumed and file reads finish
+  asynchronously), and after a `Resumed` command (Tauri delivers `onNewIntent`
+  before `onResume`). Empty batches are not forwarded; platform errors are
+  logged via `platform_error_rule` without stopping the controller and retried
+  on the next trigger. The UI starts `externalSources` for `android` through
+  `supportsExternalSources` in `(app)/+layout.svelte`, so cold-start intents
+  queued before the webview subscribes arrive in the initial snapshot and warm
+  intents arrive as live events to the existing Add Torrent flow.
+- **Verification (slice c):** `tauri-plugin-platform-android` 19 tests pass (3
+  new: camelCase/default deserialization, canonical padded Base64 decode rules,
+  bounded decode); `swarm-app` 67 lib tests pass (2 new controller drain tests
+  covering startup/tick/resume and failure recovery, 3 new shell validation and
+  hub intake tests) and 18 `ipc_roundtrip` tests pass; `apps/app/ui` 37
+  files/335 tests pass (new `supportsExternalSources` test); typecheck 0
+  errors/0 warnings; root ESLint and Prettier clean; production UI build passes
+  (30 files checked, no mock IPC markers); `just bindings-check` OK (no
+  exported binding changes), `just hygiene` OK (432 files), `just secrets` OK
+  (571 files), `just ui-tokens-check` OK; narrow clippy with `-D warnings` and
+  `cargo fmt --check` clean; Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin` and
+  `:app:processUniversalDebugMainManifest` succeed offline, and the merged
+  `universalDebug` manifest carries the new filters. Real-device share-sheet
+  and `magnet:` delivery, cold/warm activity lifecycle, recents flag behavior,
+  content-provider reads, and the on-device Add Torrent flow remain **Needs
+  human verification**; no full `tauri android build` APK was rerun for this
+  slice (emulator smoke tests are T7.3).

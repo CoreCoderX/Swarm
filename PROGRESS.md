@@ -2881,3 +2881,64 @@ delete older entries. Format follows `AGENT.md` §0.5.
   (bounded Kotlin intent queue for cold start and `onNewIntent`, validation
   and limits, typed bridge into the existing `ExternalHub`, manifest intent
   filters, UI external-source startup on Android, tests).
+
+## 2026-12-31 23:10 - T7.2 mobile UX slice (c): share-sheet and magnet intents - In progress
+- Last job done: implemented T7.2 slice (c) across the Android plugin, the
+  shell, the mobile controller, and the UI. Added bounded native intake
+  `SwarmExternalIntents.kt` (8 in-flight/ready entries, 4 MiB stream-read cap,
+  16,384 magnet chars, 8 MiB queued payload chars, single daemon executor,
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` skipped, stable rejection tokens only)
+  wired from `PlatformPlugin.load()`/`onNewIntent()` and drained through the
+  Rust-only `takeExternalIntents` command. The plugin build script now injects
+  `VIEW` `magnet` and `SEND` `text/plain` filters into the generated activity
+  next to Tauri's `.torrent` file associations. Added `ExternalIntent`/
+  `ExternalIntents` models and `Platform::take_external_intents` with strict
+  canonical padded Base64 decoding (16 MiB cap, `too_large`/`empty`/
+  `invalid_base64`); `ShellDesktop::ingest_external_intents` validates intent
+  shape and rules and publishes normalized sources to the existing bounded
+  `ExternalHub`. Added the `take_external_intents` platform seam and
+  `MobileExternalSink` (implemented by `ShellDesktop`, passed from
+  `bootstrap_android`); the mobile actor drains at startup, on every tick, and
+  on `Resumed`, logging platform errors through `platform_error_rule` and
+  continuing. The UI starts the external-source subscription on Android via
+  `supportsExternalSources`. Updated ADR-0003, architecture 20.3, threat model,
+  changelog, and progress docs.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {SwarmExternalIntents.kt,PlatformPlugin.kt}`,
+  `plugins/platform-android/{Cargo.toml,build.rs,src/model.rs,src/lib.rs}`,
+  `apps/app/src-tauri/src/{desktop.rs,mobile.rs,state.rs}`, `Cargo.lock`,
+  `apps/app/ui/src/lib/state/{externalSources.svelte.ts,externalSources.test.ts}`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; narrow `cargo clippy -p
+  tauri-plugin-platform-android -p swarm-app --all-targets --all-features -j 2
+  -- -D warnings` exit 0; `tauri-plugin-platform-android` tests 19 passed (3
+  new model tests); `swarm-app` lib tests 67 passed (2 new controller drain
+  tests, 3 new shell intent tests) and `ipc_roundtrip` 18 passed; `apps/app/ui`
+  Vitest 37 files / 335 passed (1 new test); app UI typecheck 0 errors / 0
+  warnings; root `pnpm lint` exit 0; `pnpm format:check` clean; production UI
+  build OK (30 files checked, no mock IPC markers); `just bindings-check` OK
+  (no exported binding changes); `just hygiene` OK (432 files); `just secrets`
+  OK (571 files); `just ui-tokens-check` OK (3 generated files up to date);
+  manifest injection verified in the generated manifest; Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin
+  :app:processUniversalDebugMainManifest --offline --no-daemon` BUILD
+  SUCCESSFUL and the merged universalDebug manifest carries both
+  `tauri-file-associations` and `SWARM EXTERNAL INTENTS` filters. No
+  untracked `.gradle/` caches under the plugin android directories.
+- Not verified: real-device share-sheet and `magnet:` delivery, cold/warm
+  activity lifecycle, recents relaunch flag behavior, content-provider stream
+  reads, and the on-device Add Torrent flow remain **Needs human
+  verification**. No full `tauri android build` APK was rerun for this slice
+  (emulator smoke tests are T7.3). TASK.md T7.2 remains In progress; slices
+  (d) dynamic system color and (e) Media3 on-screen subtitle cues are not
+  started; T7.3-T7.4 are not started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; local Kotlin/Rust/TS/Svelte sources listed
+  above; `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (d) system dynamic color (system palette bridge on API 31+,
+  sanitized Rust/TS mapping, UI CSS variable overrides with theme/AMOLED
+  fallbacks, tests, docs).

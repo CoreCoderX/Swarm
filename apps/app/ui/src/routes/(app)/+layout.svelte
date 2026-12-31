@@ -30,7 +30,7 @@
   import { viewport } from "#lib/layout/viewport.svelte.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
-  import { externalSources } from "#lib/state/externalSources.svelte.ts";
+  import { externalSources, supportsExternalSources } from "#lib/state/externalSources.svelte.ts";
   import { playback } from "#lib/state/playback.svelte.ts";
   import { applyPersistedAppearance, persistAppearance } from "#lib/state/uiAppearance.ts";
 
@@ -73,7 +73,7 @@
           return;
         }
         platform = value;
-        if (value === "desktop" || value === "flatpak") {
+        if (supportsExternalSources(value)) {
           externalSources.start();
         }
       })

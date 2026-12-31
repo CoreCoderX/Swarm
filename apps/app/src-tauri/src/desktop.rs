@@ -32,6 +32,7 @@ use swarm_ipc::torrent::core_error;
 use swarm_ipc::{EventEnvelope, MAX_TORRENT_FILE_DTO_BYTES};
 use tauri::Url;
 use tauri::ipc::Channel;
+use tauri_plugin_platform_android::ExternalIntent;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use tracing::{debug, info, warn};
 
@@ -214,6 +215,18 @@ impl ExternalHub {
             return;
         }
         self.pending.push_back(source);
+    }
+
+    fn ingest_intents(&mut self, intents: &[ExternalIntent]) {
+        for intent in intents {
+            match external_intent_source(intent) {
+                Ok(source) => self.publish(source),
+                Err(rule) => warn!(
+                    operation = "external_intent",
+                    rule, "ignoring external intent"
+                ),
+            }
+        }
     }
 }
 
@@ -534,6 +547,22 @@ impl ShellDesktop {
                 Err(rule) => warn!(rule, "ignoring external URL"),
             }
         }
+    }
+
+    /// Ingests external sources delivered through Android intents.
+    ///
+    /// Android `magnet:` links, shared magnet text and shared `.torrent` files
+    /// are validated here exactly like desktop deep links and file
+    /// associations before they enter the external-source queue the UI
+    /// subscribes to. Rejected intents are dropped and logged with a stable
+    /// rule token; their text is never logged.
+    pub fn ingest_external_intents(&self, intents: &[ExternalIntent]) {
+        let mut hub = self
+            .shared
+            .hub
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        hub.ingest_intents(intents);
     }
 
     /// Marks the application as quitting so close requests exit instead of
@@ -905,6 +934,46 @@ fn read_torrent_path(path: &Path) -> Result<ExternalSourceDto, &'static str> {
         .and_then(|name| name.to_str())
         .ok_or("invalid_name")?;
     ExternalSourceDto::torrent_file(name, bytes).map_err(|error| map_source_error(&error))
+}
+
+/// Validates one Android external intent and converts it into a canonical
+/// external-source DTO.
+///
+/// Returns a stable rule token on rejection; the intent's text is never
+/// included in the error.
+fn external_intent_source(intent: &ExternalIntent) -> Result<ExternalSourceDto, &'static str> {
+    match intent.kind.as_str() {
+        "magnet" => {
+            if intent.file_name.is_some() || intent.file_base64.is_some() {
+                return Err("unexpected_file");
+            }
+            ExternalSourceDto::magnet(&intent.text).map_err(|error| map_magnet_source_error(&error))
+        }
+        "file" => {
+            if !intent.text.is_empty() {
+                return Err("unexpected_text");
+            }
+            let Some(name) = intent.file_name.as_deref() else {
+                return Err("name_missing");
+            };
+            let Some(bytes) = intent.decode_file_base64()? else {
+                return Err("file_missing");
+            };
+            ExternalSourceDto::torrent_file(name, bytes).map_err(|error| map_source_error(&error))
+        }
+        _ => Err("unsupported_kind"),
+    }
+}
+
+/// Maps a magnet validation error from [`ExternalSourceDto::magnet`] to a
+/// stable rule token without retaining the rejected text.
+fn map_magnet_source_error(error: &AppError) -> &'static str {
+    let field = error.details.get("field").map(String::as_str);
+    let rule = error.details.get("rule").map(String::as_str);
+    match (field, rule) {
+        (Some("source"), Some("empty")) => "magnet_empty",
+        _ => "invalid_magnet",
+    }
 }
 
 fn map_source_error(error: &AppError) -> &'static str {
@@ -1502,5 +1571,151 @@ mod tests {
             hub.pending.back().map(|source| source.text.clone()),
             Some(sample_magnet(u8::try_from(EXTERNAL_QUEUE_CAPACITY - 1).expect("fits")).text)
         );
+    }
+
+    fn magnet_intent(text: String) -> ExternalIntent {
+        ExternalIntent {
+            kind: "magnet".into(),
+            text,
+            ..ExternalIntent::default()
+        }
+    }
+
+    fn file_intent(name: &str, encoded: &str) -> ExternalIntent {
+        ExternalIntent {
+            kind: "file".into(),
+            file_name: Some(name.into()),
+            file_base64: Some(encoded.into()),
+            ..ExternalIntent::default()
+        }
+    }
+
+    #[test]
+    fn external_intent_source_accepts_valid_magnets_and_files() {
+        let hash = "ab".repeat(20);
+        let magnet = magnet_intent(format!("  MAGNET:?xt=urn:btih:{hash}  "));
+        let source = external_intent_source(&magnet).expect("valid magnet");
+        assert_eq!(source.kind, "magnet");
+        assert!(
+            source.text.starts_with("magnet:?xt=urn%3Abtih%3A"),
+            "unexpected canonical magnet: {}",
+            source.text
+        );
+        assert_eq!(source.file_name, None);
+        assert_eq!(source.file_bytes, None);
+
+        let file = file_intent("Ubuntu.TORRENT", "AAEC+v8=");
+        let source = external_intent_source(&file).expect("valid file");
+        assert_eq!(source.kind, "file");
+        assert_eq!(source.text, "");
+        assert_eq!(source.file_name.as_deref(), Some("Ubuntu.TORRENT"));
+        assert_eq!(source.file_bytes.as_deref(), Some(&[0, 1, 2, 250, 255][..]));
+    }
+
+    #[test]
+    fn external_intent_source_rejects_malformed_payloads_with_stable_rules() {
+        let hash = "cd".repeat(20);
+        let valid_magnet = format!("magnet:?xt=urn:btih:{hash}");
+        let reject =
+            |intent: ExternalIntent| external_intent_source(&intent).expect_err("rejected");
+
+        assert_eq!(
+            reject(ExternalIntent {
+                kind: "https".into(),
+                ..ExternalIntent::default()
+            }),
+            "unsupported_kind"
+        );
+        assert_eq!(reject(magnet_intent(String::new())), "magnet_empty");
+        assert_eq!(reject(magnet_intent("   ".into())), "magnet_empty");
+        assert_eq!(
+            reject(magnet_intent("magnet:?xt=urn:btih:zz".into())),
+            "invalid_magnet"
+        );
+        assert_eq!(
+            reject(magnet_intent("http://example.test/a.torrent".into())),
+            "invalid_magnet"
+        );
+        assert_eq!(
+            reject(ExternalIntent {
+                file_name: Some("a.torrent".into()),
+                ..magnet_intent(valid_magnet.clone())
+            }),
+            "unexpected_file"
+        );
+        assert_eq!(
+            reject(ExternalIntent {
+                file_base64: Some("AAEC+v8=".into()),
+                ..magnet_intent(valid_magnet.clone())
+            }),
+            "unexpected_file"
+        );
+        assert_eq!(
+            reject(ExternalIntent {
+                text: "magnet:".into(),
+                ..file_intent("a.torrent", "AAEC+v8=")
+            }),
+            "unexpected_text"
+        );
+        assert_eq!(
+            reject(ExternalIntent {
+                kind: "file".into(),
+                file_base64: Some("AAEC+v8=".into()),
+                ..ExternalIntent::default()
+            }),
+            "name_missing"
+        );
+        assert_eq!(
+            reject(ExternalIntent {
+                kind: "file".into(),
+                file_name: Some("a.torrent".into()),
+                ..ExternalIntent::default()
+            }),
+            "file_missing"
+        );
+        assert_eq!(
+            reject(file_intent("a.torrent", "not base64!")),
+            "invalid_base64"
+        );
+        assert_eq!(reject(file_intent("a.torrent", "")), "empty");
+        assert_eq!(reject(file_intent("notes.txt", "AAEC+v8=")), "extension");
+        assert_eq!(
+            reject(file_intent("dir/a.torrent", "AAEC+v8=")),
+            "name_separator"
+        );
+        assert_eq!(
+            reject(file_intent("bad\nname.torrent", "AAEC+v8=")),
+            "name_control_chars"
+        );
+        assert_eq!(reject(file_intent("   ", "AAEC+v8=")), "name_empty");
+        let long_name = format!("{}.torrent", "a".repeat(250));
+        assert_eq!(reject(file_intent(&long_name, "AAEC+v8=")), "name_too_long");
+        let oversized = "A".repeat(
+            swarm_ipc::MAX_TORRENT_FILE_DTO_BYTES
+                .div_ceil(3)
+                .saturating_mul(4)
+                .saturating_add(1),
+        );
+        assert_eq!(reject(file_intent("huge.torrent", &oversized)), "too_large");
+    }
+
+    #[test]
+    fn external_hub_ingests_valid_intents_and_drops_rejected_ones() {
+        let mut hub = ExternalHub::new();
+        let magnet_text = format!("magnet:?xt=urn:btih:{}", "ef".repeat(20));
+        let intents = vec![
+            magnet_intent(magnet_text.clone()),
+            file_intent("bad.txt", "AAEC+v8="),
+            file_intent("ok.torrent", "AAEC+v8="),
+        ];
+        hub.ingest_intents(&intents);
+        assert_eq!(hub.pending.len(), 2);
+        let first = hub.pending.front().expect("magnet queued");
+        assert_eq!(first.kind, "magnet");
+        assert!(first.text.starts_with("magnet:?xt=urn%3Abtih%3A"));
+        let second = hub.pending.back().expect("file queued");
+        assert_eq!(second.kind, "file");
+        assert_eq!(second.file_name.as_deref(), Some("ok.torrent"));
+        assert_eq!(second.file_bytes.as_deref(), Some(&[0, 1, 2, 250, 255][..]));
     }
 }

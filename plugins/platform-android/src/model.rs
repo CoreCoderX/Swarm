@@ -158,6 +158,79 @@ impl SafeAreaInsets {
     }
 }
 
+/// Largest `.torrent` payload accepted from the Android bridge, in bytes.
+///
+/// Matches the shell's DTO limit so a shared file is never decoded past the
+/// size the shell would reject anyway.
+pub const MAX_EXTERNAL_INTENT_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+/// One external source delivered to the app through an Android intent.
+///
+/// `kind` is `magnet` (with `text` set) or `file` (with `file_name` and
+/// `file_base64` set, the canonical padded Base64 encoding of the `.torrent`
+/// bytes). The fields a kind does not use are `None` or empty. The payload is
+/// untrusted until the shell validates and normalizes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExternalIntent {
+    /// `magnet` or `file`.
+    pub kind: String,
+    /// Magnet URI text for `magnet` intents; empty for files.
+    pub text: String,
+    /// Display name reported by the content provider for `file` intents.
+    pub file_name: Option<String>,
+    /// Canonical padded Base64 of the `.torrent` bytes for `file` intents.
+    pub file_base64: Option<String>,
+}
+
+impl ExternalIntent {
+    /// Decodes the optional Base64 `.torrent` payload with strict validation.
+    ///
+    /// The encoded length is checked before decoding so a hostile or corrupted
+    /// bridge payload cannot allocate more than the limit allows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a stable rule token: `too_large` when the encoded text or the
+    /// decoded bytes exceed [`MAX_EXTERNAL_INTENT_FILE_BYTES`], `empty` when a
+    /// present payload decodes to zero bytes, and `invalid_base64` when the
+    /// text is not canonical padded standard Base64.
+    pub fn decode_file_base64(&self) -> Result<Option<Vec<u8>>, &'static str> {
+        self.file_base64
+            .as_deref()
+            .map(|encoded| decode_base64_bounded(encoded, MAX_EXTERNAL_INTENT_FILE_BYTES))
+            .transpose()
+    }
+}
+
+/// Batch of ready external intents returned by `takeExternalIntents`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExternalIntents {
+    /// Ready intents, oldest first.
+    pub intents: Vec<ExternalIntent>,
+}
+
+/// Decodes canonical padded Standard Base64 into at most `max_bytes` bytes.
+fn decode_base64_bounded(encoded: &str, max_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    use base64::prelude::{BASE64_STANDARD, Engine as _};
+
+    let max_encoded_len = max_bytes.div_ceil(3).saturating_mul(4);
+    if encoded.len() > max_encoded_len {
+        return Err("too_large");
+    }
+    let bytes = BASE64_STANDARD
+        .decode(encoded)
+        .map_err(|_| "invalid_base64")?;
+    if bytes.is_empty() {
+        return Err("empty");
+    }
+    if bytes.len() > max_bytes {
+        return Err("too_large");
+    }
+    Ok(bytes)
+}
+
 /// Parameters for starting or refreshing the foreground-service notification.
 ///
 /// The notification text is composed on Android from localized string
@@ -397,8 +470,9 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        BatteryStatus, ForegroundRequest, NetworkStatus, NetworkTransport, PermissionState,
-        PermissionStates, ServiceState, StorageInfo,
+        BatteryStatus, ExternalIntent, ExternalIntents, ForegroundRequest,
+        MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus, NetworkTransport, PermissionState,
+        PermissionStates, ServiceState, StorageInfo, decode_base64_bounded,
     };
 
     fn storage(
@@ -668,5 +742,78 @@ mod tests {
                 .expect("partial payload should deserialize");
         assert_eq!(parsed.post_notification, PermissionState::Unknown);
         assert_eq!(parsed.local_network, PermissionState::Unknown);
+    }
+
+    #[test]
+    fn external_intent_deserializes_camel_case_batch_and_defaults() {
+        let parsed: ExternalIntents = serde_json::from_value(json!({
+            "intents": [
+                {
+                    "kind": "file",
+                    "text": "",
+                    "fileName": "Ubuntu.torrent",
+                    "fileBase64": "AAEC+v8="
+                },
+                { "kind": "magnet", "text": "magnet:?xt=urn:btih:abc" }
+            ]
+        }))
+        .expect("intent batch deserializes");
+        assert_eq!(parsed.intents.len(), 2);
+        let file = parsed.intents.first().expect("file intent");
+        assert_eq!(file.kind, "file");
+        assert_eq!(file.file_name.as_deref(), Some("Ubuntu.torrent"));
+        assert_eq!(file.file_base64.as_deref(), Some("AAEC+v8="));
+        let magnet = parsed.intents.get(1).expect("magnet intent");
+        assert_eq!(magnet.kind, "magnet");
+        assert_eq!(magnet.file_name, None);
+        assert_eq!(magnet.file_base64, None);
+
+        let empty: ExternalIntents =
+            serde_json::from_value(json!({})).expect("missing intents defaults to empty");
+        assert_eq!(empty.intents, Vec::new());
+
+        let serialized = serde_json::to_value(magnet).expect("magnet intent should serialize");
+        assert_eq!(serialized.get("fileBase64"), Some(&json!(null)));
+        assert!(serialized.get("file_base64").is_none());
+    }
+
+    #[test]
+    fn external_intent_decodes_canonical_base64_only() {
+        let magnet = ExternalIntent {
+            kind: "magnet".into(),
+            text: "magnet:?xt=urn:btih:abc".into(),
+            ..ExternalIntent::default()
+        };
+        assert_eq!(magnet.decode_file_base64(), Ok(None));
+
+        let file = |encoded: &str| ExternalIntent {
+            kind: "file".into(),
+            file_name: Some("a.torrent".into()),
+            file_base64: Some(encoded.into()),
+            ..ExternalIntent::default()
+        };
+        assert_eq!(
+            file("AAEC+v8=").decode_file_base64(),
+            Ok(Some(vec![0, 1, 2, 250, 255]))
+        );
+        assert_eq!(file("").decode_file_base64(), Err("empty"));
+        assert_eq!(file("AAEC+v8").decode_file_base64(), Err("invalid_base64"));
+        assert_eq!(file("AB==").decode_file_base64(), Err("invalid_base64"));
+        assert_eq!(file("!!!!").decode_file_base64(), Err("invalid_base64"));
+        assert_eq!(file("AAEC v8=").decode_file_base64(), Err("invalid_base64"));
+    }
+
+    #[test]
+    fn external_intent_decode_is_bounded_before_and_after_decoding() {
+        assert_eq!(decode_base64_bounded("QUJD", 3), Ok(b"ABC".to_vec()));
+        assert_eq!(decode_base64_bounded("QUJD", 2), Err("too_large"));
+        assert_eq!(decode_base64_bounded("QUJDRA==", 1), Err("too_large"));
+        assert_eq!(decode_base64_bounded("", 3), Err("empty"));
+        assert_eq!(decode_base64_bounded("", 0), Err("empty"));
+        let max_encoded = MAX_EXTERNAL_INTENT_FILE_BYTES.div_ceil(3).saturating_mul(4);
+        assert_eq!(
+            decode_base64_bounded(&"A".repeat(max_encoded + 1), MAX_EXTERNAL_INTENT_FILE_BYTES),
+            Err("too_large")
+        );
     }
 }

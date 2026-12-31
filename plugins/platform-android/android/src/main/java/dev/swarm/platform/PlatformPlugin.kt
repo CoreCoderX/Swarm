@@ -74,6 +74,16 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     SwarmNetworkMonitor.register(app) {
       SwarmTransferLocks.sync(app, SwarmForegroundState.snapshot())
     }
+    SwarmExternalIntents.attach(app)
+    // Capture the launching intent once per process; Tauri loads the plugin
+    // on the main thread while the activity is being created.
+    SwarmExternalIntents.captureCold(activity.intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    // Warm intents arrive before onResume; parsing runs on a background thread.
+    SwarmExternalIntents.submit(intent)
   }
 
   @Command
@@ -129,6 +139,22 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     result.put("rateLimitBps", rateLimitBps)
     result.put("wifiOnly", wifiOnly)
     invoke.resolve(result)
+  }
+
+  /**
+   * Drains external sources (`magnet:` links, shared magnet text, shared
+   * `.torrent` files) that finished parsing since the last call. The shell
+   * polls this while the activity is alive and after each resume.
+   */
+  @Command
+  fun takeExternalIntents(invoke: Invoke) {
+    try {
+      val result = JSObject()
+      result.put("intents", SwarmExternalIntents.take())
+      invoke.resolve(result)
+    } catch (e: Exception) {
+      invoke.reject("INTAKE_FAILED", "INTAKE_FAILED")
+    }
   }
 
   @Command

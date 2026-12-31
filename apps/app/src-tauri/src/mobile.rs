@@ -30,8 +30,9 @@ use swarm_ipc::mobile::{
 };
 use tauri::Runtime;
 use tauri_plugin_platform_android::{
-    BatteryStatus, ForegroundRequest, NetworkStatus, NetworkTransport, PermissionState,
-    PermissionStates, Platform, PlatformError, SafeAreaInsets, ServiceState, StorageInfo,
+    BatteryStatus, ExternalIntent, ForegroundRequest, NetworkStatus, NetworkTransport,
+    PermissionState, PermissionStates, Platform, PlatformError, SafeAreaInsets, ServiceState,
+    StorageInfo,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -84,6 +85,8 @@ pub(crate) trait MobilePlatform: Send + Sync {
     fn stop_foreground(&self) -> PlatformFuture<'_, ServiceState>;
     /// System bar and display cutout insets in CSS pixels.
     fn safe_area_insets(&self) -> PlatformFuture<'_, SafeAreaInsets>;
+    /// Drains external sources delivered through Android intents.
+    fn take_external_intents(&self) -> PlatformFuture<'_, Vec<ExternalIntent>>;
 }
 
 impl<R: Runtime> MobilePlatform for Platform<R> {
@@ -128,6 +131,10 @@ impl<R: Runtime> MobilePlatform for Platform<R> {
 
     fn safe_area_insets(&self) -> PlatformFuture<'_, SafeAreaInsets> {
         Box::pin(async move { Platform::safe_area_insets(self).await })
+    }
+
+    fn take_external_intents(&self) -> PlatformFuture<'_, Vec<ExternalIntent>> {
+        Box::pin(async move { Platform::take_external_intents(self).await })
     }
 }
 
@@ -182,6 +189,23 @@ impl MobileCore for Core {
 
     fn resume_all(&self) -> CoreFuture<'_, ()> {
         Box::pin(async move { Core::resume_all(self).await.map(|_| ()) })
+    }
+}
+
+/// Sink for external sources delivered through Android intents.
+///
+/// The production implementation is [`crate::desktop::ShellDesktop`], so
+/// Android intents enter the same validated external-source queue the UI
+/// already consumes for desktop deep links and file associations.
+pub(crate) trait MobileExternalSink: Send + Sync {
+    /// Validates and queues ready intents, logging rejected ones with stable
+    /// rule tokens.
+    fn ingest_external_intents(&self, intents: &[ExternalIntent]);
+}
+
+impl MobileExternalSink for crate::desktop::ShellDesktop {
+    fn ingest_external_intents(&self, intents: &[ExternalIntent]) {
+        crate::desktop::ShellDesktop::ingest_external_intents(self, intents);
     }
 }
 
@@ -511,10 +535,14 @@ pub struct MobileController {
 
 impl MobileController {
     /// Starts the controller actor with bounded queues and a one-second tick.
-    pub(crate) fn start(platform: Arc<dyn MobilePlatform>, core: Arc<dyn MobileCore>) -> Self {
+    pub(crate) fn start(
+        platform: Arc<dyn MobilePlatform>,
+        core: Arc<dyn MobileCore>,
+        external: Arc<dyn MobileExternalSink>,
+    ) -> Self {
         let (commands_tx, commands_rx) = mpsc::channel(COMMAND_CAPACITY);
         let (permission_tx, permission_rx) = mpsc::channel(PERMISSION_COMPLETION_CAPACITY);
-        let actor = MobileActor::new(platform, core, permission_tx);
+        let actor = MobileActor::new(platform, core, external, permission_tx);
         let join = crate::spawn_task(actor.run(commands_rx, permission_rx));
         Self {
             commands: commands_tx,
@@ -634,6 +662,7 @@ impl MobileController {
 struct MobileActor {
     platform: Arc<dyn MobilePlatform>,
     core: Arc<dyn MobileCore>,
+    external: Arc<dyn MobileExternalSink>,
     planner: MobilePlanner,
     start_error: Option<String>,
     network: NetworkStatus,
@@ -662,11 +691,13 @@ impl MobileActor {
     fn new(
         platform: Arc<dyn MobilePlatform>,
         core: Arc<dyn MobileCore>,
+        external: Arc<dyn MobileExternalSink>,
         permission_tx: mpsc::Sender<PermissionCompletion>,
     ) -> Self {
         Self {
             platform,
             core,
+            external,
             planner: MobilePlanner::default(),
             start_error: None,
             network: NetworkStatus::default(),
@@ -693,6 +724,7 @@ impl MobileActor {
         mut commands: mpsc::Receiver<MobileCommand>,
         mut permission_completions: mpsc::Receiver<PermissionCompletion>,
     ) {
+        self.drain_external_intents().await;
         self.refresh_all().await;
         let mut ticker =
             tokio::time::interval_at(tokio::time::Instant::now() + TICK_INTERVAL, TICK_INTERVAL);
@@ -714,6 +746,10 @@ impl MobileActor {
                 }
                 _ = ticker.tick() => {
                     ticks = ticks.wrapping_add(1);
+                    // Warm intents can arrive while the activity stays resumed,
+                    // and reads finish asynchronously on the native side, so
+                    // every tick drains whatever became ready.
+                    self.drain_external_intents().await;
                     if ticks.is_multiple_of(CONDITIONS_TICK_INTERVAL) {
                         self.refresh_conditions().await;
                     }
@@ -723,6 +759,23 @@ impl MobileActor {
                     let now = self.now_ms();
                     self.reconcile(now).await;
                 }
+            }
+        }
+    }
+
+    async fn drain_external_intents(&mut self) {
+        match self.platform.take_external_intents().await {
+            Ok(intents) => {
+                if !intents.is_empty() {
+                    self.external.ingest_external_intents(&intents);
+                }
+            }
+            Err(error) => {
+                warn!(
+                    operation = "mobile_external_intents",
+                    rule = platform_error_rule(&error),
+                    "external intent intake failed"
+                );
             }
         }
     }
@@ -764,6 +817,8 @@ impl MobileActor {
             }
             MobileCommand::Resumed => {
                 self.resume().await;
+                // Warm intents arrive through onNewIntent before onResume.
+                self.drain_external_intents().await;
                 false
             }
             MobileCommand::Shutdown { reply } => {
@@ -1159,6 +1214,8 @@ impl MobileActor {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+
     use swarm_core::MobileSettings;
     use swarm_domain::Rate;
     use swarm_ipc::mobile::{
@@ -1383,6 +1440,9 @@ mod tests {
         permission_gate: Option<Arc<tokio::sync::Notify>>,
         actions: Vec<String>,
         permission_requests: Vec<String>,
+        external_intents: VecDeque<Vec<ExternalIntent>>,
+        external_intents_failure: bool,
+        external_intents_calls: usize,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1455,6 +1515,9 @@ mod tests {
                 permission_gate: None,
                 actions: Vec::new(),
                 permission_requests: Vec::new(),
+                external_intents: VecDeque::new(),
+                external_intents_failure: false,
+                external_intents_calls: 0,
             };
             Self {
                 inner: Arc::new(StdMutex::new(inner)),
@@ -1527,6 +1590,18 @@ mod tests {
 
         fn permission_requests(&self) -> Vec<String> {
             self.state().permission_requests.clone()
+        }
+
+        fn push_external_intents(&self, intents: Vec<ExternalIntent>) {
+            self.state().external_intents.push_back(intents);
+        }
+
+        fn set_external_intents_failure(&self, failure: bool) {
+            self.state().external_intents_failure = failure;
+        }
+
+        fn external_intents_calls(&self) -> usize {
+            self.state().external_intents_calls
         }
 
         fn last_request(&self) -> Option<ForegroundRequest> {
@@ -1767,6 +1842,20 @@ mod tests {
                 Ok(state.service.clone())
             })
         }
+
+        fn take_external_intents(&self) -> PlatformFuture<'_, Vec<ExternalIntent>> {
+            Box::pin(async move {
+                let mut state = self.state();
+                state.external_intents_calls += 1;
+                if state.external_intents_failure {
+                    return Err(PlatformError::Invoke {
+                        command: "takeExternalIntents",
+                        message: "CANARY-PLATFORM-TEXT".into(),
+                    });
+                }
+                Ok(state.external_intents.pop_front().unwrap_or_default())
+            })
+        }
     }
 
     struct FakeCoreState {
@@ -1916,8 +2005,50 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct RecordingExternalSink {
+        batches: StdMutex<Vec<Vec<ExternalIntent>>>,
+    }
+
+    impl RecordingExternalSink {
+        fn batches(&self) -> Vec<Vec<ExternalIntent>> {
+            self.batches
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        }
+    }
+
+    impl MobileExternalSink for RecordingExternalSink {
+        fn ingest_external_intents(&self, intents: &[ExternalIntent]) {
+            self.batches
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(intents.to_vec());
+        }
+    }
+
+    fn spawn_controller_with_sink(
+        platform: &FakePlatform,
+        core: &FakeCore,
+        sink: Arc<dyn MobileExternalSink>,
+    ) -> MobileController {
+        MobileController::start(Arc::new(platform.clone()), Arc::new(core.clone()), sink)
+    }
+
     fn spawn_controller(platform: &FakePlatform, core: &FakeCore) -> MobileController {
-        MobileController::start(Arc::new(platform.clone()), Arc::new(core.clone()))
+        spawn_controller_with_sink(platform, core, Arc::new(RecordingExternalSink::default()))
+    }
+
+    fn magnet_intent(hash_byte: u8) -> ExternalIntent {
+        ExternalIntent {
+            kind: "magnet".into(),
+            text: format!(
+                "magnet:?xt=urn:btih:{}",
+                format!("{hash_byte:02x}").repeat(20)
+            ),
+            ..ExternalIntent::default()
+        }
     }
 
     async fn settle() {
@@ -2385,6 +2516,62 @@ mod tests {
             controller.safe_area_insets().await,
             SafeAreaInsetsDto::default()
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_intents_are_drained_at_startup_on_resume_and_on_tick() {
+        let platform = FakePlatform::new();
+        let core = FakeCore::new(settings(false, false), work(0, 0, 0));
+        let cold = magnet_intent(0x0a);
+        platform.push_external_intents(vec![cold.clone()]);
+        let sink = Arc::new(RecordingExternalSink::default());
+        let controller = spawn_controller_with_sink(&platform, &core, sink.clone());
+
+        wait_until(|| sink.batches().len() == 1).await;
+        assert_eq!(sink.batches().first(), Some(&vec![cold.clone()]));
+        let calls_after_startup = platform.external_intents_calls();
+        assert!(calls_after_startup >= 1);
+
+        // The empty drain on the first tick is not forwarded to the sink.
+        tokio::time::advance(TICK_INTERVAL).await;
+        settle().await;
+        assert_eq!(sink.batches().len(), 1);
+
+        let warm = magnet_intent(0x0b);
+        platform.push_external_intents(vec![warm.clone()]);
+        tokio::time::advance(TICK_INTERVAL).await;
+        wait_until(|| sink.batches().len() == 2).await;
+        assert_eq!(sink.batches().get(1), Some(&vec![warm.clone()]));
+
+        let resumed = magnet_intent(0x0c);
+        platform.push_external_intents(vec![resumed.clone()]);
+        controller.notify_resumed();
+        wait_until(|| sink.batches().len() == 3).await;
+        assert_eq!(sink.batches().get(2), Some(&vec![resumed]));
+        assert!(platform.external_intents_calls() > calls_after_startup);
+        controller.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_intent_failures_keep_the_controller_running_and_retry_on_tick() {
+        let platform = FakePlatform::new();
+        let core = FakeCore::new(settings(false, false), work(0, 0, 0));
+        platform.set_external_intents_failure(true);
+        let sink = Arc::new(RecordingExternalSink::default());
+        let controller = spawn_controller_with_sink(&platform, &core, sink.clone());
+
+        let status = controller.status().await.expect("controller still answers");
+        assert!(status.supported);
+        assert_eq!(sink.batches(), Vec::<Vec<ExternalIntent>>::new());
+        assert!(platform.external_intents_calls() >= 1);
+
+        platform.set_external_intents_failure(false);
+        let recovered = magnet_intent(0x0d);
+        platform.push_external_intents(vec![recovered.clone()]);
+        tokio::time::advance(TICK_INTERVAL).await;
+        wait_until(|| sink.batches().len() == 1).await;
+        assert_eq!(sink.batches().first(), Some(&vec![recovered]));
+        controller.shutdown().await;
     }
 
     #[tokio::test(start_paused = true)]

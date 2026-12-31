@@ -354,7 +354,7 @@ async fn bootstrap_android(
     platform: tauri_plugin_platform_android::Platform<tauri::Wry>,
     player: Arc<Player<tauri::Wry>>,
 ) -> Result<AppInner, AppError> {
-    use crate::mobile::{MobileCore, MobilePlatform, platform_error_rule};
+    use crate::mobile::{MobileCore, MobileExternalSink, MobilePlatform, platform_error_rule};
     use tauri_plugin_platform_android::AndroidSecretStore;
 
     let storage = platform.storage_info().await.map_err(|error| {
@@ -379,7 +379,14 @@ async fn bootstrap_android(
     .await?;
     let platform_seam: Arc<dyn MobilePlatform> = Arc::new(platform);
     let core_seam: Arc<dyn MobileCore> = inner.core.clone();
-    let mobile = Arc::new(MobileController::start(platform_seam, core_seam));
+    // Android share-sheet and `magnet:` intents join the same validated
+    // external-source queue the UI already consumes on desktop.
+    let external_sink: Arc<dyn MobileExternalSink> = inner.desktop.clone();
+    let mobile = Arc::new(MobileController::start(
+        platform_seam,
+        core_seam,
+        external_sink,
+    ));
     Ok(AppInner {
         mobile: Some(mobile),
         ..inner

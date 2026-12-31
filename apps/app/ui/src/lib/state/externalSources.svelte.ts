@@ -10,6 +10,7 @@ import {
   subscribeExternalSources,
   toAppError,
   type AppError,
+  type AppPlatformDto,
   type ExternalSourceDto_Serialize,
   type ExternalSourceProjection,
   type ExternalSourceSubscription,
@@ -169,3 +170,14 @@ export class ExternalSourcesStore {
 
 /** Shared external-source store used by the app shell and torrent screen. */
 export const externalSources = new ExternalSourcesStore();
+
+/**
+ * Whether the platform shell delivers OS external sources to the app.
+ *
+ * Desktop shells forward file associations and deep links; Android delivers
+ * `magnet:` links, shared magnet text, and shared `.torrent` files through the
+ * mobile controller into the same external-source stream.
+ */
+export function supportsExternalSources(platform: AppPlatformDto): boolean {
+  return platform === "desktop" || platform === "flatpak" || platform === "android";
+}
