@@ -492,7 +492,9 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
   a regression test. The `magnet_parse` fuzz target assertion was aligned with
   the percent-encoded canonical `xt` form, and Android emulator smoke retries
   now cover transient `adb` offline and exit-255 transport aborts while adbd
-  reconnects.
+  reconnects. Nightly fuzz run `53138423579` on `main` commit `ee88698`
+  passed all nine targets for 3,600 s each, and post-merge main CI run
+  `53138411806` passed all 11 jobs.
 - Phase 7 CI stabilization for runs `53097870092` (pull_request) and
   `53097866431` (push) on `e3329c0`: `Cargo.lock` now resolves `zbus` 5.19.3
   and 6.12.0 (with matching `zbus_macros` and `zbus_utils`) for

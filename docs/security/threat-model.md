@@ -339,9 +339,17 @@ http://ipc.localhost`, and added `form-action 'none'`, `frame-src 'none'`,
   3,600 seconds daily with `fail-fast: false` and artifact upload, while the PR
   smoke job stays bounded to `subtitle_convert`. `xtask policy` (`just policy`)
   fails `just check` on capability, CSP, workflow-pinning, `pnpm-audit`, or
-  fuzz-coverage drift. Local build/tests and stable compilation of all fuzz
-  targets passed; the first nightly one-hour-per-target run and a green
-  nightly workflow run remain **Needs human verification**.
+  fuzz-coverage drift. Nightly fuzz run `53138423579` on `main` commit
+  `ee88698` passed all nine targets for 3,600 s each (job durations
+  3,773-3,889 s; `magnet_parse` 11,551,230 runs in 3,601 s) with no failure
+  artifacts, and post-merge main CI run `53138411806` passed all 11 jobs.
+  Earlier nightly runs found a wrong canonical-prefix assertion in the
+  `magnet_parse` target (fixed in `6d010ee`) and a tracker normalized-length
+  bug: a decoded `tr` value within 2,048 bytes could expand past the limit
+  during `Url` normalization, so canonical `to_uri()` output failed to reparse
+  with `InvalidTracker`; `validate_tracker` now enforces the cap after
+  normalization (`ee88698`). T9.1 is Done. T9.3's full 72 h / 120 torrent soak
+  remains **Needs human verification** and the Phase 9 gate remains Pending.
 
 ## 6. Explicit non-goals and residual risks
 

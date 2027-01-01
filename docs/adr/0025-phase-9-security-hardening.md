@@ -142,11 +142,16 @@ check`; every §5.3 parser has a fuzz target and seed corpus; Node dependency
   matrix runs nine parallel jobs for up to ~90 minutes nightly; the fuzz
   workspace lockfile is independent from the root lockfile and must be
   regenerated when root dependencies change.
-- **Not verified in this environment:** the one-hour-per-target nightly fuzz
-  runs and the first green Actions run of `nightly-fuzz.yml`. Local
-  `cargo check --manifest-path fuzz/Cargo.toml --all-targets` on stable Rust
-  1.99.0 only proves the targets compile; nightly execution with libFuzzer
-  remains **Needs human verification**.
+- **Verified by CI (2027-01-01):** nightly fuzz run `53138423579` on `main`
+  commit `ee88698` passed all nine targets for 3,600 s each (job durations
+  3,773-3,889 s; `magnet_parse` 11,551,230 runs in 3,601 s) with no failure
+  artifacts, and post-merge main CI run `53138411806` passed all 11 jobs.
+  Earlier nightly runs exposed a wrong canonical-prefix assertion in the
+  `magnet_parse` target (fixed in `6d010ee`) and a real tracker
+  normalized-length bug in `MagnetLink` (fixed in `ee88698`); see
+  `PROGRESS.md`. Local Windows libFuzzer execution was not possible because
+  MSVC lacks the ASAN runtime, so execution verification is from GitHub
+  Actions Linux runners.
 - **Follow-ups:** T9.3 soak/chaos harness (separate ADR-0026); T9.2/T9.4 remain
   Blocked on T7.5 UI refinement.
 

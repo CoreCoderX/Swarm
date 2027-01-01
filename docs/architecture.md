@@ -20,16 +20,19 @@
 > not yet defined; application name unconfirmed; keep version 0.1.0 and
 > application ID `dev.swarm.client`; do not release or create tags) and the
 > H5/H6 decisions; T9.2 and T9.4 also depend on T7.5 and are Blocked.
-> Phase 9 hardening is in progress on `phase/9-hardening`: T9.1 security
-> review (ADR-0025) tightened capabilities and CSP, added the `xtask policy`
-> and `pnpm-audit` gates to `just check`, expanded fuzzing to all nine
-> `AGENTS.md` §5.3 targets with a nightly one-hour-per-target workflow, and
-> re-validated dependencies (see §22). T9.3 (ADR-0026) added the
-> `swarm-cli soak`/`soak-worker` soak/chaos harness with a 15 s / 4 torrent
-> verification run in package tests, test-only disk-write fault and tracker
-> refresh seams, and core/engine recovery fixes; the full 72 h / 120 torrent
-> run has not been executed (see §23). The Phase 9 gate remains Pending and the
-> nightly fuzz runs and full soak run remain **Needs human verification**.
+> Phase 9 hardening: T9.1 security review (ADR-0025) tightened capabilities
+> and CSP, added the `xtask policy` and `pnpm-audit` gates to `just check`,
+> expanded fuzzing to all nine `AGENTS.md` §5.3 targets with a nightly
+> one-hour-per-target workflow, and re-validated dependencies (see §22). T9.1
+> is Done: nightly fuzz run `53138423579` on `ee88698` passed all nine targets
+> for 3,600 s each (after the suite exposed and drove fixes for a
+> `magnet_parse` assertion error and a normalized tracker-length bug), and
+> post-merge CI run `53138411806` passed all 11 jobs. T9.3 (ADR-0026) added
+> the `swarm-cli soak`/`soak-worker` soak/chaos harness with a 15 s / 4
+> torrent verification run in package tests, test-only disk-write fault and
+> tracker refresh seams, and core/engine recovery fixes; the full 72 h / 120
+> torrent run has not been executed (see §23). The Phase 9 gate remains
+> Pending and the full soak run remains **Needs human verification**.
 > Still **Needs human verification** from earlier phases: macOS /
 > Linux runtime and installers/Flatpak, physical Android devices, API 37
 > `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
@@ -70,7 +73,7 @@
 | `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                                                 | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings (incl. T7.1 Mobile section) and player screens, shell, gallery, Vitest/Playwright                                                                                                             |
 | `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                                              | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                                                                           |
 | `xtask`               | bin  | Repository automation: `hygiene`, `secrets`, and `policy` scanners                                                                                                                                                                                    | present: T9.1 `policy` gate (capabilities, CSP, workflow pins/permissions, `pnpm-audit`, fuzz coverage)                                                                                                                                                                       |
-| `fuzz/`               | dev  | Nine `cargo-fuzz` targets covering all `AGENTS.md` §5.3 parsers (`magnet_parse`, `torrent_bencode`, `path_sanitize`, `subtitle_convert`, `prowlarr_response`, `torznab_response`, `torrents_csv_response`, `internet_archive_response`, `http_range`) | present: T5.2 `subtitle_convert` + 60 s PR smoke; T9.1 eight new targets, extensionless seed corpus, and daily 1 h/target nightly matrix; local compile check passed, nightly/libFuzzer runs **Needs human verification**                                                     |
+| `fuzz/`               | dev  | Nine `cargo-fuzz` targets covering all `AGENTS.md` §5.3 parsers (`magnet_parse`, `torrent_bencode`, `path_sanitize`, `subtitle_convert`, `prowlarr_response`, `torznab_response`, `torrents_csv_response`, `internet_archive_response`, `http_range`) | present: T5.2 `subtitle_convert` + 60 s PR smoke; T9.1 eight new targets, extensionless seed corpus, and daily 1 h/target nightly matrix; nightly run `53138423579` passed all nine targets (3,600 s each)                                                                    |
 | `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                                      | present: `platform-android` (T7.1 service/notifications/network/locks/permissions/Keystore), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                                                                           |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
@@ -801,9 +804,9 @@ ADR-0019, and ADR-0020.
   SRT/ASS to bounded WebVTT (cue/time/markup caps, ASS override stripping), and
   validates WebVTT before serving. The `subtitle_convert` `cargo-fuzz` target
   lives in `fuzz/` (with committed `fuzz/Cargo.lock`); CI runs a bounded 60 s
-  smoke run with `cargo fuzz`, while a local run has not been executed in this
-  environment. T9.1 expanded `fuzz/` to nine targets covering every §5.3
-  parser (see §22).
+  smoke run with `cargo fuzz`. T9.1 expanded `fuzz/` to nine targets covering
+  every §5.3 parser, and the nightly matrix verified all nine for 3,600 s each
+  (see §22).
 - **Playback orchestration (T5.3–T5.6):** `swarm-core::PlaybackManager` owns the
   lazy stream server, one active playback session, playlist construction in
   natural episode order, resume-position and watched (≥ 90%) persistence
@@ -1866,22 +1869,34 @@ fuzzing`). `swarm-search::fuzzing` exposes parse wrappers with fixed
   oversized-field/title/row cases; new fuzz-wrapper unit tests cover wrapper
   parsing and invariant rejection. Locally on stable Rust 1.99.0,
   `cargo check --manifest-path fuzz/Cargo.toml --all-targets -j 2` succeeds
-  (all nine binaries compile). Actually executing any `cargo-fuzz` target
-  requires nightly Rust + `cargo-fuzz` (not installed here) and the nightly
-  one-hour-per-target runs remain **Needs human verification**.
+  (all nine binaries compile); Windows could not execute libFuzzer locally
+  because MSVC lacks the ASAN runtime. GitHub Actions verification: run
+  `53117924206` (on `a6eca92`) passed 8/9 targets but failed `magnet_parse` on
+  the wrong canonical-prefix assertion; after correcting it, run `53129144210`
+  (on `6d010ee`) passed 8/9 targets and found a real `magnet_parse` round-trip
+  bug (a decoded tracker within 2,048 bytes could normalize past the cap, so
+  canonical reparse returned `InvalidTracker`), fixed in `ee88698` by checking
+  the normalized URL length. Run `53138423579` on `ee88698` passed all nine
+  targets for 3,600 s each (job durations 3,773-3,889 s; `magnet_parse`
+  11,551,230 runs in 3,601 s), with no failure artifacts. Post-merge main CI
+  run `53138411806` passed all 11 jobs on `ee88698`.
 
 ### 22.4 T9.1 status
 
 T9.1 changes are implemented with tests, ADR-0025, updated threat model, and
 this section. Local gates passed: `cargo test` for `xtask`, `swarm-search`
 (with `fuzzing`), `swarm-stream` (with `fuzzing`), `swarm-domain`; clippy
-`--all-targets --all-features -D warnings`; `cargo run -p xtask -- policy`; `cargo check -p swarm-app --lib -j 2`
-(Tauri build script validates the tightened capabilities); `cargo deny check`;
-`cargo audit`; `pnpm audit --audit-level high`; `licenses-check`;
-`sbom-check`. **Needs human verification:** GitHub Actions
-runs of `nightly-fuzz.yml` (first full one-hour-per-target run) and CI for the
-T9.1 commit; T9.2/T9.4 remain Blocked on T7.5 and the Phase 9 gate remains
-Pending.
+`--all-targets --all-features -D warnings`; `cargo run -p xtask -- policy`;
+`cargo check -p swarm-app --lib -j 2` (Tauri build script validates the
+tightened capabilities); `cargo deny check`; `cargo audit`;
+`pnpm audit --audit-level high`; `licenses-check`; `sbom-check`. T9.1
+acceptance is satisfied: nightly fuzz run `53138423579` on `ee88698` passed
+all nine targets for 3,600 s each, and post-merge main CI run `53138411806`
+passed all 11 jobs. The earlier nightly runs `53117924206` and `53129144210`
+exposed the `magnet_parse` assertion error and normalized tracker cap bug,
+fixed in `6d010ee` and `ee88698`. T9.1 is Done. T9.2/T9.4 remain Blocked on
+T7.5; T9.3's full soak remains **Needs human verification** and the Phase 9
+gate remains Pending.
 
 ## 23. Phase 9 soak and chaos T9.3 (ADR-0026)
 
@@ -1980,5 +1995,6 @@ torrents / 8 files and `soak: PASS`; `cargo test -p swarm-core --lib -j 2`
 clippy `-D warnings` on `swarm-cli`, `swarm-core`, and `swarm-engine` (default
 and all features); `cargo check -p swarm-app --lib -j 2`. **Needs human
 verification:** the full 72-hour / 120-torrent soak (and its 35 expected kills
-and flaps) has not been executed; CI on the T9.3 commit is pending. The Phase 9
-gate remains Pending; T9.2/T9.4 remain Blocked on T7.5.
+and flaps) has not been executed. CI on the merged T9.3 code is green (main
+run `53138411806`, 11/11 on `ee88698`). The Phase 9 gate remains Pending;
+T9.2/T9.4 remain Blocked on T7.5.

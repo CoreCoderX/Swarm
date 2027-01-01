@@ -3759,3 +3759,46 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: push `fix/magnet-normalized-tracker-cap`, open PR, get 11/11 CI jobs
   green, merge, verify main CI green, then dispatch a fresh nightly fuzz run
   and wait for all nine targets to complete 3,600 s.
+
+## 2027-01-01 19:06 - Nightly fuzz passed 9/9 for 3,600 s each; T9.1 Done
+
+- Last job done: PR #12 passed all 11 CI jobs on `02c940a` and was
+  squash-merged to `main` as `ee88698`. Post-merge main CI run `53138411806`
+  passed all 11 jobs on `ee88698` (including Android smoke, `check` x3,
+  `package` x3, `gallery`, `msrv`, `fuzz` subtitle smoke, `android-size`).
+  Fresh nightly fuzz run `53138423579` on `ee88698` passed all 9/9 targets:
+  every job succeeded in 3,773-3,889 s, i.e. 3,600 s fuzzing plus build/setup,
+  with no failure artifacts; `magnet_parse` logged 11,551,230 runs in 3,601 s.
+  Earlier nightly runs `53117924206` (wrong `magnet_parse` canonical-prefix
+  assertion, fixed in `6d010ee`) and `53129144210` (found the tracker
+  normalized-length bug, fixed in `ee88698`) are recorded above.
+- Changes: recorded actual CI and fuzz results in `TASK.md`,
+  `docs/architecture.md` (top status, module table, §22.3/§22.4, §23.4),
+  `docs/adr/0025-phase-9-security-hardening.md`,
+  `docs/security/threat-model.md`, and `CHANGELOG.md`. T9.1 moved to Done
+  because its acceptance criteria now pass (nine 1 h nightly fuzz targets in
+  CI plus green post-merge CI). The Phase 9 gate remains Pending; T9.3 remains
+  **Needs human verification** until the full 72 h / 120 torrent soak is run.
+  T7.4/T7.5, T9.2, T9.4 remain Blocked; no release/tag/version/app-ID changes.
+- Files: `TASK.md`, `PROGRESS.md`, `CHANGELOG.md`, `docs/architecture.md`,
+  `docs/adr/0025-phase-9-security-hardening.md`,
+  `docs/security/threat-model.md`.
+- Verified locally: documentation-only change; `cargo fmt --all -- --check`
+  and Prettier check on changed docs/CHANGELOG (run at commit time); code
+  verification is main CI run `53138411806` and nightly fuzz run
+  `53138423579`.
+- Not verified: full 72 h / 120 torrent soak (T9.3, Needs human verification),
+  physical Android devices and other carried-over human checks, Phase 9 gate
+  approval.
+- Sources: GitHub Actions CI run `53138411806`; nightly fuzz run
+  `53138423579` (jobs `164550480196` torrent_bencode, `164550480399`
+  prowlarr_response, `164550480417` torznab_response, `164550480433`
+  subtitle_convert, `164550480445` path_sanitize, `164550480451` http_range,
+  `164550480465` torrents_csv_response, `164550480469`
+  internet_archive_response, `164550480556` magnet_parse); `TASK.md`;
+  `docs/runbooks/soak.md`.
+- Commit: this commit.
+- Next: push this docs branch, open PR, get all 11 CI jobs green, merge, verify
+  post-merge main CI green, then report; human must run the full soak per
+  `docs/runbooks/soak.md` and decide the Phase 9 gate. Do not start T9.2/T9.4
+  or T7.4/T7.5 while Blocked.
