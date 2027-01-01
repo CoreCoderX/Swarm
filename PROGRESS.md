@@ -3457,3 +3457,24 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
   record the Phase 7 gate decision.
+
+## 2027-01-01 12:09 - Phase 7 CI stabilization: regenerate third-party notices
+
+- Last job done: triaged CI run `53100563820` / `53100557603` on `87eb418`.
+  `android` (smoke), `android-size`, `fuzz`, `gallery` (including the 200%
+  text-scale test that previously flaked), and `msrv` passed. All three
+  `check` jobs and all three `package` jobs failed only at `licenses-check`:
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` was stale because the zbus lock
+  update changed `zbus` 5.19.2/6.11.0, `zbus_macros`, and `zbus_utils` to
+  5.19.3/6.12.0/6.3.0.
+- Fix: ran `just licenses` to regenerate `docs/licenses/THIRD-PARTY-NOTICES.txt`
+  (five version lines changed in the zbus MIT block).
+- Files: `docs/licenses/THIRD-PARTY-NOTICES.txt`, `CHANGELOG.md`,
+  `PROGRESS.md`.
+- Verified: `just licenses-check` OK (6 JavaScript production packages, report
+  577424 bytes); `just sbom-check` deterministic (744529 bytes).
+- Not verified: GitHub Actions rerun on the pushed follow-up commit.
+- Sources: CI run `53100563820` logs (`check`, `package` jobs).
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.

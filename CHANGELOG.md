@@ -450,7 +450,9 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
   and 6.12.0 (with matching `zbus_macros` and `zbus_utils`) for
   RUSTSEC-2026-0752 / GHSA-jpqc-cvpm-8cx4, a D-Bus service deadlock published
   2027-01-01 that failed `cargo deny check` on all three `check` platforms;
-  `cargo deny check` and `cargo audit` pass. The global reduced-motion rule in
+  `cargo deny check` and `cargo audit` pass, and
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` was regenerated for the new zbus
+  versions. The global reduced-motion rule in
   `packages/ui/src/lib/styles/base.css` now disables transitions
   (`transition: none !important`) instead of setting only
   `transition-duration: 0.01ms` on every element; with the initial
