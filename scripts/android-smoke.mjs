@@ -147,19 +147,22 @@ function resolveSerial(adbPath, requested) {
   return devices[0];
 }
 
-// An emulator under load can briefly report `offline` (or abort an in-flight
-// adb stream with a silent exit 255) while adbd reconnects, for example right
-// after the smoke test kills the app process. Retry adb invocations that
-// failed at the transport layer after waiting for the device to come back
-// online; real command failures are returned unchanged.
+// An emulator under load can briefly report `offline` or abort an in-flight
+// adb stream with exit 255, with empty or partial output (for example a
+// logcat header), while adbd reconnects after the smoke test kills the app
+// process or leaves Doze. Retry adb invocations that failed at the transport
+// layer after waiting for the device to come back online; real command
+// failures are returned unchanged.
 const transportFailurePattern =
-  /(?:^|\n)(?:adb: |error: )?(?:device offline|device '[^']*' not found|device still connecting|no devices\/emulators found|closed|protocol fault|connection reset|cannot connect to daemon)/iu;
+  /(?:^|\n)(?:adb: |error: )?(?:device offline|device '[^']*' not found|device still connecting|no devices\/emulators found|closed|protocol fault|connection reset|cannot connect to daemon)|failed to check server version|failed to connect to adb daemon/iu;
 
 function isTransportFailure(result) {
   if (result.status === 0) {
     return false;
   }
-  if (result.status === 255 && result.output.trim() === "") {
+  // adb exits 255 when the host-side transport or stream breaks mid-command;
+  // remote shell failures propagate their own nonzero exit code instead.
+  if (result.status === 255) {
     return true;
   }
   return transportFailurePattern.test(result.output);
@@ -201,7 +204,10 @@ function createAdb(adbPath, serial) {
       if (Date.now() >= deadline) {
         return result;
       }
-      step(`adb transport interrupted (${truncate(result.output, 160)}); waiting for the device`);
+      const detail = truncate(result.output.replaceAll(/\s+/gu, " "), 160);
+      step(
+        `adb transport interrupted (exit ${result.status}${detail === "" ? "" : `: ${detail}`}); waiting for the device`,
+      );
       const remaining = Math.max(1000, deadline - Date.now());
       if (!waitForDeviceTransport(adbPath, serial, remaining)) {
         return result;
