@@ -482,12 +482,12 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T7.3 | Needs human verification |
 | T7.4 | Blocked |
 | T7.5 | Blocked |
-| T9.1 | Needs human verification |
+| T9.1 | Done |
 | T9.2 | Blocked |
 | T9.3 | Needs human verification |
 | T9.4 | Blocked |
 
-**Blocked by user:** T7.5 (UI refinement) - "User need UI refinement after completion of project"; scope is not yet defined. T7.4 (Release), T9.2 (Accessibility and i18n audit), and T9.4 (Docs and release) depend on T7.5 and are Blocked. Do not release or create tags; the application name remains unconfirmed, and version 0.1.0 plus application ID `dev.swarm.client` are kept. Physical Android device checks for T7.1-T7.3 remain Needs human verification and are v0.1 blockers. T9.3's full 72-hour / 120-torrent soak (expected 35 kills and 35 flaps) remains Needs human verification; run it per `docs/runbooks/soak.md`.
+**Blocked by user:** T7.5 (UI refinement) - "User need UI refinement after completion of project"; scope is not yet defined. T7.4 (Release), T9.2 (Accessibility and i18n audit), and T9.4 (Docs and release) depend on T7.5 and are Blocked. Do not release or create tags; the application name remains unconfirmed, and version 0.1.0 plus application ID `dev.swarm.client` are kept. Physical Android device checks for T7.1-T7.3 remain Needs human verification and are v0.1 blockers. T9.1 is Done: nightly fuzz run `53138423579` on `main` commit `ee88698` passed all nine targets for 3,600 s each (jobs 3,773-3,889 s), after fixing a tracker normalization cap bug found by run `53129144210`, and post-merge main CI run `53138411806` passed all 11 jobs. T9.3's full 72-hour / 120-torrent soak (expected 35 kills and 35 flaps) remains Needs human verification; run it per `docs/runbooks/soak.md`. The Phase 9 gate remains Pending.
 
 | Phase gate | Human approval |
 |---|---|
