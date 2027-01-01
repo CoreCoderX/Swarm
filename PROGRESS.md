@@ -3654,3 +3654,44 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: human-run the full 72 h / 120 torrent soak and push for CI checks;
   record the results, then evaluate the Phase 9 gate. Do not start T7.4, T7.5,
   T9.2, or T9.4 while Blocked.
+
+## 2027-01-01 15:55 - Phase 9 CI stabilization: magnet_parse fuzz assertion and Android smoke transport retry
+
+- Last job done: after PR #9 merged as `a6eca92`, post-merge CI run
+  `53117912722` failed `android (x86_64 debug APK)` and
+  `check (windows-latest)`, and nightly fuzz run `53117924206` failed only
+  `magnet_parse`. The Android smoke test failed at the process-death relaunch
+  with a transient `adb: device offline`; the uploaded logcat/emulator artifact
+  shows adbd reconnecting (`host-17` connection ended, `host-18` connected) and
+  the emulator never crashed or shut down until cleanup. The Windows job ended
+  with a GitHub-hosted runner communication failure (`The hosted runner lost
+  communication with the server`) and no job log, after passing the same tree
+  in the PR run; no repository trace was produced. The nightly fuzz failure
+  happened as soon as the seed corpus ran: `magnet_parse` asserted
+  `canonical.starts_with("magnet:?xt=urn:btih:")`, but
+  `MagnetLink::to_uri()` intentionally percent-encodes the `xt` colons
+  (`magnet:?xt=urn%3Abtih%3A...`, as asserted by the existing
+  `swarm-domain` test); the other eight fuzz targets completed their 3,600 s
+  runs successfully.
+- Changes: corrected the `magnet_parse` canonical-prefix assertion to
+  `magnet:?xt=urn%3Abtih%3A`, and added bounded transport-level retry plus a
+  `get-state`/`sys.boot_completed` reconnect wait to `scripts/android-smoke.mjs`
+  so transient adb offline/not-found/closed errors retry the idempotent smoke
+  step while real command failures stay unchanged.
+- Files: `fuzz/fuzz_targets/magnet_parse.rs`, `scripts/android-smoke.mjs`,
+  `PROGRESS.md`.
+- Verified locally: `node --check scripts/android-smoke.mjs`,
+  `pnpm exec prettier --check scripts/android-smoke.mjs`,
+  `pnpm exec eslint scripts/android-smoke.mjs --max-warnings=0`, and
+  `cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked -j 2`.
+- Not verified yet: PR CI for this fix branch, the post-merge Windows runner
+  check, and a fresh nightly one-hour-per-target fuzz run on the fixed main.
+  T9.1 and T9.3 remain **Needs human verification**; Phase 9 gate remains
+  Pending.
+- Sources: GitHub Actions jobs/artifacts for CI run `53117912722` (job
+  `164486314697` log, diagnostics artifact `18393720818`) and nightly fuzz run
+  `53117924206` (job `164486354303` log, artifact `18392689086`);
+  `crates/swarm-domain/src/magnet.rs` canonical URI test; `scripts/android-smoke.mjs`.
+- Commit: this commit.
+- Next: push `fix/phase-9-ci`, open a PR, get all CI jobs green, merge, then
+  rerun the nightly fuzz workflow and record the results.

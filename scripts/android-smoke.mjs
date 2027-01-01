@@ -147,14 +147,67 @@ function resolveSerial(adbPath, requested) {
   return devices[0];
 }
 
+// An emulator under load can briefly report `offline` while adbd reconnects
+// (for example right after the smoke test kills the app process). Retry adb
+// invocations that failed at the transport layer after waiting for the device
+// to come back online; real command failures are returned unchanged.
+const transportFailurePattern =
+  /(?:^|\n)(?:adb: )?(?:device offline|device '[^']*' not found|no devices\/emulators found|error: closed|error: protocol fault|error: connection reset)/iu;
+
+function isTransportFailure(result) {
+  return result.status !== 0 && transportFailurePattern.test(result.output);
+}
+
+function waitForDeviceTransport(adbPath, serial, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const state = run(adbPath, ["-s", serial, "get-state"], { timeout: 15_000 });
+    if (state.status === 0 && state.output.trim() === "device") {
+      const boot = run(adbPath, ["-s", serial, "shell", "getprop", "sys.boot_completed"], {
+        timeout: 15_000,
+      });
+      if (boot.status === 0 && boot.output.trim() === "1") {
+        return true;
+      }
+    }
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    sleep(1000);
+  }
+}
+
 function createAdb(adbPath, serial) {
   const prefix = ["-s", serial];
+  function withTransportRetry(args, options) {
+    const deadline = Date.now() + 90_000;
+    let attempts = 0;
+    for (;;) {
+      const result = run(adbPath, [...prefix, ...args], options);
+      if (!isTransportFailure(result)) {
+        if (attempts > 0 && result.status === 0) {
+          step(`adb transport recovered after ${attempts} retry attempt(s)`);
+        }
+        return result;
+      }
+      attempts += 1;
+      if (Date.now() >= deadline) {
+        return result;
+      }
+      step(`adb transport interrupted (${truncate(result.output, 160)}); waiting for the device`);
+      const remaining = Math.max(1000, deadline - Date.now());
+      if (!waitForDeviceTransport(adbPath, serial, remaining)) {
+        return result;
+      }
+      sleep(1000);
+    }
+  }
   return {
     command(args, options) {
-      return run(adbPath, [...prefix, ...args], options);
+      return withTransportRetry(args, options);
     },
     shell(command, options) {
-      return run(adbPath, [...prefix, "shell", command], options);
+      return withTransportRetry(["shell", command], options);
     },
   };
 }

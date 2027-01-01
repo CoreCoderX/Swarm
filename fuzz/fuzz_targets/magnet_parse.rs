@@ -26,7 +26,7 @@ fuzz_target!(|data: &[u8]| {
         );
     }
     let canonical = link.to_uri();
-    assert!(canonical.starts_with("magnet:?xt=urn:btih:"));
+    assert!(canonical.starts_with("magnet:?xt=urn%3Abtih%3A"));
     // Percent-encoding can expand long tracker lists past the input cap, so
     // only assert reparse stability while the canonical URI fits the cap.
     if canonical.len() <= MAX_MAGNET_BYTES {
