@@ -271,14 +271,23 @@ fn validate_tracker(value: &str) -> Result<String, MagnetError> {
     if parsed.host().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(MagnetError::InvalidTracker);
     }
-    Ok(parsed.to_string())
+    let normalized = parsed.to_string();
+    // Canonicalization can expand the URL (for example spaces decoded from
+    // `+` become `%20`), so the stored normalized form must also fit the cap;
+    // otherwise re-parsing the canonical magnet URI would reject it.
+    if normalized.len() > MAX_TRACKER_URL_BYTES {
+        return Err(MagnetError::InvalidTracker);
+    }
+    Ok(normalized)
 }
 
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
 
-    use super::{MAX_MAGNET_BYTES, MAX_MAGNET_TRACKERS, MagnetError, MagnetLink};
+    use super::{
+        MAX_MAGNET_BYTES, MAX_MAGNET_TRACKERS, MAX_TRACKER_URL_BYTES, MagnetError, MagnetLink,
+    };
     use crate::ids::{InfoHash, InfoHashError};
 
     const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -432,6 +441,16 @@ mod tests {
             )),
             Err(MagnetError::InvalidTracker)
         );
+    }
+
+    #[test]
+    fn rejects_tracker_whose_normalized_url_exceeds_cap() {
+        let base = "http://tracker.example/";
+        let uri = format!(
+            "magnet:?xt=urn:btih:{HASH}&tr={base}{}x",
+            "+".repeat(MAX_TRACKER_URL_BYTES - base.len() - 1)
+        );
+        assert_eq!(MagnetLink::parse(&uri), Err(MagnetError::InvalidTracker));
     }
 
     #[test]
