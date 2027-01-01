@@ -3369,3 +3369,43 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
   record the Phase 7 gate decision.
+
+## 2027-01-01 11:40 - Phase 7 CI stabilization follow-up: core E2E gate and smoke saved-state race
+
+- Last job done: triaged PR #8 CI run `53094838121` on `48210cb`. The three
+  `check` jobs now reached `swarm-core` `phase3_e2e` and timed out waiting for
+  download completion because the test never set mobile conditions, so the
+  fail-closed unknown-storage default held the torrent paused. The `android`
+  job passed the earlier cleanup wait but failed process-death recovery with
+  `expected restored task t10, found task t11`; logcat showed ActivityManager
+  force-removed the activity record as `app died, no saved state` because the
+  process was killed while the HOME transition was still stopping it. The
+  `android-size`, `package` (all three), `fuzz`, `gallery`, and `msrv` jobs
+  passed.
+- Fix: `crates/swarm-core/tests/phase3_e2e.rs` sets
+  `MobileConditions::unrestricted()` after the initial and restarted
+  `Core::start` (the test models a non-mobile loopback core).
+  `scripts/android-smoke.mjs` now parses the `MainActivity` `ActivityRecord`
+  from `dumpsys activity activities` and, after HOME, waits for
+  `haveState=true`, a non-null `icicle` bundle and `state=STOPPED` before
+  `kill -9`, so the task survives process death; `waitForStopped` still waits
+  for the `ProcessRecord` removal before relaunching. Updated architecture
+  21.3/21.4 and changelog.
+- Files: `crates/swarm-core/tests/phase3_e2e.rs`, `scripts/android-smoke.mjs`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified: `cargo fmt --all -- --check`; `cargo test -p swarm-core --test
+  phase3_e2e -j 2` (1 passed, 4.32 s); Prettier, ESLint, and `node --check` on
+  the smoke script. Rebuilt the debug APK locally (`just android x86_64`,
+  `CARGO_BUILD_JOBS=2`) and ran `node scripts/android-smoke.mjs` twice on the
+  `Medium_Phone_API_36.1` headless AVD: both runs passed cold start, warm and
+  cold magnet intents, process-death restoration of the same task in a new
+  pid, and the Doze cycle. Stopped the emulator and adb server after the runs.
+- Not verified: GitHub Actions re-run on the pushed follow-up commit (pending
+  at commit time); no full `just check` run locally. The rebuilt Android debug
+  APK and `target/` remain to be cleaned in the final gate cleanup.
+- Sources: CI run `53094838121` logs and `android-smoke-diagnostics` artifact;
+  local headless emulator runs; `crates/swarm-core/tests/phase3_e2e.rs`;
+  `scripts/android-smoke.mjs`.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.

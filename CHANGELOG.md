@@ -445,6 +445,18 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
 
 ### Fixed
 
+- Phase 7 CI stabilization follow-up (CI run `53094838121` on `48210cb`):
+  `swarm-core`'s `phase3_e2e` lifecycle test now sets
+  `MobileConditions::unrestricted()` after both core starts, matching the
+  other non-mobile test harnesses now that default conditions fail closed on
+  unknown storage; without it the download stayed paused until timeout on all
+  three `check` platforms. `scripts/android-smoke.mjs` now waits after HOME
+  until the backgrounded `MainActivity` record reports `haveState=true`, a
+  non-null `icicle` bundle and `state=STOPPED` before `kill -9`, so
+  ActivityManager keeps the task across process death instead of force-removing
+  it as "app died, no saved state" and relaunching into a new task. Two
+  consecutive local emulator smoke runs passed; CI re-verification is pending
+  at commit time.
 - Phase 7 CI stabilization after fail-closed low-storage startup and the first
   emulator smoke run: `swarm-cli` now sets
   `MobileConditions::unrestricted()` after starting the core in both the

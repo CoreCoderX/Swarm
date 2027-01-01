@@ -1608,8 +1608,10 @@ restoredFromSavedState, alreadyCaptured)` is a pure decision: a cold intent
   pass; `MobileSection` tests (7, including unknown-storage rendering) and
   `svelte-check` pass; clippy is clean on the changed crates. The core test
   harness now establishes a known ample-storage baseline after startup so
-  tests that are not about mobile gating keep their previous behavior.
-  Real-device low-storage behavior remains **Needs human verification**.
+  tests that are not about mobile gating keep their previous behavior; the
+  `phase3_e2e` lifecycle test does the same after both its initial and restart
+  `Core::start` calls. Real-device low-storage behavior remains **Needs human
+  verification**.
 
 ### 21.4 Emulator smoke tests in CI (slice d)
 
@@ -1630,8 +1632,13 @@ reset`). Each phase asserts the activity is resumed, the process is alive,
   until both `pidof` is empty and ActivityManager has removed the
   `dev.swarm.client` `ProcessRecord` before launching again, so a launch cannot
   race pending process-death cleanup and leave a new process without a resumed
-  activity. It is destructive (clears app data, toggles battery/Doze state)
-  and requires a debuggable APK for `run-as`.
+  activity. Before the `kill -9`, it also waits for the backgrounded activity
+  record to report `haveState=true` with a non-null `icicle` bundle and
+  `state=STOPPED`, because ActivityManager force-removes a task whose process
+  dies before its stopped state was saved ("app died, no saved state"), which
+  would make the relaunch start a new task instead of restoring the existing
+  one. It is destructive (clears app data, toggles battery/Doze state) and
+  requires a debuggable APK for `run-as`.
 - **CI:** the `android` job in `.github/workflows/ci.yml`, after building and
   verifying the x86_64 debug APK, installs the SDK `emulator` package and
   `system-images;android-36;google_apis;x86_64` with `sdkmanager`, enables KVM
@@ -1647,8 +1654,9 @@ reset`). Each phase asserts the activity is resumed, the process is alive,
   freshly rebuilt debug APK containing slices (a)-(c) passed install, cold
   start, warm and cold magnet intents, process-death restoration of the same
   task in a new pid, and the forced deep-Doze cycle, with battery/Doze state
-  restored afterwards. Real-device behavior and a green run of the new CI
-  steps remain **Needs human verification**.
+  restored afterwards; two consecutive runs passed after the saved-state wait
+  fix (2027-01-01). Real-device behavior and a green run of the new CI steps
+  remain **Needs human verification**.
 
 ### 21.5 APK/AAB size budget (slice e)
 

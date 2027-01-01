@@ -210,6 +210,29 @@ function resumedLine(adb) {
   return "";
 }
 
+function activityRecord(adb) {
+  const output = adb.shell("dumpsys activity activities", { timeout: 30_000 }).output;
+  const lines = output.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line.includes("ActivityRecord{") || !activityPattern.test(line)) {
+      continue;
+    }
+    const block = [line];
+    for (let next = index + 1; next < lines.length && next <= index + 80; next += 1) {
+      if (lines[next].includes("ActivityRecord{")) {
+        break;
+      }
+      block.push(lines[next]);
+    }
+    const text = block.join("\n");
+    if (/haveState=/i.test(text)) {
+      return text;
+    }
+  }
+  return "";
+}
+
 function taskIdOf(line) {
   const match = / t(\d+)\}/.exec(line);
   return match === null ? "" : (match[1] ?? "");
@@ -351,8 +374,24 @@ function runSmoke(adb, apkPath) {
     fail("process-death recovery: could not determine the task id");
   }
   adb.shell("input keyevent KEYCODE_HOME", { timeout: 15_000 });
-  waitFor("the launcher to resume after HOME", () => resumedLine(adb) === "", 20_000);
-  sleep(1500);
+  // Android only keeps the task record across process death after the
+  // activity has finished stopping and returned its saved state. Killing the
+  // process while the HOME transition is still stopping the activity makes
+  // ActivityManager force-remove the task ("app died, no saved state"), so a
+  // relaunch would start a fresh task instead of restoring this one.
+  waitFor(
+    "the backgrounded activity to stop and save state",
+    () => {
+      const record = activityRecord(adb);
+      return (
+        /haveState=true/i.test(record) &&
+        /icicle=Bundle\[/i.test(record) &&
+        /state=STOPPED\b/.test(record) &&
+        !/finishing=true\b/.test(record)
+      );
+    },
+    30_000,
+  );
   if (pidOf(adb) !== setupPid) {
     fail("process-death recovery: process exited before the simulated death");
   }

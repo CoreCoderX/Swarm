@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use swarm_core::{
-    AddTorrentRequest, Core, CoreOptions, SeedGoal, SystemClock, TorrentSnapshot, TorrentSource,
+    AddTorrentRequest, Core, CoreOptions, MobileConditions, SeedGoal, SystemClock, TorrentSnapshot,
+    TorrentSource,
 };
 use swarm_domain::{InfoHash, Ratio, TorrentState};
 use swarm_engine::testing::{
@@ -114,6 +115,12 @@ async fn add_download_pause_resume_restart_seed_to_ratio_and_remove_with_data() 
     .await
     .expect("core starts");
     assert_eq!(report.restored.len(), 0);
+    // This test models a desktop/loopback core with no mobile transfer gate;
+    // the fail-closed default would otherwise pause transfers on unknown
+    // storage.
+    core.set_transfer_conditions(MobileConditions::unrestricted())
+        .await
+        .expect("test transfer conditions");
 
     // --- add + download ---
     let added = core
@@ -231,6 +238,10 @@ async fn add_download_pause_resume_restart_seed_to_ratio_and_remove_with_data() 
     .await
     .expect("core restarts");
     assert_eq!(report.restored, vec![info_hash]);
+    restarted
+        .set_transfer_conditions(MobileConditions::unrestricted())
+        .await
+        .expect("test transfer conditions after restart");
     let restored = restarted
         .snapshot(info_hash)
         .await
