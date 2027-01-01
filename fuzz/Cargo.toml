@@ -9,7 +9,44 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-swarm-stream = { path = "../crates/swarm-stream" }
+swarm-domain = { path = "../crates/swarm-domain" }
+swarm-search = { path = "../crates/swarm-search", features = ["fuzzing"] }
+swarm-stream = { path = "../crates/swarm-stream", features = ["fuzzing"] }
+
+[[bin]]
+name = "http_range"
+path = "fuzz_targets/http_range.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "internet_archive_response"
+path = "fuzz_targets/internet_archive_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "magnet_parse"
+path = "fuzz_targets/magnet_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path_sanitize"
+path = "fuzz_targets/path_sanitize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "prowlarr_response"
+path = "fuzz_targets/prowlarr_response.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "subtitle_convert"
@@ -18,4 +55,33 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "torrent_bencode"
+path = "fuzz_targets/torrent_bencode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "torrents_csv_response"
+path = "fuzz_targets/torrents_csv_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "torznab_response"
+path = "fuzz_targets/torznab_response.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
+
+# Mirror the root workspace so provider parsing fuzz targets compile against
+# the same vendored librqbit revision as production.
+[patch.crates-io]
+librqbit = { path = "../vendor/librqbit" }
+librqbit-core = { path = "../vendor/librqbit-core" }
+librqbit-tracker-comms = { path = "../vendor/librqbit-tracker-comms" }
+librqbit-dualstack-sockets = { path = "../vendor/librqbit-dualstack-sockets" }

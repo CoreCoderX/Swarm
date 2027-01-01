@@ -1,7 +1,11 @@
 {
   "identifier": "android-back",
-  "description": "Grants Android the app exit command used after overlays and routes have been handled by the predictive-back controller.",
+  "description": "Grants the Android main window only the stock app plugin permissions needed for predictive back: exit after overlays and routes have been handled, plus registering and removing the back-button listener.",
   "platforms": ["android"],
   "windows": ["main"],
-  "permissions": ["core:app:allow-exit"]
+  "permissions": [
+    "core:app:allow-exit",
+    "core:app:allow-register-listener",
+    "core:app:allow-remove-listener"
+  ]
 }

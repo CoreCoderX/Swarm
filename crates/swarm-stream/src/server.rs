@@ -478,14 +478,14 @@ pub fn media_content_type(path: &str) -> &'static str {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ByteRange {
+pub(crate) enum ByteRange {
     Full,
     Partial { start: u64, end: u64 },
 }
 
 /// Parses a single HTTP byte range. Any malformed, multi, or unsatisfiable
 /// value maps to `None` (caller responds `416` with `Content-Range: bytes */len`).
-fn parse_range(header: Option<&str>, len: u64) -> Option<ByteRange> {
+pub(crate) fn parse_range(header: Option<&str>, len: u64) -> Option<ByteRange> {
     let Some(header) = header else {
         return Some(ByteRange::Full);
     };

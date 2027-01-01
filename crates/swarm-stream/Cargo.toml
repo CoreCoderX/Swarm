@@ -10,6 +10,9 @@ publish = false
 
 [features]
 default = []
+# Exposes the loopback HTTP Range parser for the out-of-tree fuzzing workspace.
+# Never enabled in production builds.
+fuzzing = []
 
 [dependencies]
 async-trait = "0.1"

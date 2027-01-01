@@ -249,124 +249,137 @@ impl TorznabProvider {
             ("offset", "0"),
         ])?;
         let response = self.fetch_xml("search", url, cancel).await?;
-        let parsed = parse_xml_document(response_xml(&response)?)?;
-        let items = match parsed {
-            ParsedXml::Rss { items } => items,
-            ParsedXml::Error { code } => return Err(error_code_error(code.as_deref())),
-            ParsedXml::Caps { .. } => {
-                return Err(ProviderError::new(
-                    ProviderErrorKind::Failed,
-                    "invalid_response",
-                ));
-            }
-        };
-        let mut releases = Vec::new();
-        for (index, raw_item) in items.into_iter().enumerate() {
-            if releases.len() >= usize::try_from(limit).unwrap_or(usize::MAX) {
-                break;
-            }
-            if let Some(release) = self.validate_item(&raw_item, index) {
-                releases.push(release);
-            }
-        }
+        let releases = parse_search_body(&self.base, &response.body, limit)?;
         log_outcome(ProviderId::Torznab, "search", "ok");
         Ok(ProviderSearchResult {
             releases,
             degraded: Vec::new(),
         })
     }
+}
 
-    fn validate_item(&self, raw: &RawItem, index: usize) -> Option<SearchRelease> {
-        let title = raw
-            .title
-            .as_deref()
-            .and_then(|title| sanitize_text(title, MAX_TITLE_CHARS))?;
-        let mut info_hash_raw: Option<&str> = None;
-        let mut magnet_raw: Option<&str> = None;
-        let mut size_attr: Option<&str> = None;
-        let mut seeders: Option<u32> = None;
-        let mut leechers: Option<u32> = None;
-        let mut category_ids: Vec<i32> = Vec::new();
-        for (name, value) in &raw.attrs {
-            let value = value.trim();
-            match name.as_str() {
-                "infohash" => info_hash_raw = Some(value),
-                "magneturl" => magnet_raw = Some(value),
-                "seeders" => seeders = parse_count(value),
-                "leechers" => leechers = parse_count(value),
-                "size" => size_attr = Some(value),
-                "category" => {
-                    if let Ok(category) = value.parse::<i32>()
-                        && category > 0
-                        && !category_ids.contains(&category)
-                        && category_ids.len() < MAX_RELEASE_CATEGORIES
-                    {
-                        category_ids.push(category);
-                    }
-                }
-                _ => {}
-            }
+/// Parses a Torznab `t=search` XML response body into validated releases.
+pub(crate) fn parse_search_body(
+    base: &Url,
+    body: &[u8],
+    limit: u32,
+) -> Result<Vec<SearchRelease>, ProviderError> {
+    let xml = std::str::from_utf8(body)
+        .map_err(|_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"))?;
+    let parsed = parse_xml_document(xml)?;
+    let items = match parsed {
+        ParsedXml::Rss { items } => items,
+        ParsedXml::Error { code } => return Err(error_code_error(code.as_deref())),
+        ParsedXml::Caps { .. } => {
+            return Err(ProviderError::new(
+                ProviderErrorKind::Failed,
+                "invalid_response",
+            ));
         }
-        let Ok(info_hash) = parse_optional_info_hash(info_hash_raw) else {
-            return None;
-        };
-        let size_bytes = if let Some(raw_size) = size_attr {
-            let size = raw_size.parse::<u64>().ok()?;
-            parse_optional_size_u64(Some(size)).ok()?
-        } else {
-            match raw
-                .enclosure_length
-                .as_deref()
-                .map(str::trim)
-                .and_then(|length| length.parse::<u64>().ok())
-            {
-                Some(length) => parse_optional_size_u64(Some(length)).ok()?,
-                None => None,
+    };
+    let limit = limit.clamp(1, MAX_QUERY_LIMIT);
+    let mut releases = Vec::new();
+    for (index, raw_item) in items.into_iter().enumerate() {
+        if releases.len() >= usize::try_from(limit).unwrap_or(usize::MAX) {
+            break;
+        }
+        if let Some(release) = validate_item(base, &raw_item, index) {
+            releases.push(release);
+        }
+    }
+    Ok(releases)
+}
+
+fn validate_item(base: &Url, raw: &RawItem, index: usize) -> Option<SearchRelease> {
+    let title = raw
+        .title
+        .as_deref()
+        .and_then(|title| sanitize_text(title, MAX_TITLE_CHARS))?;
+    let mut info_hash_raw: Option<&str> = None;
+    let mut magnet_raw: Option<&str> = None;
+    let mut size_attr: Option<&str> = None;
+    let mut seeders: Option<u32> = None;
+    let mut leechers: Option<u32> = None;
+    let mut category_ids: Vec<i32> = Vec::new();
+    for (name, value) in &raw.attrs {
+        let value = value.trim();
+        match name.as_str() {
+            "infohash" => info_hash_raw = Some(value),
+            "magneturl" => magnet_raw = Some(value),
+            "seeders" => seeders = parse_count(value),
+            "leechers" => leechers = parse_count(value),
+            "size" => size_attr = Some(value),
+            "category" => {
+                if let Ok(category) = value.parse::<i32>()
+                    && category > 0
+                    && !category_ids.contains(&category)
+                    && category_ids.len() < MAX_RELEASE_CATEGORIES
+                {
+                    category_ids.push(category);
+                }
             }
-        };
-        let published_unix_secs = raw
-            .pub_date
+            _ => {}
+        }
+    }
+    let Ok(info_hash) = parse_optional_info_hash(info_hash_raw) else {
+        return None;
+    };
+    let size_bytes = if let Some(raw_size) = size_attr {
+        let size = raw_size.parse::<u64>().ok()?;
+        parse_optional_size_u64(Some(size)).ok()?
+    } else {
+        match raw
+            .enclosure_length
             .as_deref()
             .map(str::trim)
-            .and_then(|value| parse_rfc2822_unix(value).or_else(|| parse_rfc3339_unix(value)));
+            .and_then(|length| length.parse::<u64>().ok())
+        {
+            Some(length) => parse_optional_size_u64(Some(length)).ok()?,
+            None => None,
+        }
+    };
+    let published_unix_secs = raw
+        .pub_date
+        .as_deref()
+        .map(str::trim)
+        .and_then(|value| parse_rfc2822_unix(value).or_else(|| parse_rfc3339_unix(value)));
 
-        let magnet = magnet_raw
-            .filter(|raw_magnet| !raw_magnet.is_empty())
-            .and_then(parse_magnet);
-        let source = if let Some(link) = magnet {
-            if let Some(expected) = info_hash
-                && expected != link.info_hash()
-            {
-                return None;
-            }
-            ReleaseSource::Magnet(link)
-        } else {
-            let candidate = raw
-                .enclosure_url
-                .as_deref()
-                .or(raw.link.as_deref())
-                .map(str::trim)?;
-            let url = parse_same_origin_url(candidate, &self.base)?;
-            ReleaseSource::TorrentUrl(url)
-        };
-        let info_hash = match &source {
-            ReleaseSource::Magnet(link) => Some(link.info_hash()),
-            _ => info_hash,
-        };
-        Some(SearchRelease {
-            provider: ProviderId::Torznab,
-            result_id: format!("torznab-{index}"),
-            title,
-            info_hash,
-            size_bytes,
-            seeders,
-            leechers,
-            category_ids,
-            source_label: Some("Torznab".to_owned()),
-            published_unix_secs,
-            source,
-        })
-    }
+    let magnet = magnet_raw
+        .filter(|raw_magnet| !raw_magnet.is_empty())
+        .and_then(parse_magnet);
+    let source = if let Some(link) = magnet {
+        if let Some(expected) = info_hash
+            && expected != link.info_hash()
+        {
+            return None;
+        }
+        ReleaseSource::Magnet(link)
+    } else {
+        let candidate = raw
+            .enclosure_url
+            .as_deref()
+            .or(raw.link.as_deref())
+            .map(str::trim)?;
+        let url = parse_same_origin_url(candidate, base)?;
+        ReleaseSource::TorrentUrl(url)
+    };
+    let info_hash = match &source {
+        ReleaseSource::Magnet(link) => Some(link.info_hash()),
+        _ => info_hash,
+    };
+    Some(SearchRelease {
+        provider: ProviderId::Torznab,
+        result_id: format!("torznab-{index}"),
+        title,
+        info_hash,
+        size_bytes,
+        seeders,
+        leechers,
+        category_ids,
+        source_label: Some("Torznab".to_owned()),
+        published_unix_secs,
+        source,
+    })
 }
 
 #[async_trait]
@@ -600,7 +613,7 @@ enum Field {
 }
 
 #[derive(Debug, Default)]
-struct RawItem {
+pub(crate) struct RawItem {
     title: Option<String>,
     link: Option<String>,
     pub_date: Option<String>,
@@ -1630,5 +1643,44 @@ mod tests {
         let error = TorznabProvider::new("ftp://indexer.example/api", None, &network)
             .expect_err("scheme rejected");
         assert_eq!(error.rule, "scheme");
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_oversized_and_oversized_field_input() {
+        let oversized = "a".repeat(MAX_PROVIDER_RESPONSE_BYTES.saturating_add(1));
+        let server = StubServer::start(move |_| StubResponse::xml(200, oversized.clone())).await;
+        let provider = provider_for(&server, false);
+        let cancel = CancellationToken::new();
+        let error = provider
+            .search(search_request("legal", 10), &cancel)
+            .await
+            .expect_err("oversized body");
+        assert_eq!(error.reason, "response_too_large");
+        server.stop().await;
+
+        let base = Url::parse("https://torznab.invalid/api").expect("base");
+        let error = parse_search_body(&base, b"<rss><channel>", 10).expect_err("malformed xml");
+        assert_eq!(error.reason, "invalid_response");
+
+        let long_url = format!(
+            "https://torznab.invalid/download/1?x={}",
+            "a".repeat(MAX_RESULT_URL_BYTES)
+        );
+        let xml = format!(
+            r#"<rss version="2.0"><channel><item><title>Valid</title><link>{long_url}</link></item></channel></rss>"#
+        );
+        let releases = parse_search_body(&base, xml.as_bytes(), 10).expect("parse oversized url");
+        assert_eq!(releases.len(), 0);
+
+        let long_title = "T".repeat(MAX_TITLE_CHARS.saturating_add(200));
+        let xml = format!(
+            r#"<rss version="2.0"><channel><item><title>{long_title}</title><enclosure url="https://torznab.invalid/download/1.torrent" length="10" type="application/x-bittorrent" /></item></channel></rss>"#
+        );
+        let releases = parse_search_body(&base, xml.as_bytes(), 10).expect("parse oversized title");
+        assert_eq!(releases.len(), 1);
+        assert_eq!(
+            releases.first().expect("release").title.chars().count(),
+            MAX_TITLE_CHARS
+        );
     }
 }

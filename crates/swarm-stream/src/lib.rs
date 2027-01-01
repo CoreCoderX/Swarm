@@ -15,6 +15,8 @@
 #![warn(missing_docs)]
 
 pub mod external;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 pub mod player;
 pub mod playlist;
 pub mod server;

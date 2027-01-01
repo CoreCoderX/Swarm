@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Component, Path, PathBuf};
+#[cfg(any(test, feature = "testing"))]
+use std::time::Duration;
 
 use librqbit::limits::LimitsConfig;
 use swarm_domain::{FileIndex, MagnetLink, Rate};
@@ -161,9 +163,17 @@ pub struct EngineConfig {
     /// binding for HTTP clients (ADR-0013).
     pub bind_device_name: Option<String>,
     /// Test-only override that permits loopback targets for inline engine
-    /// tests. Never available in production builds (`cfg(test)` only).
+    /// tests. Never available in production builds (`test` or `testing`
+    /// feature only).
     #[cfg(any(test, feature = "testing"))]
     pub allow_private_test_network: bool,
+    /// Test-only override for the tracker refresh interval.
+    ///
+    /// The soak harness uses this to recover quickly after a simulated swarm
+    /// flap. Never available in production builds (`test` or `testing` feature
+    /// only).
+    #[cfg(any(test, feature = "testing"))]
+    pub force_tracker_interval: Option<Duration>,
 }
 
 impl EngineConfig {
@@ -190,6 +200,8 @@ impl EngineConfig {
             bind_device_name: None,
             #[cfg(any(test, feature = "testing"))]
             allow_private_test_network: false,
+            #[cfg(any(test, feature = "testing"))]
+            force_tracker_interval: None,
         }
     }
 

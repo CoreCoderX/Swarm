@@ -482,12 +482,12 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T7.3 | Needs human verification |
 | T7.4 | Blocked |
 | T7.5 | Blocked |
-| T9.1 | Not started |
+| T9.1 | Needs human verification |
 | T9.2 | Blocked |
-| T9.3 | Not started |
+| T9.3 | Needs human verification |
 | T9.4 | Blocked |
 
-**Blocked by user:** T7.5 (UI refinement) - "User need UI refinement after completion of project"; scope is not yet defined. T7.4 (Release), T9.2 (Accessibility and i18n audit), and T9.4 (Docs and release) depend on T7.5 and are Blocked. Do not release or create tags; the application name remains unconfirmed, and version 0.1.0 plus application ID `dev.swarm.client` are kept. Physical Android device checks for T7.1-T7.3 remain Needs human verification and are v0.1 blockers.
+**Blocked by user:** T7.5 (UI refinement) - "User need UI refinement after completion of project"; scope is not yet defined. T7.4 (Release), T9.2 (Accessibility and i18n audit), and T9.4 (Docs and release) depend on T7.5 and are Blocked. Do not release or create tags; the application name remains unconfirmed, and version 0.1.0 plus application ID `dev.swarm.client` are kept. Physical Android device checks for T7.1-T7.3 remain Needs human verification and are v0.1 blockers. T9.3's full 72-hour / 120-torrent soak (expected 35 kills and 35 flaps) remains Needs human verification; run it per `docs/runbooks/soak.md`.
 
 | Phase gate | Human approval |
 |---|---|

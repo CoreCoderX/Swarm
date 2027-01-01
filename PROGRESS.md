@@ -3506,3 +3506,151 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: push to `phase/7-android`, wait for CI green on the final head, merge
   PR #8 through GitHub, then create a new branch from updated `main` and work
   only on T9.1 and T9.3.
+
+## 2027-01-01 13:35 - Phase 9 T9.1 security review - Needs human verification
+
+- Last job done: implemented T9.1 on `phase/9-hardening` (ADR-0025). Tightened
+  `apps/app/src-tauri/capabilities/default.json` to `permissions: []` and
+  restricted `android.json` (`android-back`, `platforms: ["android"]`) to
+  exactly `core:app:allow-exit`, `core:app:allow-register-listener`, and
+  `core:app:allow-remove-listener`; added `form-action 'none'`, `frame-src
+  'none'`, and `worker-src 'none'` to the CSP in `tauri.conf.json`
+  (`style-src-attr 'unsafe-inline'`, `media-src http://127.0.0.1:*`, and
+  `connect-src ipc: http://ipc.localhost` retained after auditing UI forms,
+  styles, and absence of web workers). Extracted pure parser helpers in
+  `swarm-search` (`parse_search_body`, `validate_release`, `validate_item`,
+  `validate_doc`, `archive_torrent_url`, `decode_page`, `collect_page`) and
+  exposed `fuzzing` features (`swarm-search`, `swarm-stream`) with fixed
+  synthetic-origin wrappers and release/Range invariants. Added eight fuzz
+  targets (`magnet_parse`, `torrent_bencode`, `path_sanitize`,
+  `prowlarr_response`, `torznab_response`, `torrents_csv_response`,
+  `internet_archive_response`, `http_range`) alongside existing
+  `subtitle_convert`, extensionless seeds under `fuzz/corpus/`, mirror of
+  root vendored librqbit patches in `fuzz/Cargo.toml`, and regenerated
+  `fuzz/Cargo.lock`. Added `.github/workflows/nightly-fuzz.yml` (daily cron +
+  dispatch, `contents: read`, pinned SHAs, `fail-fast: false`, 9-target matrix,
+  `-max_total_time=3600 -rss_limit_mb=2048 -timeout=10`, artifact upload on
+  failure; existing 60 s PR `subtitle_convert` smoke unchanged). Added
+  `xtask policy` (`policy.rs` + 18 integration tests), `just policy`,
+  `just pnpm-audit`, `just fuzz <target>`, and wired `policy` and `pnpm-audit`
+  into `just check`. Added per-provider malformed/oversized-response/field
+  negative tests and fuzz-wrapper unit tests. Updated
+  `docs/security/threat-model.md` (replaced stale `core:default` claims and
+  added Phase 9 status), added ADR-0025, and updated `docs/architecture.md`
+  and `CHANGELOG.md`.
+- Files: `apps/app/src-tauri/capabilities/{default,android}.json`,
+  `apps/app/src-tauri/tauri.conf.json`,
+  `crates/swarm-search/{Cargo.toml,src/{lib,fuzzing,prowlarr,torznab,torrents_csv,internet_archive}.rs}`,
+  `crates/swarm-stream/{Cargo.toml,src/{lib,fuzzing,server}.rs}`,
+  `fuzz/{Cargo.toml,Cargo.lock,fuzz_targets/*.rs,corpus/}`,
+  `.github/workflows/nightly-fuzz.yml`, `justfile`,
+  `xtask/{Cargo.toml,src/{lib,main,policy}.rs,tests/policy.rs}`, `Cargo.lock`,
+  `docs/security/threat-model.md`, `docs/adr/0025-phase-9-security-hardening.md`,
+  `docs/architecture.md`, `CHANGELOG.md`, `TASK.md`, `PROGRESS.md`.
+- Verified: `cargo test -p xtask -j 2` (9 unit + 18 policy + 7 secrets pass);
+  `cargo test -p swarm-search --features fuzzing -p swarm-stream --features
+  fuzzing -j 2` (42 + 21 tests pass; `swarm-domain` 6 pass);
+  `cargo clippy -p swarm-search -p swarm-stream -p swarm-domain -p xtask
+  --all-targets --all-features -j 2 -- -D warnings`; `cargo check -p
+  swarm-search -p swarm-stream --all-targets -j 2`; `cargo check
+  --manifest-path fuzz/Cargo.toml --all-targets -j 2` (all nine targets
+  compile on stable 1.99.0; root `Cargo.lock` untouched by fuzz work);
+  `cargo check -p swarm-app --lib -j 2` (Tauri build script accepts tightened
+  capabilities); `cargo fmt --all -- --check`; `cargo run -p xtask -j 2 --
+  policy` (47 checks OK); `hygiene` (456 files) and `secrets` (603 files) OK;
+  `cargo deny check` (advisories/bans/licenses/sources ok); `cargo audit`
+  (no vulnerabilities; 5 allowed warnings: chrono, zbus_names, zvariant,
+  zvariant_derive unmaintained, field-offset yanked); `pnpm audit
+  --audit-level high` (no known vulnerabilities); `scripts/generate-licenses.mjs
+  --check`; `scripts/generate-sbom.mjs --check`.
+- Not verified: actually executing any `cargo-fuzz` target for 1 h (nightly
+  Rust + `cargo-fuzz` not installed locally; first `nightly-fuzz.yml` run
+  requires GitHub Actions) and CI on the T9.1 commit � **Needs human
+  verification**. T9.2/T9.4 remain Blocked by T7.5; Phase 9 gate Pending.
+- Sources: Tauri 2.13.1 `src/ipc/authority.rs`, `src/webview/mod.rs`, generated
+  schemas, `@tauri-apps/api` 2.13.0 `app.js`/`core.js`; UI grep for
+  `@tauri-apps` imports, `<form>`, and workers; ADR-0025 evidence list.
+- Commit: this commit.
+- Next: implement T9.3 soak/chaos harness (ADR-0026) and document full-run
+  command/pass criteria.
+
+## 2027-01-01 14:15 - Phase 9 T9.3 soak and chaos harness - Needs human verification
+
+- Last job done: implemented T9.3 on `phase/9-hardening` (ADR-0026). Added
+  `swarm-cli soak` (defaults 259,200 s / 120 torrents; `--duration` 10-604,800,
+  `--torrents` 1-500, optional empty `--workspace` preserved for inspection)
+  and internal `swarm-cli soak-worker`. The supervisor generates N deterministic
+  two-file torrents (`data.bin` 96 KiB, `nested/extra.bin` 32 KiB, 8 KiB
+  pieces), writes `manifest.txt`/`torrents/<hex>.torrent`, runs a loopback
+  `TestServer` tracker plus one `TestSeeder::start_many` session with upload
+  capped at `clamp(total_bytes*3/duration, 64 KiB/s, 4 MiB/s)`, spawns the
+  worker child, kills it via `Child::kill` (SIGKILL on Unix,
+  `TerminateProcess` on Windows), flaps the swarm by stopping the seeder and
+  clearing tracker peers before restoring a fresh seeder, writes `drain`, then
+  requires exit success, `phase=done`, `managed=complete=N`, SHA-256 equality
+  for every downloaded file, expected kill/flap counts, and every worker counter
+  >= 1 before printing `soak: stats ...` and `soak: PASS`. The worker drives the
+  real loopback-only `LibrqbitEngine`, `SqliteStore`, and `Core`; injects
+  `StorageFull` piece-write faults through the new test-only `WriteFault` and
+  faulting storage factory; rotates `Core` clock offsets (`+37 min`, `-11 h`,
+  `+26 h`, `-45 min`, `-2 days`, `+5 min`, `0`); alternates pause/resume and
+  completed-torrent remove/re-add churn; and drains by clearing faults,
+  resetting the clock, and resuming paused/failed torrents. Added test-only
+  `EngineConfig::force_tracker_interval` (librqbit `AddTorrentOptions`) and
+  `TestSeeder::start_many`. Fixed two recovery defects found by the harness:
+  engine pause is now a no-op for backend `Error` torrents so the core can
+  release their slot, and `Core::resume`/`force_start`/`resume_all`
+  re-initialize engine-failed torrents before queue reconciliation. Added
+  `just soak` (short 15 s / 4 torrent default; `just soak 259200 120` for the
+  full run), unit tests (plan scaling, clock shifts, manifest/status
+  round-trip/rejection), engine `soak_faults` tests, and a 15 s / 4 torrent
+  integration test asserting exact `kills=1`/`flaps=3`, all counters > 0,
+  verified 4 torrents / 8 files, and `soak: PASS`. Documented the full 72 h
+  command, pass criteria, and simulation boundaries in
+  `docs/runbooks/soak.md`; updated ADR-0026, architecture section 23, and
+  CHANGELOG.
+- Files: `crates/swarm-cli/src/{soak.rs,main.rs}`,
+  `crates/swarm-cli/tests/{soak.rs,scenario.rs}`,
+  `crates/swarm-engine/src/{testing.rs,config.rs,engine.rs}`,
+  `crates/swarm-engine/tests/soak_faults.rs`,
+  `crates/swarm-engine/Cargo.toml`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs}`, `Cargo.lock`, `justfile`,
+  `TASK.md`, `CHANGELOG.md`, `PROGRESS.md`,
+  `docs/adr/0026-soak-chaos-harness.md`, `docs/runbooks/soak.md`,
+  `docs/architecture.md`.
+- Verified: `cargo test -p swarm-cli -j 2` (10 unit + 3 scenario + 1 short-soak
+  integration test pass; soak test 18.67 s); manual
+  `cargo run -p swarm-cli -j 2 -- soak --duration 15 --torrents 4 --workspace
+  <empty>` printed `soak: verified torrents=4 files=8 mismatches=0`,
+  `soak: stats kills=1 restarts=1 flaps=3 disk_faults=2 disk_failures=6
+  disk_recoveries=4 clock_jumps=5 pauses=7 resumes=6 churn_cycles=3`, and
+  `soak: PASS`; `cargo test -p swarm-core --lib -j 2` (105 pass);
+  `cargo test -p swarm-engine --all-features -j 2` (70 pass across 10 suites,
+  including `soak_faults` 2/2); `cargo clippy -p swarm-cli --all-targets
+  --all-features -j 2 -- -D warnings`; same for `swarm-core`; `swarm-engine`
+  with all targets/all features and with default features; `cargo check -p
+  swarm-app --lib -j 2`; `cargo fmt --all -- --check`; `pnpm exec prettier
+  --check .`; `cargo test -p xtask -j 2`; `cargo run -p xtask -j 2 -- policy`
+  (47 checks OK); `hygiene` (459 files) and `secrets` (608 files) OK; `just
+  --dry-run soak` and `just --dry-run soak 259200 120` expand to the expected
+  commands; `cargo deny check` (advisories/bans/licenses/sources ok); `node
+  scripts/generate-licenses.mjs --check` OK; `node
+  scripts/generate-sbom.mjs --check` deterministic (744565 bytes).
+- Not verified: the full 72-hour / 120-torrent soak (expected 35 kills and 35
+  flaps; run `cargo run --release -p swarm-cli -j 2 -- soak --duration 259200
+  --torrents 120 --workspace <empty absolute dir>` or `just soak 259200 120`,
+  pass criteria in `docs/runbooks/soak.md`) was not executed and remains
+  **Needs human verification**; CI on the T9.3 commit is pending; T9.1 nightly
+  1 h/target fuzz runs remain **Needs human verification**; physical Android
+  device checks for T7.1-T7.3 remain **Needs human verification** and v0.1
+  blockers; T7.4/T7.5 are Blocked by user and T9.2/T9.4 remain Blocked on T7.5;
+  Phase 9 gate remains Pending. Disk-full, network flap, clock changes, and
+  process kill are boundary-level simulations as documented in ADR-0026.
+- Sources: T9.3 requirements in `TASK.md`; ADR-0026; `docs/runbooks/soak.md`;
+  `crates/swarm-cli/src/soak.rs`; vendored `librqbit` session/torrent-state and
+  tracker-comms sources for pause/unpause, `force_tracker_interval`, and
+  tracker backoff behavior; local test and short-soak command output.
+- Commit: this commit.
+- Next: human-run the full 72 h / 120 torrent soak and push for CI checks;
+  record the results, then evaluate the Phase 9 gate. Do not start T7.4, T7.5,
+  T9.2, or T9.4 while Blocked.

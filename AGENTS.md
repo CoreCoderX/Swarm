@@ -61,6 +61,10 @@ Work through the whole approved phase without asking between tasks (`TASK.md` §
 - Give each subagent a clear scope, expected output, and the relevant `AGENTS.md` rules. Never let two agents edit the same files.
 - Subagents do not commit, merge, push, or approve. Verify their results yourself before relying on or reporting them.
 
+### 0.8 Push and CI before gate reports
+- Before every gate report, push the phase branch to `origin` and check CI for the pushed head commit.
+- Report the pushed commit SHA, PR/merge state, and every CI job result. Never present a gate report from local checks alone or while CI is pending or failing; fix root causes and repeat until all jobs are green.
+
 ---
 
 ## 1. Prime directives (in priority order)

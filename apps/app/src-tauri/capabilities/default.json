@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Baseline capability for the main window: core APIs only. No filesystem, shell, or HTTP permissions are granted.",
+  "description": "Least-privilege desktop capability for the main window: no core or plugin permissions. The UI calls only Swarm's own commands and receives Channel events; desktop plugins are invoked exclusively from Rust.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": []
 }

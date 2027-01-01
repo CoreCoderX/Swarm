@@ -361,12 +361,35 @@ pub struct LibrqbitEngine {
     shutdown_started: AtomicBool,
     events: broadcast::Sender<EngineEvent>,
     records: RwLock<BTreeMap<InfoHash, Arc<TorrentRecord>>>,
+    #[cfg(any(test, feature = "testing"))]
+    force_tracker_interval: Option<Duration>,
 }
 
 impl LibrqbitEngine {
     /// Validates the configuration, creates the required directories, starts
     /// the embedded session, and restores persisted torrents.
     pub async fn start(config: EngineConfig) -> Result<Self, EngineError> {
+        Self::start_inner(config, None).await
+    }
+
+    /// Starts an engine whose session storage fails piece writes while
+    /// `write_fault` is active (test-only disk-full injection).
+    #[cfg(feature = "testing")]
+    pub async fn start_with_write_fault(
+        config: EngineConfig,
+        write_fault: crate::testing::WriteFault,
+    ) -> Result<Self, EngineError> {
+        Self::start_inner(
+            config,
+            Some(crate::testing::faulting_storage_factory(write_fault)),
+        )
+        .await
+    }
+
+    async fn start_inner(
+        config: EngineConfig,
+        storage_factory: Option<librqbit::storage::BoxStorageFactory>,
+    ) -> Result<Self, EngineError> {
         config.validate()?;
 
         tokio::fs::create_dir_all(&config.download_root)
@@ -386,12 +409,15 @@ impl LibrqbitEngine {
         let allow_private_network = crate::net::private_network_test_override(&config);
         let web_seed_client = crate::net::build_web_seed_client(&config)?;
         let shutdown_token = CancellationToken::new();
-        let options = build_session_options(
+        let mut options = build_session_options(
             &config,
             &shutdown_token,
             Some(web_seed_client),
             allow_private_network,
         );
+        if let Some(storage_factory) = storage_factory {
+            options.default_storage_factory = Some(storage_factory);
+        }
         let session = Session::new_with_opts(config.download_root.clone(), options)
             .await
             .map_err(|_| EngineError::Backend {
@@ -416,6 +442,8 @@ impl LibrqbitEngine {
             shutdown_started: AtomicBool::new(false),
             events,
             records: RwLock::new(records),
+            #[cfg(any(test, feature = "testing"))]
+            force_tracker_interval: config.force_tracker_interval,
         })
     }
 
@@ -825,15 +853,11 @@ impl LibrqbitEngine {
             ratelimits: rate_limits.to_backend(),
             ..Default::default()
         };
-        if let Some(priorities) = file_priorities.as_deref() {
-            add_options.file_priorities = Some(
-                priorities
-                    .iter()
-                    .copied()
-                    .map(to_backend_priority)
-                    .collect(),
-            );
+        #[cfg(any(test, feature = "testing"))]
+        {
+            add_options.force_tracker_interval = self.force_tracker_interval;
         }
+        apply_file_priorities(&mut add_options, file_priorities.as_deref());
         if !trackers.is_empty() {
             add_options.trackers = Some(trackers);
         }
@@ -1005,7 +1029,13 @@ impl TorrentEngine for LibrqbitEngine {
         self.ensure_running(operation)?;
         let record = self.record(info_hash, operation)?;
         record.resume_token.fetch_add(1, Ordering::AcqRel);
-        if matches!(record.handle.stats().state, TorrentStatsState::Paused) {
+        if matches!(
+            record.handle.stats().state,
+            TorrentStatsState::Paused | TorrentStatsState::Error
+        ) {
+            // A paused or errored torrent is already stopped. Treating pause as
+            // a no-op lets the core release a failed torrent's queue slot
+            // without turning the bookkeeping pause into another backend error.
             return Ok(());
         }
         record.harvest_live_totals();
@@ -2334,6 +2364,18 @@ fn summary_for_record(record: &TorrentRecord, api: &Api) -> TorrentSummary {
         output_folder: record.output_folder.clone(),
         files,
         stats,
+    }
+}
+
+fn apply_file_priorities(options: &mut AddTorrentOptions, priorities: Option<&[FilePriority]>) {
+    if let Some(priorities) = priorities {
+        options.file_priorities = Some(
+            priorities
+                .iter()
+                .copied()
+                .map(to_backend_priority)
+                .collect(),
+        );
     }
 }
 

@@ -2147,6 +2147,24 @@ async fn stats_failure_marks_failed_and_explicit_resume_recovers() {
     );
     let again = core.resume(h0).await.expect("resume engine failure");
     assert_eq!(again.state, TorrentState::Downloading);
+
+    assert!(engine.set_stats(h0, stats(TorrentState::Failed, 4_096, 1_000, 0, false)));
+    clock.advance_ms(1_000);
+    core.sample().await.expect("second engine failure sample");
+    let forced = core
+        .force_start(h0)
+        .await
+        .expect("force-start engine failure");
+    assert_eq!(forced.state, TorrentState::Downloading);
+
+    assert!(engine.set_stats(h0, stats(TorrentState::Failed, 4_096, 1_000, 0, false)));
+    clock.advance_ms(1_000);
+    core.sample().await.expect("third engine failure sample");
+    let resumed_all = core.resume_all().await.expect("resume-all engine failure");
+    assert_eq!(
+        resumed_all.first().map(|snapshot| snapshot.state),
+        Some(TorrentState::Downloading)
+    );
     core.shutdown().await.expect("shutdown");
 }
 

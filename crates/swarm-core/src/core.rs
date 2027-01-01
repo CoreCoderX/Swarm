@@ -2501,9 +2501,46 @@ impl ActorState {
         if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
             runtime.operation_failed = false;
         }
+        self.resume_failed_engine(info_hash, now).await?;
         self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
+    }
+
+    /// Re-initializes an engine-reported failed torrent on explicit resume.
+    ///
+    /// The queue releases a failed torrent's slot, but the embedded backend
+    /// keeps its error state until the engine resumes it. Explicit resume must
+    /// therefore clear that backend error before queue reconciliation can
+    /// grant a fresh slot; otherwise the torrent would stay failed forever.
+    async fn resume_failed_engine(
+        &mut self,
+        info_hash: InfoHash,
+        now: u64,
+    ) -> Result<(), CoreError> {
+        let engine_failed = self
+            .runtimes
+            .get(&info_hash)
+            .is_some_and(|runtime| runtime.engine_state == TorrentState::Failed);
+        if !engine_failed {
+            return Ok(());
+        }
+        match self.engine.resume(info_hash).await {
+            Ok(()) => match self.engine.stats(info_hash) {
+                Ok(stats) => {
+                    self.observe_stats(info_hash, stats, now);
+                    Ok(())
+                }
+                Err(error) => {
+                    self.mark_failed(info_hash);
+                    Err(CoreError::Engine(error))
+                }
+            },
+            Err(error) => {
+                self.mark_failed(info_hash);
+                Err(CoreError::Engine(error))
+            }
+        }
     }
 
     async fn handle_pause_all(&mut self) -> Result<Vec<TorrentSnapshot>, CoreError> {
@@ -2520,14 +2557,24 @@ impl ActorState {
     async fn handle_resume_all(&mut self) -> Result<Vec<TorrentSnapshot>, CoreError> {
         let now = self.clock.now_ms();
         let order = self.queue.order();
-        for info_hash in order {
+        for info_hash in order.iter().copied() {
             self.queue.resume(info_hash)?;
             if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
                 runtime.operation_failed = false;
             }
         }
+        let mut first_error: Option<CoreError> = None;
+        for info_hash in order {
+            if let Err(error) = self.resume_failed_engine(info_hash, now).await {
+                record_error(&mut first_error, error);
+            }
+        }
         self.emit(CoreEvent::TorrentsChanged { at_ms: now });
-        self.finalize(now, true).await?;
+        let finalized = self.finalize(now, true).await;
+        if let Some(error) = first_error {
+            return Err(error);
+        }
+        finalized?;
         Ok(self.list_snapshots())
     }
 
@@ -2566,6 +2613,7 @@ impl ActorState {
         if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
             runtime.operation_failed = false;
         }
+        self.resume_failed_engine(info_hash, now).await?;
         self.emit(CoreEvent::TorrentsChanged { at_ms: now });
         self.finalize(now, true).await?;
         self.snapshot(info_hash)
