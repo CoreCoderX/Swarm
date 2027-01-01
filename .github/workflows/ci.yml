@@ -291,6 +291,125 @@ jobs:
           test -s "$apk"
           ls -lh "$apk"
 
+      - name: Install Android emulator and system image
+        run: sdkmanager --install "emulator" "system-images;android-36;google_apis;x86_64"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Run Android emulator smoke test
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
+          adb="$sdk_root/platform-tools/adb"
+          echo "no" | avdmanager create avd --name swarm-smoke --package "system-images;android-36;google_apis;x86_64" --device pixel_5 --force
+          "$sdk_root/emulator/emulator" -avd swarm-smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            "$adb" emu kill >/dev/null 2>&1 || true
+            wait "$emulator_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          "$adb" wait-for-device
+          booted=0
+          for _ in $(seq 1 120); do
+            if [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$booted" -ne 1 ]; then
+            echo "emulator did not finish booting" >&2
+            cat "$RUNNER_TEMP/emulator.log" >&2 || true
+            exit 1
+          fi
+          smoke_status=0
+          node scripts/android-smoke.mjs || smoke_status=$?
+          if [ "$smoke_status" -ne 0 ]; then
+            "$adb" logcat -d > android-smoke-logcat.txt || true
+            cat "$RUNNER_TEMP/emulator.log" >&2 || true
+          fi
+          exit "$smoke_status"
+
+      - name: Upload Android smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-smoke-diagnostics
+          path: |
+            android-smoke-logcat.txt
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Android release size budget (T7.3). Builds unsigned x86_64 release
+  # artifacts only; no signing keys are used or produced.
+  android-size:
+    name: android-size (unsigned release APK/AAB budget)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: >-
+            platform-tools
+            platforms;android-37.0
+            build-tools;36.1.0
+            ndk;28.2.13676358
+
+      - name: Configure Android NDK path
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
+          test -d "$sdk_root/ndk/28.2.13676358"
+          echo "NDK_HOME=$sdk_root/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk_root/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.99.0"
+          targets: x86_64-linux-android
+
+      - name: Cache Rust build artefacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          key: android-size
+
+      - name: Install pnpm and Node.js
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@22
+          cache: true
+          cache-dependency-path: pnpm-lock.yaml
+          require-lockfile: true
+
+      - name: Install just
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: just@1.60.0
+
+      - name: Initialize Android project
+        run: just android-init
+
+      - name: Build unsigned release artifacts and enforce size budget
+        run: just android-size
+
   # UI axe + visual regression (T2.1-T2.3 gallery + app shell). Runs only on
   # Linux Chromium; visual baselines are committed alongside the specs.
   gallery:

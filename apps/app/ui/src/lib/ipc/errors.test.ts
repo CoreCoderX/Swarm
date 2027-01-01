@@ -235,6 +235,40 @@ describe("typed error presentation", () => {
     }
   });
 
+  test("maps mobile error keys and permission rules added for Phase 7", () => {
+    const keys = [
+      "error.mobile.unsupported",
+      "error.mobile.permission_failed",
+      "error.mobile.unavailable",
+    ] as const;
+    for (const key of keys) {
+      expect(errorMessageKey({ code: "mobile_code", message_key: key, details: {} })).toBe(key);
+    }
+    expect(
+      describeError({
+        code: "mobile_unsupported",
+        message_key: "error.mobile.unsupported",
+        details: { rule: "not_android" },
+      }),
+    ).toBe(t("error.mobile.unsupported"));
+    expect(
+      describeError({
+        code: "mobile_unavailable",
+        message_key: "error.mobile.unavailable",
+        details: { rule: "controller" },
+      }),
+    ).toBe(t("error.mobile.unavailable"));
+    const permission = (rule: string) => ({
+      code: "mobile_permission_failed",
+      message_key: "error.mobile.permission_failed",
+      details: { rule },
+    });
+    expect(describeError(permission("busy"))).toBe(t("error.mobile.permission_busy"));
+    expect(describeError(permission("busy"))).not.toBe(t("error.rule.busy"));
+    expect(describeError(permission("rejected"))).toBe(t("error.mobile.permission_failed"));
+    expect(describeError(permission("platform"))).toBe(t("error.mobile.permission_failed"));
+  });
+
   test("normalizes unknown error shapes to the unavailable transport error", () => {
     expect(
       errorMessageKey({

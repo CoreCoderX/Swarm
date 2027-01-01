@@ -2697,3 +2697,812 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: wait for CI green on this status commit, update PR #7 and merge it
   through GitHub, then create the Phase 7 branch and start T7.1.
+
+## 2026-12-31 20:06 — T7.1 Android platform plugin — Needs human verification
+- Last job done: implemented T7.1 across `swarm-core`, `swarm-ipc`,
+  `tauri-plugin-platform-android`, `swarm-app`, and the Settings UI: mobile
+  transfer gate persisted as `settings.mobile.v1` (Wi-Fi-only, battery-aware,
+  256 MiB low-storage floor; fail-closed defaults), structured localized
+  foreground-service notifications with Pause/Resume/Stop actions and 5 s
+  speed-update throttling, 1 s controller tick with 2 s condition / 5 s
+  permission refresh, `NetworkCallback` network facts, conditional partial
+  wake and Wi-Fi locks, Android Keystore AES-256-GCM `SecretStore` with no
+  plaintext fallback, external-to-internal storage fallback, runtime
+  permission aliases and serialized requests, deferred Android bootstrap with
+  logcat token-only error reporting, and the user-initiated job evaluation
+  (rejected for transfer work in v0.2). Added `settings_set_mobile`,
+  `mobile_status`, and `mobile_request_permission` (72 commands total),
+  regenerated bindings, Settings -> Mobile UI with live status/blockers and
+  permission prompts, desktop unsupported/mock parity, tests, and docs.
+- Files: `crates/swarm-core/src/{mobile.rs,core.rs,settings.rs,lib.rs}`,
+  `crates/swarm-ipc/src/{mobile.rs,lib.rs,torrent.rs}`,
+  `plugins/platform-android/{Cargo.toml,src/lib.rs,src/model.rs,android/...}`,
+  `apps/app/src-tauri/src/{mobile.rs,state.rs,ipc.rs,lib.rs,desktop/platform.rs,update.rs}`,
+  `apps/app/ui/src/lib/features/settings/MobileSection.svelte`,
+  `apps/app/ui/src/lib/ipc/{index.ts,mock.ts,errors.ts,bindings.ts}`,
+  `apps/app/ui/src/lib/state/settings.svelte.ts`,
+  `apps/app/ui/src/lib/i18n/messages.ts`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `CHANGELOG.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; targeted `cargo clippy -p
+  swarm-core -p swarm-ipc -p tauri-plugin-platform-android -p swarm-app
+  --all-targets --all-features -j 2 -- -D warnings` exit 0; `cargo test -p
+  swarm-core -p swarm-ipc -p tauri-plugin-platform-android --all-features -j 2`
+  exit 0 (`swarm-core` 102 unit + 1 `phase3_e2e`, `swarm-ipc` 52,
+  `tauri-plugin-platform-android` 14); `cargo test -p swarm-app
+  --all-features -j 2` exit 0 (61 lib + 18 `ipc_roundtrip`); `just
+  bindings-check` exit 0; `just hygiene` OK (421 files); `just secrets` OK
+  (557 files); `just licenses-check` OK (6 JS packages, report 577424 bytes);
+  `just sbom-check` deterministic (744493 bytes); `just deny` exit 0
+  (advisories/bans/licenses/sources ok); `just audit` exit 0 (5 allowed
+  warnings); UI on final UI files: `pnpm typecheck` 0 errors/warnings,
+  `pnpm test` 33 files / 303 passed, `pnpm lint` exit 0, Prettier check OK,
+  production UI build OK (30 files, no mock IPC markers); `tauri android build
+  --debug --target x86_64 --apk` exit 0 producing `app-universal-debug.apk`
+  (799,849,716 bytes).
+- Not verified: on-device/emulator runtime of the T7.1 features — foreground
+  service lifecycle and notification actions, runtime permission prompts and
+  API 37 `ACCESS_LOCAL_NETWORK`, Keystore encrypt/decrypt, wake/Wi-Fi lock
+  hold/release and battery drain, storage fallback, 6 h service timeout, and
+  mobile transfer gating in a live engine; physical Android devices; on-device
+  API 37 behavior (no API 37 system image installed). Residual earlier NHV
+  items (macOS/Linux runtime/installers/Flatpak, MSI, live signed updater
+  H5/H6, OS signing, manual screen readers, visual toast, magnet default user
+  choice, GPLv3 source offer) remain open. T7.2–T7.4 are not started; the
+  Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.1; `AGENTS.md` §0/§3/§5/§6/§12/§16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`; local Kotlin
+  and Rust sources listed above; `justfile`.
+- Commit: this commit.
+- Next: T7.2 mobile UX (compact layouts, bottom navigation, sheets, predictive
+  back, share-sheet and `magnet:` intent handling, edge-to-edge, dynamic color,
+  on-screen Android subtitle cues over Media3).
+
+## 2026-12-31 22:06 - T7.2 mobile UX slice (a): edge-to-edge safe areas and adaptive surfaces - In progress
+- Last job done: implemented T7.2 slice (a) across the platform plugin,
+  `swarm-ipc`, `swarm-app`, `@swarm/ui`, and the app UI. Added the
+  `SafeAreaInsets` bridge (`PlatformPlugin.getSafeAreaInsets` reading
+  `systemBars() or displayCutout()` in CSS pixels; Rust `SafeAreaInsets`
+  clamping to `[0, 200]`; `mobile_safe_area_insets` produce command, 73 total),
+  `--swarm-safe-*` tokens combining `env()` with native insets, safe-area
+  padding on `AppBar`, navigation bar/rail/drawer, `.shell__main`, `Dialog`,
+  `BottomSheet` (plus footer `actions`, `role`, non-dismissible support),
+  and `SideSheet`; a coalescing `watchSafeAreaInsets` root-layout watcher; a
+  shared reactive `viewport` store replacing the shell's local width;
+  `AdaptiveDialog`/`AdaptiveSheet` wrappers (bottom sheet on compact,
+  dialog/side sheet otherwise) wired into the shell appearance sheet,
+  add/create/label dialogs, torrent details sheet, remove confirmation, and
+  About dialog; compact torrent layout (Name/Status/Progress columns, compact
+  Pause/Resume/Details buttons, "More actions" overflow `Menu` for Force start,
+  Force recheck, Labels, Move up, Move down, Remove) with shared
+  enablement/menu helpers in `torrentView.ts`; mock/desktop fallbacks, unit
+  tests, compact e2e coverage, and documentation updates.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/PlatformPlugin.kt`,
+  `plugins/platform-android/src/{model.rs,lib.rs}`, `crates/swarm-ipc/src/{mobile.rs,lib.rs}`,
+  `apps/app/src-tauri/src/{mobile.rs,ipc.rs}`, `apps/app/src-tauri/tests/ipc_roundtrip.rs`,
+  `apps/app/ui/src/app.html`, `apps/app/ui/src/routes/+layout.svelte`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `apps/app/ui/src/lib/layout/{safeArea.ts,safeArea.test.ts,viewport.svelte.ts,viewport.svelte.test.ts}`,
+  `apps/app/ui/src/lib/components/{AdaptiveDialog.svelte,AdaptiveSheet.svelte,adaptive.test.ts}`,
+  `apps/app/ui/src/lib/ipc/{index.ts,index.test.ts,mock.ts,mock.test.ts,bindings.ts}`,
+  `apps/app/ui/src/lib/features/torrents/{TorrentsScreen.svelte,torrentView.ts,torrentView.test.ts,AddTorrentDialog.svelte,CreateTorrentDialog.svelte,LabelDialog.svelte,TorrentDetailsSheet.svelte}`,
+  `apps/app/ui/src/lib/features/settings/AboutSection.svelte`,
+  `apps/app/ui/src/lib/i18n/messages.ts`, `apps/app/ui/e2e/shell.spec.ts`,
+  `packages/ui/src/lib/styles/base.css`,
+  `packages/ui/src/lib/components/{AppBar.svelte,NavigationBar.svelte,NavigationRail.svelte,NavigationDrawer.svelte,BottomSheet.svelte,Dialog.svelte,SideSheet.svelte,overlays.test.ts}`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `CHANGELOG.md`, `TASK.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; targeted `cargo clippy -p
+  swarm-ipc -p tauri-plugin-platform-android -p swarm-app --all-targets
+  --all-features -j 2 -- -D warnings` exit 0; `cargo test -p
+  tauri-plugin-platform-android -p swarm-ipc -p swarm-app --all-features -j 2`
+  exit 0 (`swarm-app` 62 lib + 18 `ipc_roundtrip`, `swarm-ipc` 52,
+  `tauri-plugin-platform-android` 16); Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin --offline --no-daemon`
+  BUILD SUCCESSFUL; `just bindings-check` exit 0; `just hygiene` OK; `just
+  secrets` OK; `just ui-tokens-check` OK; Prettier check OK; ESLint
+  (`apps/app/ui`, `packages/ui`, `--max-warnings=0`) exit 0;
+  `pnpm --dir packages/ui run typecheck` 0 errors/warnings; `pnpm --dir
+  apps/app/ui run typecheck` 0 errors/warnings; Vitest `packages/ui` 13 files
+  / 173 passed and `apps/app/ui` 36 files / 322 passed; production UI build OK
+  (32 files, no mock IPC markers); Playwright Chromium `shell.spec.ts` 9
+  passed (new compact bottom-sheet/column/overflow-menu test plus axe) and
+  `phase3.spec.ts` + `phase4.spec.ts` + `phase5.spec.ts` + `gallery.spec.ts`
+  42 passed.
+- Not verified: on-device rendering of native window insets and safe-area
+  padding (gesture/3-button navigation, landscape cutouts) remains **Needs
+  human verification**; no full `tauri android build` APK was rerun for this
+  slice (only the Kotlin plugin module compiled via Gradle). T7.2 slices
+  (b) predictive back, (c) intents/share/magnet, (d) dynamic color, and
+  (e) Media3 on-screen subtitle cues are not started; T7.3-T7.4 are not
+  started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; local Kotlin/Rust/TS/Svelte sources listed above;
+  `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (b) predictive back (manifest opt-in, overlay-first back
+  stack, Android back listener in the UI root layout, tests).
+
+## 2026-12-31 22:18 - T7.2 mobile UX slice (b): predictive back - In progress
+- Last job done: implemented T7.2 slice (b) across the Android plugin
+  manifest, Tauri capabilities, `@swarm/ui`, and the app UI. Added
+  `android:enableOnBackInvokedCallback="true"` to the plugin manifest
+  `<application>` (confirmed in the Gradle-merged debug manifest) and an
+  Android-only capability `android-back` (`capabilities/android.json`) granting
+  only `core:app:allow-exit`; added a shared ordered overlay stack in
+  `@swarm/ui` (`dismissTopOverlay`, `dismissibleOverlay`) used by
+  `modal()` surfaces (Dialogs, sheets, SearchView) and `Menu`, with one
+  keydown capture listener routing Escape and Tab trapping to the topmost
+  entry only; added `layout/back.ts` pure routing (overlay, then non-home
+  route to torrents, then exit from `/` only) with normalized subscription
+  lifecycle and sync/async error reporting; wrapped `onBackButtonPress` and
+  `exit(0)` in `ipc/index.ts` (the only `@tauri-apps/api/app` import); and
+  wired the listener in the root layout after `getAppPlatform()` reports
+  `android` so `/gallery` and shell routes share one controller, cleaning up
+  on teardown. Updated ADR-0003, architecture, threat model, changelog, and
+  progress docs.
+- Files: `plugins/platform-android/android/src/main/AndroidManifest.xml`,
+  `apps/app/src-tauri/capabilities/android.json`,
+  `apps/app/ui/src/routes/+layout.svelte`,
+  `apps/app/ui/src/lib/layout/{back.ts,back.test.ts}`,
+  `apps/app/ui/src/lib/ipc/{index.ts,index.test.ts}`,
+  `packages/ui/src/lib/internal/attachments.ts`,
+  `packages/ui/src/lib/components/{Menu.svelte,overlays.test.ts}`,
+  `packages/ui/src/lib/index.ts`, `docs/adr/0003-tauri-mobile-spike.md`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; narrow `cargo check -p
+  swarm-app -j 2` exit 0 (validates capability/permission configuration);
+  `just bindings-check` exit 0; `just hygiene` OK (431 files); `just secrets`
+  OK (570 files); `just ui-tokens-check` OK (3 generated files up to date);
+  `pnpm format:check` OK; `pnpm lint` exit 0 (0 warnings); `pnpm --dir
+  packages/ui run typecheck` 0 errors/0 warnings; `pnpm --dir apps/app/ui run
+  typecheck` 0 errors/0 warnings; Vitest `packages/ui` 13 files / 178 passed
+  (5 new overlay-stack tests) and `apps/app/ui` 37 files / 334 passed (11 new
+  back-controller tests, 1 new app-plugin IPC test); production UI build OK
+  (30 files checked, no mock IPC markers); Playwright Chromium full suite 51
+  passed (shell, gallery, phase3-phase5, axe); Gradle
+  `:app:processUniversalDebugMainManifest --offline --no-daemon` BUILD
+  SUCCESSFUL and the merged manifest contains
+  `android:enableOnBackInvokedCallback="true"`. No untracked `.gradle/`
+  caches were left under the plugin android directories.
+- Not verified: on-device Android 13+ predictive-back gesture handling,
+  prediction visuals, `finishAffinity` activity exit, and physical-device
+  back behavior remain **Needs human verification** (no emulator/device run
+  for this slice; emulator smoke tests are T7.3). No full `tauri android
+  build` APK was rerun for this slice. TASK.md T7.2 remains In progress; T7.2
+  slices (c) share-sheet and `magnet:` intent handling, (d) dynamic system
+  color, and (e) Media3 on-screen subtitle cues are not started; T7.3-T7.4
+  are not started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`; local Kotlin/Rust/TS/Svelte
+  sources listed above; `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (c) Android share-sheet and `magnet:` intent handling
+  (bounded Kotlin intent queue for cold start and `onNewIntent`, validation
+  and limits, typed bridge into the existing `ExternalHub`, manifest intent
+  filters, UI external-source startup on Android, tests).
+
+## 2026-12-31 23:10 - T7.2 mobile UX slice (c): share-sheet and magnet intents - In progress
+- Last job done: implemented T7.2 slice (c) across the Android plugin, the
+  shell, the mobile controller, and the UI. Added bounded native intake
+  `SwarmExternalIntents.kt` (8 in-flight/ready entries, 4 MiB stream-read cap,
+  16,384 magnet chars, 8 MiB queued payload chars, single daemon executor,
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` skipped, stable rejection tokens only)
+  wired from `PlatformPlugin.load()`/`onNewIntent()` and drained through the
+  Rust-only `takeExternalIntents` command. The plugin build script now injects
+  `VIEW` `magnet` and `SEND` `text/plain` filters into the generated activity
+  next to Tauri's `.torrent` file associations. Added `ExternalIntent`/
+  `ExternalIntents` models and `Platform::take_external_intents` with strict
+  canonical padded Base64 decoding (16 MiB cap, `too_large`/`empty`/
+  `invalid_base64`); `ShellDesktop::ingest_external_intents` validates intent
+  shape and rules and publishes normalized sources to the existing bounded
+  `ExternalHub`. Added the `take_external_intents` platform seam and
+  `MobileExternalSink` (implemented by `ShellDesktop`, passed from
+  `bootstrap_android`); the mobile actor drains at startup, on every tick, and
+  on `Resumed`, logging platform errors through `platform_error_rule` and
+  continuing. The UI starts the external-source subscription on Android via
+  `supportsExternalSources`. Updated ADR-0003, architecture 20.3, threat model,
+  changelog, and progress docs.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {SwarmExternalIntents.kt,PlatformPlugin.kt}`,
+  `plugins/platform-android/{Cargo.toml,build.rs,src/model.rs,src/lib.rs}`,
+  `apps/app/src-tauri/src/{desktop.rs,mobile.rs,state.rs}`, `Cargo.lock`,
+  `apps/app/ui/src/lib/state/{externalSources.svelte.ts,externalSources.test.ts}`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; narrow `cargo clippy -p
+  tauri-plugin-platform-android -p swarm-app --all-targets --all-features -j 2
+  -- -D warnings` exit 0; `tauri-plugin-platform-android` tests 19 passed (3
+  new model tests); `swarm-app` lib tests 67 passed (2 new controller drain
+  tests, 3 new shell intent tests) and `ipc_roundtrip` 18 passed; `apps/app/ui`
+  Vitest 37 files / 335 passed (1 new test); app UI typecheck 0 errors / 0
+  warnings; root `pnpm lint` exit 0; `pnpm format:check` clean; production UI
+  build OK (30 files checked, no mock IPC markers); `just bindings-check` OK
+  (no exported binding changes); `just hygiene` OK (432 files); `just secrets`
+  OK (571 files); `just ui-tokens-check` OK (3 generated files up to date);
+  manifest injection verified in the generated manifest; Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin
+  :app:processUniversalDebugMainManifest --offline --no-daemon` BUILD
+  SUCCESSFUL and the merged universalDebug manifest carries both
+  `tauri-file-associations` and `SWARM EXTERNAL INTENTS` filters. No
+  untracked `.gradle/` caches under the plugin android directories.
+- Not verified: real-device share-sheet and `magnet:` delivery, cold/warm
+  activity lifecycle, recents relaunch flag behavior, content-provider stream
+  reads, and the on-device Add Torrent flow remain **Needs human
+  verification**. No full `tauri android build` APK was rerun for this slice
+  (emulator smoke tests are T7.3). TASK.md T7.2 remains In progress; slices
+  (d) dynamic system color and (e) Media3 on-screen subtitle cues are not
+  started; T7.3-T7.4 are not started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; local Kotlin/Rust/TS/Svelte sources listed
+  above; `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (d) system dynamic color (system palette bridge on API 31+,
+  sanitized Rust/TS mapping, UI CSS variable overrides with theme/AMOLED
+  fallbacks, tests, docs).
+
+## 2027-01-01 00:18 - T7.2 mobile UX slice (d): system dynamic color - In progress
+- Last job done: implemented T7.2 slice (d) across the Android plugin, the
+  shell, the mobile controller, and the UI. Added `SwarmDynamicColor.kt`,
+  which reads Android 14+ (API 34) `android.R.color.system_*_light`/`*_dark`
+  role resources (31 roles on API 34-36), derives the six roles missing from
+  that resource set (`inverseSurface`, `inverseOnSurface`, `inversePrimary`,
+  `surfaceTint`, `shadow`, `scrim`), logs only `system_color_unavailable` on
+  lookup failure, and reports unavailable below API 34 where only raw tone
+  palettes exist. `PlatformPlugin.getDynamicColor` is a Rust-only Tauri
+  command. Added `DynamicColor`/`DynamicColorScheme` bridge models whose
+  `sanitized()` requires `available: true` plus complete `#rrggbb` values for
+  all 37 roles in both schemes, normalizes to lowercase, and discards the
+  whole palette on any gap; `Platform::dynamic_color` returns the unavailable
+  default off Android. Added `DynamicColorDto`/`DynamicColorSchemeDto`,
+  `MobilePlatform::dynamic_color`, `MobileCommand::DynamicColor`,
+  `MobileController::dynamic_color()`, and the `mobile_dynamic_color` IPC
+  command (command 74, 74 registered total); platform errors are logged via
+  `platform_error_rule` and fall back to unavailable. Regenerated the
+  TypeScript bindings (`just bindings`) and added `getDynamicColor()` plus
+  an unavailable mock response. Added `theme/dynamicColor.ts` and
+  `dynamicColor.test.ts`: validates every `COLOR_ROLES` role, maps camelCase
+  roles to `--md-sys-color-*`, selects light/dark/AMOLED schemes (AMOLED
+  forces the eight surface-family roles to `THEME_COLORS.amoled` values),
+  applies or removes only owned properties on `document.documentElement`,
+  and watches mount/`visibilitychange` with coalesced refreshes, failure
+  retention, and late-response suppression. Added `DynamicColorStore` and
+  wired `(app)/+layout.svelte` (`onMount` watcher, `$effect` keyed on
+  `appearance.current.theme`, teardown cleanup). Updated ADR-0003,
+  architecture 20.4, threat model, changelog, and progress docs.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {SwarmDynamicColor.kt,PlatformPlugin.kt}`,
+  `plugins/platform-android/src/{model.rs,lib.rs}`,
+  `crates/swarm-ipc/src/{mobile.rs,lib.rs}`,
+  `apps/app/src-tauri/src/{mobile.rs,ipc.rs}`,
+  `apps/app/src-tauri/tests/ipc_roundtrip.rs`,
+  `apps/app/ui/src/lib/theme/{dynamicColor.ts,dynamicColor.test.ts}`,
+  `apps/app/ui/src/lib/state/dynamicColor.svelte.ts`,
+  `apps/app/ui/src/lib/ipc/{index.ts,index.test.ts,mock.ts,mock.test.ts,bindings.ts}`,
+  `apps/app/ui/src/routes/(app)/+layout.svelte`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo fmt --all -- --check` exit 0; narrow `cargo clippy -p
+  tauri-plugin-platform-android -p swarm-ipc -p swarm-app --all-targets
+  --all-features -j 2 -- -D warnings` exit 0; `tauri-plugin-platform-android`
+  tests 22 passed (3 new model tests); `swarm-ipc` tests 53 passed (1 new DTO
+  test); `swarm-app` lib tests 68 passed (1 new controller test covering
+  sanitization, malformed payload, platform failure fallback, recovery, and
+  shutdown) and `ipc_roundtrip` 18 passed (desktop fallback asserts
+  `mobile_dynamic_color` returns the unavailable DTO); `apps/app/ui` Vitest
+  38 files / 345 passed (10 new `dynamicColor.test.ts` tests plus IPC
+  command/mock coverage); root `pnpm typecheck` 0 errors / 0 warnings; root
+  `pnpm lint` exit 0; `pnpm format:check` clean; production UI build OK (31
+  files checked, no mock IPC markers); `just bindings-check` OK (230 binding
+  lines added); `just hygiene` OK (436 files); `just secrets` OK (575 files);
+  `just ui-tokens-check` OK (3 generated files up to date); Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin --offline --no-daemon`
+  BUILD SUCCESSFUL. No untracked `.gradle/` caches under the plugin android
+  directories.
+- Not verified: real-device Material You palettes, wallpaper-driven palette
+  changes, API 34-36 derived secondary roles, and the Android 12-13 (API
+  31-33) seed-palette fallback remain **Needs human verification** (no
+  emulator/device run for this slice; emulator smoke tests are T7.3). No full
+  `tauri android build` APK was rerun for this slice. TASK.md T7.2 remains In
+  progress; slice (e) Media3 on-screen subtitle cues is not started;
+  T7.3-T7.4 are not started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; local Kotlin/Rust/TS/Svelte sources
+  listed above; SDK `android.jar` role resources (API 33-37); `justfile`.
+- Commit: this commit.
+- Next: T7.2 slice (e) Media3 on-screen subtitle cues (render sanitized,
+  bounded plain-text cues over the Android player surface, clear on stop,
+  tests, docs).
+
+## 2027-01-01 00:55 - T7.2 mobile UX slice (e): on-screen Media3 subtitle cues - Needs human verification
+- Last job done: implemented T7.2 slice (e) in the Android Media3 player
+  plugin. `Media3Plugin` now adds a top-aligned `FrameLayout` stage (45% of
+  display height) holding a `TextureView` (`setVideoTextureView`) with a
+  caption `TextView` layered above it, replacing the previous top-z-ordered
+  `SurfaceView` so cues composite over video inside the normal view hierarchy
+  above the WebView; the caption view is neither clickable nor focusable. A
+  `Player.Listener.onCues(CueGroup)` handler passes `Cue.text` values to the
+  new pure `SwarmSubtitleText` sanitizer, which renders plain text only,
+  strips ISO control characters and bidi override/isolate marks, normalizes
+  tabs and line endings, collapses blank lines, trims lines, and bounds
+  output to 8 cues, 4 lines, and 512 characters after inspecting at most
+  2,048 input characters per cue. Empty cues hide the overlay; `selectSubtitle`
+  (both branches), `load`, and `stop` clear it; `load` removes any previous
+  stage, and `stop` releases the player and removes the stage. Added
+  `SwarmSubtitleTextTest` (6 JUnit 4.13.2 tests) and `testImplementation`
+  `junit:junit:4.13.2` in the plugin's Gradle module. Updated ADR-0003 slice
+  (e), ADR-0019 amendment, architecture 20.5 and the Media3 bullet, threat
+  model (table row + slice e status), changelog, TASK.md (T7.2 ->
+  Needs human verification), and progress docs.
+- Files: `plugins/player-android/android/build.gradle.kts`,
+  `plugins/player-android/android/src/main/java/dev/swarm/player/
+  {Media3Plugin.kt,SwarmSubtitleText.kt}`,
+  `plugins/player-android/android/src/test/java/dev/swarm/player/
+  SwarmSubtitleTextTest.kt`, `docs/adr/0003-tauri-mobile-spike.md`,
+  `docs/adr/0019-android-media3-player-plugin.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`, `TASK.md`.
+- Verified: first online Gradle run
+  `:tauri-plugin-player-android:testDebugUnitTest --no-daemon` resolved the
+  previously uncached AndroidX unit-test runtime artifacts and compiled the
+  plugin and tests cleanly; 5/6 tests passed on that first run and the one
+  wrong expectation (a U+2028 separator correctly became a newline) was fixed,
+  then `:tauri-plugin-player-android:testDebugUnitTest --offline
+  --no-daemon` BUILD SUCCESSFUL with all 6 `SwarmSubtitleTextTest` tests
+  passing (XML report: 6 tests, 0 failures, 0 errors) and no Kotlin warnings
+  in the plugin compile. `just bindings-check` OK (no Rust/IPC changes);
+  `just hygiene` OK (438 files); `just secrets` OK (577 files); Prettier
+  formatting applied and docs checks clean; no untracked `.gradle/` caches
+  under the plugin android directories.
+- Not verified: on-device rendering of overlaid subtitle cues (embedded and
+  sidecar tracks, texture compositing above the WebView, cue timing with
+  edge-to-edge insets) remains **Needs human verification**; no emulator or
+  device run and no full `tauri android build` APK was performed for this
+  slice (emulator smoke tests are T7.3). No Rust or UI tests were rerun for
+  this slice because no Rust or UI sources changed. T7.3 and T7.4 are not
+  started; the Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.2; `AGENTS.md` 0/4/10/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/adr/0019-android-media3-player-plugin.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; Media3 1.11.2
+  `Cue`/`CueGroup`/`Player.Listener`/`Player.setVideoTextureView` inspected
+  with `javap`; local Kotlin/Gradle sources listed above; `justfile`.
+- Commit: this commit.
+- Next: T7.3 mobile hardening (process-death recovery, low-storage handling,
+  Doze behavior, emulator smoke tests in CI, APK/AAB size budget) per
+  `TASK.md`, then stop before T7.4 release work until the user confirms
+  `Swarm / dev.swarm.client / 0.1.0`.
+
+## 2027-01-01 01:32 - T7.3 mobile hardening slice (a): process-death recovery - In progress
+
+- Last job done: started T7.3 with the process-death recovery slice in the
+  Android platform plugin. Added `SwarmLaunchState` which consumes a boolean
+  sentinel from the activity's `SavedStateRegistry` under
+  `dev.swarm.platform.launch` and registers a provider that writes it on the
+  next save; `PlatformPlugin.load` passes the result to
+  `SwarmExternalIntents.captureCold(intent, restoredFromSavedState)`. The new
+  pure `SwarmExternalIntents.shouldCaptureColdIntent` allows capture only for a
+  fresh launch not yet captured, so a recreated activity replayed from saved
+  state after process death no longer resubmits an old `magnet:` link or shared
+  `.torrent`; the replay is still marked consumed for the process. Saved-state
+  failures are caught and treated as a fresh launch. Declared
+  `androidx.savedstate:savedstate:1.2.1` and test-only
+  `junit:junit:4.13.2` in the platform plugin's Gradle module. Updated
+  ADR-0003 (T7.3 resolution and slice a), architecture 21.1, threat model
+  (T7.3 slice a status), changelog, TASK.md (T7.3 -> In progress), and this
+  log.
+- Files: `plugins/platform-android/android/build.gradle.kts`,
+  `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {PlatformPlugin.kt,SwarmExternalIntents.kt,SwarmLaunchState.kt}`,
+  `plugins/platform-android/android/src/test/java/dev/swarm/platform/
+  SwarmExternalIntentsTest.kt`, `docs/adr/0003-tauri-mobile-spike.md`,
+  `docs/architecture.md`, `docs/security/threat-model.md`, `CHANGELOG.md`,
+  `TASK.md`.
+- Verified: `:tauri-plugin-platform-android:testDebugUnitTest --offline
+  --no-daemon` BUILD SUCCESSFUL (XML report: 4 tests, 0 failures, 0 errors) and
+  `:tauri-plugin-platform-android:compileDebugKotlin` succeeded from the
+  offline Gradle cache (only the pre-existing `Bundle.get` deprecation warnings).
+  No Rust or UI sources changed. Real process death and task recreation on an
+  emulator/device were not run yet (T7.3 slice d emulator smoke tests and final
+  on-device verification).
+- Not verified: physical-device process-death recreation behavior; slices
+  (b)-(e) of T7.3 and T7.4 remain to do; Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 0/4/12/16;
+  `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`; generated `WryActivity.kt`/`TauriActivity.kt`;
+  AndroidX `SavedStateRegistry` 1.2.1 API inspected with `javap`.
+- Commit: this commit.
+- Next: T7.3 slice (b) Doze behavior.
+
+## 2027-01-01 01:40 - T7.3 mobile hardening slice (b): Doze behavior - In progress
+
+- Last job done: implemented Doze handling end to end. The Android platform
+  plugin's `getBatteryStatus` now reports `PowerManager.isDeviceIdleMode` as
+  `deviceIdle` (`BatteryStatus.device_idle` in the plugin model, default
+  false). `MobileConditions.device_idle` (default false, unrestricted false)
+  feeds a new always-on `TransferBlocker::DeviceIdle` (`"device_idle"`,
+  ordered after `LowStorage`) that pauses active transfers regardless of
+  mobile toggles while Doze defers traffic; existing controller refresh and
+  `SwarmTransferLocks.sync` release wake/Wi-Fi locks via the non-empty
+  waiting reason. Added `MobileBlockerDto::DeviceIdle`,
+  `MobileBatteryDto.device_idle`, controller/status mapping, the
+  `"device_idle"` notification waiting reason through the new pure
+  `SwarmNotifications.waitingTextRes` helper and
+  `notification_waiting_device_idle` string ("Waiting for device to wake"),
+  settings status labels ("Device idle (Doze)" / "Device idle"), message
+  keys, and regenerated TypeScript bindings. Updated ADR-0003 (slice b),
+  architecture 21.2, threat model, changelog, and this log.
+- Files: `plugins/platform-android/android/src/main/java/dev/swarm/platform/
+  {PlatformPlugin.kt,SwarmNotifications.kt}`,
+  `plugins/platform-android/android/src/main/res/values/strings.xml`,
+  `plugins/platform-android/android/src/test/java/dev/swarm/platform/
+  SwarmNotificationsTest.kt`, `plugins/platform-android/src/model.rs`,
+  `crates/swarm-core/src/{mobile.rs,core_tests.rs}`,
+  `crates/swarm-ipc/src/mobile.rs`, `apps/app/src-tauri/src/mobile.rs`,
+  `apps/app/ui/src/lib/features/settings/MobileSection.{svelte,test.ts}`,
+  `apps/app/ui/src/lib/i18n/messages.ts`,
+  `apps/app/ui/src/lib/ipc/bindings.ts`,
+  `apps/app/ui/src/lib/ipc/mock.ts`, `apps/app/ui/src/lib/ipc/mock.test.ts`,
+  `apps/app/ui/src/lib/features/settings/settingsStore.test.ts`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo test -p swarm-core --lib -j 2 mobile` 11 passed;
+  `cargo test -p tauri-plugin-platform-android --lib -j 2` 22 passed;
+  `cargo test -p swarm-ipc --lib -j 2 mobile` 8 passed;
+  `cargo test -p swarm-app --lib -j 2 mobile` 23 passed (including new
+  `device_idle_blocks_transfers_and_clears_when_device_wakes`);
+  `cargo clippy -p swarm-core -p swarm-ipc -p tauri-plugin-platform-android
+  -p swarm-app --all-targets -j 2 -- -D warnings` clean;
+  `:tauri-plugin-platform-android:testDebugUnitTest --offline --no-daemon`
+  BUILD SUCCESSFUL (XML reports: 10 tests across
+  `SwarmExternalIntentsTest` 4 and `SwarmNotificationsTest` 6, 0 failures);
+  `just bindings` regenerated `bindings.ts`; `svelte-check` 0 errors/0
+  warnings; vitest 41 passed across `MobileSection`, `settingsStore`, and
+  `ipc/mock` tests. All Cargo commands used `-j 2`/`CARGO_BUILD_JOBS=2`.
+- Not verified: real-device Doze transitions; emulator `deviceidle force-idle`
+  coverage is planned in slice (d). Slices (c)-(e) and T7.4 still pending;
+  Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 0/4/12/16; Android `PowerManager`
+  API; `docs/adr/0003-tauri-mobile-spike.md`; `docs/architecture.md`;
+  `docs/security/threat-model.md`.
+- Commit: this commit.
+- Next: T7.3 slice (c) low-storage handling.
+
+## 2027-01-01 01:46 - T7.3 mobile hardening slice (c): low-storage handling - In progress
+
+- Last job done: made unknown free storage fail closed. `transfer_blockers`
+  now emits `TransferBlocker::LowStorage` when `available_storage_bytes` is
+  `None` or below `LOW_STORAGE_THRESHOLD_BYTES`;
+  `MobileConditions::unrestricted()` sets `Some(u64::MAX)` so desktop never
+  blocks, while the default keeps unknown storage and now engages the gate at
+  Android startup before the controller supplies platform facts. A
+  `getStorageInfo` failure falls back to `StorageInfo::default()` (unknown)
+  and blocks. `MobileStorageDto.low` is now
+  `available.is_none_or(|bytes| bytes < threshold)` (doc updated, bindings
+  comment regenerated) and the settings screen already renders unknown space
+  with the low-storage suffix. Updated core unit tests and the core test
+  harness baseline (known ample storage for non-mobile tests), added the
+  restart test
+  `startup_with_unknown_storage_keeps_restored_active_torrents_paused_until_facts_arrive`,
+  added the controller test
+  `storage_failure_fails_closed_with_low_storage_until_storage_recovers`,
+  and added the UI test `shows unknown storage as an active low-storage
+  guard`. Updated ADR-0003 (slice c), architecture 21.3, threat model,
+  changelog, and this log.
+- Files: `crates/swarm-core/src/{mobile.rs,core_tests.rs}`,
+  `crates/swarm-ipc/src/mobile.rs`, `apps/app/src-tauri/src/mobile.rs`,
+  `apps/app/ui/src/lib/features/settings/MobileSection.test.ts`,
+  `apps/app/ui/src/lib/ipc/bindings.ts`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `cargo test -p swarm-core --lib -j 2` 105 passed (including new
+  startup test); `cargo test -p swarm-core --lib -j 2 mobile` 12 passed;
+  `cargo test -p swarm-ipc --lib -j 2 mobile` 8 passed;
+  `cargo test -p swarm-app --lib -j 2 mobile` 24 passed (including new
+  storage-failure test); `cargo clippy -p swarm-core -p swarm-ipc
+  -p tauri-plugin-platform-android -p swarm-app --all-targets -j 2 -- -D
+  warnings` clean; `just bindings` regenerated `bindings.ts` (doc comment
+  update only); `MobileSection` vitest 7 passed; `svelte-check` 0 errors/0
+  warnings; ESLint clean. All Cargo commands used `-j 2`/`CARGO_BUILD_JOBS=2`.
+- Not verified: real-device low-storage/disk-full behavior; no emulator or
+  device run for this slice. Slices (d) and (e) and T7.4 remain pending;
+  Phase 7 gate remains pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 0/4/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`.
+- Commit: this commit.
+- Next: T7.3 slice (d) emulator smoke tests in CI.
+
+## 2027-01-01 05:04 - T7.3 mobile hardening slice (d): emulator smoke tests in CI - In progress
+
+- Last job done: added `scripts/android-smoke.mjs` (adb-only, no new
+  dependencies) and `just android-smoke` to install the debug APK on a booted
+  emulator/device and run cold start, warm and cold `magnet:` intents,
+  process-death activity restoration (`HOME`, `run-as dev.swarm.client kill -9`,
+  launcher relaunch must restore the same task id in a new pid), and a forced
+  deep-Doze cycle (`dumpsys battery unplug`, `cmd deviceidle force-idle deep`,
+  `get deep == IDLE`, wait, `unforce`, `dumpsys battery reset`) while checking
+  a resumed activity, live process, and crash-free logcat. Wired the `android`
+  CI job to install `emulator` and `system-images;android-36;google_apis;x86_64`,
+  enable KVM, create a `pixel_5` `swarm-smoke` AVD, boot it headless, run the
+  script, and upload logcat plus the emulator log on failure. Rebuilt the
+  x86_64 debug APK and ran the smoke test locally headless on
+  `Medium_Phone_API_36.1` (Android 16/API 36) through `just android-smoke`:
+  all checks passed (79 s) and battery/Doze state was restored. Updated
+  ADR-0003 (slice d), architecture 21.4, threat model, changelog, and this log.
+- Files: `scripts/android-smoke.mjs`, `justfile`, `.github/workflows/ci.yml`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`, `CHANGELOG.md`.
+- Verified: `node scripts/android-smoke.mjs --help`; ESLint clean on the new
+  script; Prettier check clean on CI, script, and docs; workflow YAML parsed
+  (15 android steps); `just --dry-run android-smoke`; `just android x86_64`
+  rebuilt the debug APK (exit 0) with `-j 2`/`CARGO_BUILD_JOBS=2`;
+  `just android-smoke` passed install, cold start, warm and cold magnet
+  intents, process-death restore (same task t37, new pid 4391), and Doze
+  force/release.
+- Not verified: GitHub Actions execution of the new emulator steps (KVM,
+  system image download, headless boot) and physical-device behavior remain
+  pending; slice (e) and T7.4 remain; Phase 7 gate pending.
+- Sources: `TASK.md` T7.3; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`; local AVD run.
+- Commit: this commit.
+- Next: T7.3 slice (e) APK/AAB size budget.
+
+## 2027-01-01 05:22 - T7.3 mobile hardening slice (e): APK/AAB size budget - Needs human verification
+
+- Last job done: measured the unsigned x86_64 release artifacts and added a
+  CI-enforced size budget. `pnpm --dir apps/app exec tauri android build
+  --target x86_64 --apk --aab` (release profile: thin LTO, codegen-units 1,
+  strip symbols; `CARGO_BUILD_JOBS=2`) produced
+  `app-universal-release-unsigned.apk` at 26,711,302 bytes (25.47 MiB) and
+  `app-universal-release.aab` at 13,795,397 bytes (13.16 MiB), both single-ABI
+  x86_64 and unsigned. Added `scripts/android-size-budget.mjs` recording these
+  baselines and enforcing baseline + 10% (APK <= 29,382,433 bytes / 28.02 MiB,
+  AAB <= 15,174,937 bytes / 14.47 MiB), a `just android-size` recipe running
+  the script with `--build`, an `android-size` CI job that builds the unsigned
+  release artifacts and runs the check (existing pinned actions only, no keys,
+  no uploads), an AGENTS.md section 9 budget row, and updated ADR-0003 (slice
+  e), architecture 21.5 (plus status summary), threat model, changelog, and
+  TASK.md (T7.3 -> Needs human verification).
+- Files: `scripts/android-size-budget.mjs`, `justfile`,
+  `.github/workflows/ci.yml`, `AGENTS.md`, `TASK.md`, `CHANGELOG.md`,
+  `docs/adr/0003-tauri-mobile-spike.md`, `docs/architecture.md`,
+  `docs/security/threat-model.md`.
+- Verified: release build exit 0; `node scripts/android-size-budget.mjs`
+  reported both artifacts within budget and exited 0; a 30.00 MiB dummy APK
+  and a missing AAB path both exited 1 with clear messages; `--help`;
+  ESLint/Prettier clean on the script and workflow; workflow YAML parsed
+  (`android-size` job 10 steps, actions all pinned); `just --dry-run
+  android-size`. All Cargo/Tauri builds used `-j 2`/`CARGO_BUILD_JOBS=2`.
+- Not verified: green GitHub Actions run of the `android` smoke and
+  `android-size` jobs; physical-device low-storage, Doze, permission, and
+  Media3 behavior; signed AAB/APK and full multi-ABI release sizes (T7.4,
+  blocked on H5 distribution and H6 signing decisions). Phase 7 gate remains
+  pending T7.4 and owner confirmation.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 9/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md`; `docs/security/threat-model.md`; local release
+  build measurement.
+- Commit: this commit.
+- Next: run remaining feasible Phase 7 gate checks and clean build caches;
+  ask the owner to confirm `Swarm / dev.swarm.client / 0.1.0` and H5/H6 before
+  any T7.4 release work.
+
+## 2027-01-01 05:29 - Phase 7 T7.3 gate checks and build-cache cleanup (T7.3 Needs human verification)
+
+- Last job done: ran the feasible T7.3 gate checks on the committed branch
+  (`4e8873c`) and cleaned build caches/artifacts. `cargo fmt --check` clean;
+  `cargo test -p swarm-core --lib -j 2` (105 passed), `swarm-ipc` (53),
+  `tauri-plugin-platform-android` (22), and `swarm-app` (70) all passed;
+  `cargo clippy -p swarm-core -p swarm-ipc -p tauri-plugin-platform-android -p
+  swarm-app --all-targets -j 2 -- -D warnings` clean; `just bindings-check`,
+  `just hygiene`, `just secrets`, `just licenses-check`, `just sbom-check`,
+  `cargo deny check`, and `cargo audit` (exit 0, 5 allowed warnings) passed;
+  `just ui-format-check`, `ui-tokens-check`, `ui-lint`, `ui-typecheck`, and
+  `ui-test` (346 tests) passed; Gradle
+  `:tauri-plugin-platform-android:testDebugUnitTest --offline --no-daemon`
+  reported BUILD SUCCESSFUL (up-to-date).
+- Cleanup: removed `target/` (61.91 GiB: debug 51.44, release 2.84,
+  x86_64-linux-android 7.63), `gen/android` app/build and other Gradle, UI,
+  and SBOM build directories (64.05 GiB total removed; volume free space rose
+  from 77.50 GiB to 133.14 GiB, +55.64 GiB); stopped leftover Gradle/Kotlin
+  daemons and the adb server; preserved `%LOCALAPPDATA%\dev.swarm.client\EBWebView`.
+- Not verified / blocked: physical-device low-storage, Doze, process-death,
+  permission, and Media3 behavior; green GitHub Actions runs for the new
+  `android` smoke steps and `android-size` job; full multi-ABI signed AAB/APK
+  sizes and T7.4 release work pending H5/H6 decisions and owner confirmation of
+  `Swarm / dev.swarm.client / 0.1.0`. T7.3 is **Needs human verification**;
+  T7.4 remains Not started; Phase 7 gate is pending.
+- Sources: `TASK.md` T7.3; `AGENTS.md` 9/12/16; `docs/adr/0003-tauri-mobile-spike.md`;
+  `docs/architecture.md` 21; `docs/security/threat-model.md`.
+- Commit: this commit.
+- Next: await owner confirmation of the app identity and H5/H6 decisions
+  before any T7.4 work.
+
+## 2027-01-01 10:34 - T7.4 marked Blocked by user - Blocked by user
+
+- Last job done: recorded the owner decision that the application name is
+  unconfirmed and T7.4 release work is blocked by the user with reason
+  "User need UI refinement after completion of project"; keep version 0.1.0
+  and application ID `dev.swarm.client`, do not release or create tags. Updated
+  the TASK.md status board (T7.4 -> Blocked), the T7.4 task text and blocker
+  note, and the architecture status summary.
+- Files: `TASK.md`, `docs/architecture.md`, `PROGRESS.md`.
+- Verified: documentation-only change; no code, tests, builds, releases, or
+  tags were created.
+- Not verified: not applicable. Phase 7 gate remains pending; T7.1-T7.3 remain
+  Needs human verification.
+- Sources: owner answer in this session; `TASK.md` 0.3/9; architecture status.
+- Commit: this commit.
+- Next: wait for the owner; no further Phase 7 or T7.4 work until the user
+  lifts the block.
+
+## 2027-01-01 10:58 - Phase 7 CI stabilization: CLI mobile gate and emulator smoke race
+
+- Last job done: triaged PR #8 CI run `53092773401` on `5fd798a`. All three
+  `check` jobs failed only `swarm-cli` scenario: after T7.3 slice (c) made the
+  core fail closed on unknown storage, the CLI never set known mobile
+  conditions, so the scenario torrent stayed paused and hit its 60 s timeout.
+  The `android` job built the APK but failed the smoke process-death step:
+  `kill -9` removed the pid while ActivityManager was still cleaning up the old
+  activity, and the immediate launcher intent started a process that was left
+  frozen with no resumed activity. The `android-size` job and the other jobs
+  passed.
+- Fix: `crates/swarm-cli/src/main.rs` now calls
+  `set_transfer_conditions(MobileConditions::unrestricted())` after
+  `Core::start` in both `open_core` and `scenario_with_seeder` (desktop CLI
+  harness has no mobile restrictions). `scripts/android-smoke.mjs` now waits
+  for the `dev.swarm.client` `ProcessRecord` to disappear from `dumpsys
+  activity processes` after `pidof` is empty (shared by force-stop and the
+  process-death `kill -9`) before launching again. Updated architecture 21.4
+  and changelog.
+- Files: `crates/swarm-cli/src/main.rs`, `scripts/android-smoke.mjs`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified: `cargo fmt --all -- --check`; `cargo test -p swarm-cli --test
+  scenario -j 2` (3 passed, including the local scenario completion);
+  `node --check`, `node scripts/android-smoke.mjs --help`, Prettier and ESLint
+  on the smoke script.
+- Not verified: GitHub Actions re-run on the pushed commit (CI pending at
+  commit time); local Android rebuild/smoke re-run.
+- Sources: CI run `53092773401` logs and `android-smoke-diagnostics` artifact;
+  `crates/swarm-cli/src/main.rs`; `scripts/android-smoke.mjs`.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.
+
+## 2027-01-01 11:40 - Phase 7 CI stabilization follow-up: core E2E gate and smoke saved-state race
+
+- Last job done: triaged PR #8 CI run `53094838121` on `48210cb`. The three
+  `check` jobs now reached `swarm-core` `phase3_e2e` and timed out waiting for
+  download completion because the test never set mobile conditions, so the
+  fail-closed unknown-storage default held the torrent paused. The `android`
+  job passed the earlier cleanup wait but failed process-death recovery with
+  `expected restored task t10, found task t11`; logcat showed ActivityManager
+  force-removed the activity record as `app died, no saved state` because the
+  process was killed while the HOME transition was still stopping it. The
+  `android-size`, `package` (all three), `fuzz`, `gallery`, and `msrv` jobs
+  passed.
+- Fix: `crates/swarm-core/tests/phase3_e2e.rs` sets
+  `MobileConditions::unrestricted()` after the initial and restarted
+  `Core::start` (the test models a non-mobile loopback core).
+  `scripts/android-smoke.mjs` now parses the `MainActivity` `ActivityRecord`
+  from `dumpsys activity activities` and, after HOME, waits for
+  `haveState=true`, a non-null `icicle` bundle and `state=STOPPED` before
+  `kill -9`, so the task survives process death; `waitForStopped` still waits
+  for the `ProcessRecord` removal before relaunching. Updated architecture
+  21.3/21.4 and changelog.
+- Files: `crates/swarm-core/tests/phase3_e2e.rs`, `scripts/android-smoke.mjs`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified: `cargo fmt --all -- --check`; `cargo test -p swarm-core --test
+  phase3_e2e -j 2` (1 passed, 4.32 s); Prettier, ESLint, and `node --check` on
+  the smoke script. Rebuilt the debug APK locally (`just android x86_64`,
+  `CARGO_BUILD_JOBS=2`) and ran `node scripts/android-smoke.mjs` twice on the
+  `Medium_Phone_API_36.1` headless AVD: both runs passed cold start, warm and
+  cold magnet intents, process-death restoration of the same task in a new
+  pid, and the Doze cycle. Stopped the emulator and adb server after the runs.
+- Not verified: GitHub Actions re-run on the pushed follow-up commit (pending
+  at commit time); no full `just check` run locally. The rebuilt Android debug
+  APK and `target/` remain to be cleaned in the final gate cleanup.
+- Sources: CI run `53094838121` logs and `android-smoke-diagnostics` artifact;
+  local headless emulator runs; `crates/swarm-core/tests/phase3_e2e.rs`;
+  `scripts/android-smoke.mjs`.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.
+
+## 2027-01-01 11:56 - Phase 7 CI stabilization: zbus advisory and reduced-motion transition flake
+
+- Last job done: triaged CI run `53097870092` (pull_request) / `53097866431`
+  (push) on `e3329c0`. `android` (smoke), `android-size`, `package` (all
+  three), `fuzz`, and `msrv` passed. All three `check` jobs failed only
+  `cargo deny check` advisories on new RUSTSEC-2026-0752 (zbus deadlock in
+  D-Bus services, issued 2027-01-01; patched in 5.19.3 and 6.12.0). `gallery`
+  passed on pull_request (with one unrelated phase 5 retry) but failed on push:
+  both attempts of `keeps search and settings within the viewport at 200% text
+  scale` received `16px` instead of `32px`.
+- Root cause (gallery): the global `@media (prefers-reduced-motion: reduce)`
+  rule in `packages/ui/src/lib/styles/base.css` set
+  `transition-duration: 0.01ms !important` on `*`. Because
+  `transition-property` initially defaults to `all`, that started real 0.01ms
+  transitions on every property of every element, including inherited
+  `font-size`; the test read `getComputedStyle(document.body).fontSize` after
+  setting inline typescale custom properties on `<html>`, before the next
+  frame, and got the pre-transition 16px. Reproduced locally with a cold Vite
+  cache: 20 of 30 parallel page runs returned 16px; the trace showed the inline
+  variables were 32px on `<html>` and `document.getAnimations()` listed a
+  running `font-size` transition on `BODY`. Fixed by disabling transitions in
+  the reduced-motion rule with `transition: none !important` (animations still
+  collapse to 0.01ms).
+- Fix (deps): `cargo update -p zbus@5.19.2 --precise 5.19.3` and
+  `cargo update -p zbus@6.11.0 --precise 6.12.0`, which also updated
+  `zbus_macros` to 5.19.3/6.12.0 and `zbus_utils` to 6.3.0; `cargo update` also
+  re-resolved `cssparser-macros` from `syn 3.0.10` to `syn 2.0.119`.
+- Files: `Cargo.lock`, `packages/ui/src/lib/styles/base.css`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified: `cargo deny check` (`advisories ok, bans ok, licenses ok, sources
+  ok`); `cargo audit` exit 0 with 5 allowed warnings; after the CSS fix 50
+  fresh-cache Playwright page runs (10x3 and 4x5) returned 32px with 0 failures
+  (20/30 failed before); full Chromium Playwright project 51/51 passed with
+  `CI=1` against a fresh Vite cache. The local `performance` project failed the
+  scroll FPS threshold on this Windows host (average 17.5-17.9ms and p95 33.3ms
+  vs 17.5/21ms limits) on both attempts; it does not depend on this change and
+  was green in CI. No full `just check` locally.
+- Not verified: GitHub Actions rerun on the pushed follow-up commit; Android
+  emulator smoke was unchanged this round and passed in run `53097870092`.
+  Local `target/`, `.vite`, and Playwright `test-results` caches remain for
+  final gate cleanup.
+- Sources: CI runs `53097870092`/`53097866431` logs and
+  `gallery-playwright-results` artifact; RUSTSEC-2026-0752 /
+  GHSA-jpqc-cvpm-8cx4; local Playwright stress repro.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.
+
+## 2027-01-01 12:09 - Phase 7 CI stabilization: regenerate third-party notices
+
+- Last job done: triaged CI run `53100563820` / `53100557603` on `87eb418`.
+  `android` (smoke), `android-size`, `fuzz`, `gallery` (including the 200%
+  text-scale test that previously flaked), and `msrv` passed. All three
+  `check` jobs and all three `package` jobs failed only at `licenses-check`:
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` was stale because the zbus lock
+  update changed `zbus` 5.19.2/6.11.0, `zbus_macros`, and `zbus_utils` to
+  5.19.3/6.12.0/6.3.0.
+- Fix: ran `just licenses` to regenerate `docs/licenses/THIRD-PARTY-NOTICES.txt`
+  (five version lines changed in the zbus MIT block).
+- Files: `docs/licenses/THIRD-PARTY-NOTICES.txt`, `CHANGELOG.md`,
+  `PROGRESS.md`.
+- Verified: `just licenses-check` OK (6 JavaScript production packages, report
+  577424 bytes); `just sbom-check` deterministic (744529 bytes).
+- Not verified: GitHub Actions rerun on the pushed follow-up commit.
+- Sources: CI run `53100563820` logs (`check`, `package` jobs).
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.
+
+## 2027-01-01 12:30 - Phase 7 gate approval and T7.5 UI refinement dependency - Needs human verification
+
+- Last job done: recorded Phase 7 approval with T7.4 excluded after CI runs
+  `53101916900` (pull_request) and `53101909796` (push) both completed
+  `success` on all 11 jobs at commit
+  `63c1bb664a67f41834d3176166b06c474d709e53` (`check` x3, `package` x3,
+  `android` smoke, `android-size`, `gallery`, `fuzz`, `msrv`); PR #8 is
+  mergeable (`mergeable_state: clean`) on that head. Added T7.5 UI refinement
+  to `TASK.md`, marked Blocked by user ("User need UI refinement after
+  completion of project"; scope not yet defined), with T7.4, T9.2, and T9.4
+  depending on it and Blocked. Listed T7.1-T7.3 physical-device checks as
+  v0.1 blockers. Kept version 0.1.0, application ID `dev.swarm.client`, and
+  made no release, tag, signing-key, or app-name change.
+- Files: `TASK.md`, `docs/architecture.md`, `PROGRESS.md`.
+- Verified: GitHub API run/job results for runs `53101916900` and
+  `53101909796` (all 11 jobs `success` on both); PR #8 API check
+  (`mergeable_state: clean`, head `63c1bb6`). No code changed in this commit.
+- Not verified: physical Android device behavior for T7.1-T7.3 (remains
+  **Needs human verification** and a v0.1 blocker); T7.4 release work and
+  T7.5 UI refinement scope (Blocked); T9.2/T9.4 (Blocked). CI on this
+  documentation-only commit is pending at commit time.
+- Sources: GitHub Actions runs `53101916900` / `53101909796`; PR #8 metadata;
+  `TASK.md`; `docs/architecture.md` section 21.6.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for CI green on the final head, merge
+  PR #8 through GitHub, then create a new branch from updated `main` and work
+  only on T9.1 and T9.3.

@@ -1,34 +1,33 @@
 # Swarm architecture
 
-> Status: Phase 5 (streaming and playback, T5.1–T5.6) is implemented and
-> agent-verified: loopback stream server, subtitle pipeline, Tier 1 player UI,
-> `PlayerBackend` seam with the Android Media3 plugin (emulator 24/24 checks)
-> and the Windows libmpv Tier 2 plugin (ADR-0020, superseding ADR-0018;
-> real-desktop libmpv 33/33, Tier 1 14/14, streaming 12/12 checks), playback
-> state/playlists, and external-player handoff. Phase 6 (desktop polish and
-> release) is in progress: T6.1 desktop integration (tray/menu bar,
-> start-on-login, single instance, `magnet:`/`.torrent` handoff, completion
-> notifications, window state, localized shell labels, and desktop settings
-> parity; ADR-0021) is implemented and headlessly tested, while real tray,
-> notification, login-item, single-instance, file-association/deep-link, and
-> window-state behavior on Windows/macOS/Linux remains **Needs human
-> verification**; T6.2 packaging, licensing, and SBOM (ADR-0022) is implemented
-> and headlessly verified with Windows installers built, while
-> macOS/Linux/Flatpak packaging and installer signing remain **Needs human
-> verification**; T6.3 signed updates (ADR-0023) is implemented and headlessly
-> verified, but updater key/endpoint provisioning (H5/H6) and real signed
-> release verification remain **Needs human verification**; T6.4 performance
-> is in progress and tracked in `PROGRESS.md` and `TASK.md`. Still **Needs human
-> verification** (see `docs/reviews/phase-5/README.md`): macOS/Linux Tier 1
-> hosts, physical Android devices, the `cargo-fuzz` run locally/CI result,
-> manual screen-reader passes, and release installer bundling/signing with the
-> GPLv3 libmpv notices. Phase 1 (headless core: T1.1–T1.5), Phase 2 (UI shell
-> and design system: T2.1–T2.3), Phase 3 (torrent management: T3.1–T3.6), and
-> Phase 4 (search: T4.1–T4.5) are complete. T4.6 (managed Prowlarr sidecar) is
-> not approved and not started. Live Prowlarr/Torznab checks and manual
-> screen-reader testing remain **Needs human verification**. Sections marked
-> _(planned)_ describe the target agreed in `TASK.md` §3 and are implemented in
-> later phases. Anything not marked planned exists in the repository today.
+> Status: Phases 1–6 are complete and approved (Phase 6 gate approved
+> 2026-12-31; see `TASK.md` §9 and `PROGRESS.md`). Phase 5 delivered the
+> loopback stream server, subtitle pipeline, Tier 1 player UI, the
+> `PlayerBackend` seam with the Android Media3 plugin and Windows libmpv Tier 2
+> plugin (ADR-0020), playback state/playlists, and external-player handoff.
+> Phase 6 delivered desktop integration (ADR-0021), packaging/licensing/SBOM
+> (ADR-0022), signed updates (ADR-0023), and the performance pass (ADR-0024).
+> Phase 7 (Android) is approved (2027-01-01) with T7.1 Android platform
+> plugin, T7.2 mobile UX, and T7.3 mobile hardening implemented (ADR-0003) and
+> verified by host tests, local headless emulator smoke runs, and green CI
+> runs `53101916900` (pull_request) / `53101909796` (push) on all 11 jobs at
+> commit `63c1bb664a67f41834d3176166b06c474d709e53`, including the Android
+> emulator smoke, `android-size`, `gallery`, `check` x3, `package` x3, `fuzz`,
+> and `msrv` jobs. Physical on-device behavior for T7.1-T7.3 remains **Needs
+> human verification** and is a v0.1 blocker. T7.4 (signed AAB/APK, F-Droid
+> metadata, store listing) is excluded from the gate, blocked by the user
+> pending T7.5 UI refinement after project completion (the scope of T7.5 is
+> not yet defined; application name unconfirmed; keep version 0.1.0 and
+> application ID `dev.swarm.client`; do not release or create tags) and the
+> H5/H6 decisions; T9.2 and T9.4 also depend on T7.5 and are Blocked. Still **Needs human verification** from earlier phases: macOS /
+> Linux runtime and installers/Flatpak, physical Android devices, API 37
+> `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
+> screen-reader passes, live Prowlarr/Torznab, signed updater keys/endpoints
+> (H5/H6), OS installer signing, and release installer bundling/signing with
+> the GPLv3 libmpv notices. T4.6 (managed Prowlarr sidecar) is not approved and
+> not started. Sections marked _(planned)_ describe the target agreed in
+> `TASK.md` §3 and are implemented in later phases. Anything not marked planned
+> exists in the repository today.
 
 ## 1. Principles
 
@@ -46,22 +45,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                                                                                                      |
-| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                                                                                                      |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                                                                 |
-| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                                                                                                          |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                                                                                                     |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                                                                                                      |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, startup/shutdown                                            | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016)                                                                                             |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs, Phase 6 desktop/settings/update DTOs                                             |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                                                                                                      |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop/updater seams), command forwarding, binding export                                | present: Phase 4–6 commands incl. search/key/connection, 9 playback commands, 4 desktop/integration commands, `third_party_notices`, and 6 update commands, `core_subscribe`, graceful shutdown, `export_bindings` |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings and player screens, shell, gallery, Vitest/Playwright                                                                              |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                                                                                            |
-| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                                                                                                          |
-| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T0.3), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                                                                         |
+| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                                                                                                                                                                 |
+| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                                                                                                                                                                 |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                                                                                                                            |
+| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                                                                                                                                                                     |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                                                                                                                                                                |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                                                                                                                                                                 |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, mobile transfer gate, startup/shutdown                      | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016), T7.1 mobile gate (ADR-0003)                                                                                                                           |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs, Phase 6 desktop/settings/update DTOs, T7.1 mobile DTOs/error rules                                                                          |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                                                                                                                                                                 |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop/updater/mobile seams), command forwarding, binding export                         | present: Phase 4–6 commands incl. search/key/connection, 9 playback commands, 4 desktop/integration commands, `third_party_notices`, 6 update commands, 3 T7.1 mobile commands (72 total), deferred Android bootstrap, `core_subscribe`, graceful shutdown, `export_bindings` |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings (incl. T7.1 Mobile section) and player screens, shell, gallery, Vitest/Playwright                                                                                                             |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                                                                           |
+| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                                                                                                                                                       |
+| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                                                                                                                                                                     |
+| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T7.1 service/notifications/network/locks/permissions/Keystore), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                                                                           |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -87,7 +86,12 @@ through Swarm's own update IPC commands.
 and keeps its `unsafe` libmpv/Win32 FFI confined to `mpv.rs`/`window.rs` per
 ADR-0020; `crates/swarm-core` also depends on `swarm-stream` for playback
 rules, the `PlayerBackend` seam, and stream-server ownership; `swarm-stream`
-never depends upward. `crates/swarm-engine`
+never depends upward. `plugins/platform-android` depends on `swarm-domain` and
+`swarm-store` only to implement the `SecretStore` seam and redacted secret
+validation through `AndroidSecretStore`; it exposes no plugin commands to
+JavaScript. `apps/app/src-tauri/src/mobile.rs` defines the `MobilePlatform` and
+`MobileCore` seams so the Android controller/planner are testable on the host
+without Tauri plugin types in the planner. `crates/swarm-engine`
 is the only crate that imports `librqbit`; its public API is expressed in
 `swarm-domain` types and its own types, and backend failures become typed
 `EngineError` tokens. Command metadata is read from
@@ -102,7 +106,11 @@ is the only crate that imports `librqbit`; its public API is expressed in
 - Clippy runs with `-D warnings`; production code denies `unwrap`/`expect`/`panic`/
   `todo`/`unimplemented`/`dbg!`/prints/panicking indexing/string slicing.
 - `cargo-deny` checks licenses against `deny.toml`, wildcard bans, and
-  crates.io-only sources; `cargo-audit` checks RustSec advisories.
+  crates.io-only sources; `cargo-audit` checks RustSec advisories. The
+  `Cargo.lock` pins `zbus` 5.19.3 and 6.12.0 (patched for the D-Bus service
+  deadlock RUSTSEC-2026-0752 / GHSA-jpqc-cvpm-8cx4); Swarm only uses zbus
+  client-side through keyring/secret-service crates, but the fixed versions
+  are required by `cargo-deny`.
 - UI: Prettier, ESLint (flat config; `eslint-plugin-svelte`), TypeScript strict
   mode, Vitest (including the IPC module's mock-IPC tests).
 - IPC bindings: `just bindings` regenerates
@@ -198,7 +206,16 @@ is the only crate that imports `librqbit`; its public API is expressed in
   `core_set_viewport` (69 registered commands in total), which accepts at most
   256 viewport info hashes, validates and deduplicates them, and stores the
   rendered row set (plus selected rows and open overlays) so the core stream
-  can scope statistics deltas to visible rows (ADR-0024).
+  can scope statistics deltas to visible rows (ADR-0024). Phase 7 T7.1 adds 3
+  mobile commands (72 registered commands in total): `settings_set_mobile`
+  (persists `settings.mobile.v1` and applies the transfer gate immediately),
+  `mobile_status` (live network/battery/storage/blockers/permissions/foreground
+  snapshot; a benign `supported: false` snapshot on desktop), and
+  `mobile_request_permission` (requests `notifications` or `local_network`;
+  `mobile_unsupported` rule `not_android` on desktop). Mobile failures use
+  stable codes `mobile_unsupported`, `mobile_unavailable`, and
+  `mobile_permission_failed` with rules `not_android`, `controller`, `busy`,
+  `rejected`, and `platform`, and `error.mobile.*` message keys.
 - **Events** (Rust → UI): streaming commands take a per-call
   `tauri::ipc::Channel<EventEnvelope<T>>`; global Tauri events are not used for
   domain streams. The envelope is
@@ -290,7 +307,13 @@ ADR-0019, and ADR-0020.
 ## 6. Platform notes
 
 - Desktop: Windows, macOS, Linux (Tauri 2).
-- Mobile: Android first; iOS is not in v1 (H3, 2026-12-27).
+- Mobile: Android first; iOS is not in v1 (H3, 2026-12-27). T7.1 adds the
+  Android foreground service (`dataSync`, 6 h/24 h budget, `onTimeout` pauses
+  transfers), localized structured notifications with throttled speed updates,
+  `NetworkCallback` facts, conditional wake/Wi-Fi locks, Android Keystore
+  `SecretStore`, external-to-internal storage fallback, runtime permission
+  aliases, and the mobile transfer gate; emulator smoke tests are T7.3 and
+  on-device behavior remains **Needs human verification**.
 - Prowlarr is user-run; no managed sidecar in v1 (H4, 2026-12-27).
 
 ## 7. Persistence and secrets (T1.3, ADR-0008)
@@ -323,8 +346,17 @@ ADR-0019, and ADR-0020.
   tokens, and setting keys that name secret material are rejected. Search
   settings persist as the non-secret `settings.search.v1` JSON section, while
   Prowlarr and Torznab API keys live only in `SecretStore` under
-  `prowlarr.api_key` and `torznab.api_key`. There is no Android implementation
-  or plaintext fallback here; T7.1 adds Android Keystore behind the same trait.
+  `prowlarr.api_key` and `torznab.api_key`. On Android, T7.1 implements the
+  same `SecretStore` trait with `AndroidSecretStore` over the native platform
+  plugin: AES-256-GCM under a non-exportable AndroidKeyStore key (key name as
+  AAD, random 12-byte IV, 128-bit tag), Base64 stored in app-private
+  `swarm_secrets` SharedPreferences. There is no plaintext fallback: Keystore
+  or storage failures reject and map to stable `SecretError`s; secrets never
+  enter SQLite or logs. The Android workspace is `<root>/swarm` with
+  `downloads/`, `session/`, and `swarm.sqlite3`, preferring the app-specific
+  external files directory while external storage is mounted and non-empty
+  and falling back to app-private `Context.getFilesDir()`; exporting completed
+  downloads to shared storage via MediaStore/SAF remains a follow-up.
 
 ## 8. Core services (T1.4, ADR-0009)
 
@@ -410,6 +442,20 @@ ADR-0019, and ADR-0020.
   execution (notifications, opening folders, spawning the configured program)
   belongs to the platform shell (T6.1/T7.1). Persistent per-torrent overrides
   and seeding controls are implemented in T3.3.
+- Phase 7 T7.1 mobile transfer gate (ADR-0003): `MobileSettings
+{wifi_only, battery_aware}` persists as `settings.mobile.v1` (both toggles
+  off by default). `MobileConditions` carries network metering/connectivity,
+  charging/saver/battery percent, and available storage, with a fail-closed
+  default (metered, not charging, unknown battery and storage). The pure
+  policy reports blockers: `wifi_only` (enabled and metered or disconnected),
+  `battery` (enabled and discharging below 20%, saver without charging, or
+  unknown battery), and `low_storage` (free bytes below 256 MiB regardless of
+  toggles). Charging always allows battery; toggles off still stop transfers
+  below the storage floor to protect user data. `Core::set_transfer_conditions`
+  applies the gate immediately, pausing active torrents while blocked and
+  resuming queue-eligible ones when cleared without overriding user pauses,
+  and `Core::transfer_work`/`pause_all`/`resume_all` serve the Android mobile
+  controller actor (`apps/app/src-tauri/src/mobile.rs`).
 
 ## 9. CLI harness (T1.5)
 
@@ -466,8 +512,15 @@ ADR-0019, and ADR-0020.
   schedules phases, and `MorphingLoader` morphs M3E shapes with a `FramePacer`
   that drops from 60 to 30 fps under sustained slow frames. Reduced motion
   renders static shapes/captions and static centre lines instead of animation.
-  Progress and switch geometry come from component tokens (`--md-comp-progress-*`,
-  `--md-comp-switch-*`).
+  The global reduced-motion rule in `packages/ui/src/lib/styles/base.css`
+  collapses animations to 0.01ms and disables CSS transitions outright with
+  `transition: none !important` rather than setting only a 0.01ms
+  `transition-duration` on `*`; the latter composes with the initial
+  `transition-property: all` and starts real transitions on every property
+  change, including inherited `font-size`/`color`, which makes computed styles
+  lag a frame (the 200% text-scale Playwright check caught the stale 16px
+  value before the next frame). Progress and switch geometry come from
+  component tokens (`--md-comp-progress-*`, `--md-comp-switch-*`).
 - `Menu` is `position: fixed` and anchored by a mount-time attachment that
   positions and focuses synchronously (checked item, first enabled item, or the
   menu), clamps/flips inside its containing block, mirrors RTL start/end, and
@@ -751,9 +804,9 @@ external` builds direct `Command` argument arrays (`explorer.exe`, `open`,
     load/control/track/error DTOs; Kotlin `Media3Plugin` runs ExoPlayer on the
     main looper, polls state every 200 ms, exposes embedded track ids and
     resolves sidecar ids `sidecar-<n>` without adding sidecars to reported
-    `tracks`, and draws video in a `SurfaceView` overlay with
-    `setZOrderOnTop(true)` (temporary 45% top layout; T7.2 owns polished mobile
-    layout and on-screen subtitle cue rendering). A plugin-scoped
+    `tracks`, and draws video in a top-aligned native stage covering 45% of
+    the display height with a `TextureView` plus a plain-text subtitle cue
+    overlay (T7.2 slice e, §20.5). A plugin-scoped
     `SwarmFileProvider` handles local-file external intents and
     `swarm_player_network_security_config.xml` enables cleartext only for exact
     `127.0.0.1`/`localhost`.
@@ -1104,3 +1157,580 @@ target_os = "linux"))`), not for Android.
   and Android battery/wake-lock limits (Phase 7) remain **Needs human
   verification**; T6.1-T6.3 carry their own open items listed in
   `docs/reviews/phase-6/README.md`.
+
+## 19. Phase 7 Android platform foundation T7.1 (ADR-0003 follow-up resolution)
+
+- **Mobile controller (`apps/app/src-tauri/src/mobile.rs`):** `MobilePlatform`
+  and `MobileCore` seams keep Tauri plugin and core internals behind testable
+  traits. `MobilePlanner` is pure; `MobileController` owns one actor with
+  bounded command (32) and permission-completion (4) channels, a 1 s tick,
+  transfer-condition refresh every 2 s, permission refresh every 5 s, an
+  immediate service-state observation per tick, and a 5 s throttle for
+  speed-only notification updates. Structured changes update immediately;
+  `updateForeground` is never replaced by a background `startService`;
+  `SERVICE_NOT_RUNNING` triggers republish on the next plan. Pause/Resume/Stop
+  service actions reconcile through `actionSeq` into `Core::pause_all`/
+  `resume_all`; `stop`/timeout suppress starts until app resume or an explicit
+  controller resume clears the suppression. Permission requests are serialized
+  (one in flight, `busy` for concurrent requests) and run on a separate async
+  task so the actor keeps serving status.
+- **Native platform plugin (`plugins/platform-android/`):** Kotlin
+  `PlatformPlugin` exposes foreground start/update/stop/state, storage facts,
+  network facts, battery facts, permission query/request, launch config,
+  logcat error reporting, and Keystore-backed secret commands; no plugin
+  commands are exposed to JavaScript. `SwarmForegroundService` is a
+  `dataSync` foreground service with a low-importance `swarm_downloads`
+  channel; `SwarmNotifications` composes all prose from localized string
+  resources/plurals/`Formatter` and attaches Pause/Resume/Stop service actions
+  and a content intent; `onTimeout` records `timedOut`, releases locks, and
+  stops. `SwarmNetworkMonitor` registers a `ConnectivityManager.NetworkCallback`
+  and caches active-network facts fail-closed; `SwarmTransferLocks` holds a
+  partial wake lock (and a Wi-Fi lock only while on Wi-Fi) only when the
+  service is running, unpaused, unrestricted, and has active/queued work,
+  releasing everything on pause/stop/timeout/destroy/network change.
+  `SwarmSecrets` implements Keystore AES-256-GCM encryption; `model.rs`/
+  `lib.rs` provide `AndroidSecretStore` over the `SecretStore` seam.
+- **Android bootstrap and startup reporting:** platform plugin commands must
+  run on the Android main thread, so calling them from Tauri's setup callback
+  would deadlock. `AppState` on Android starts `Pending`, `setup` returns
+  without blocking, and a background task resolves the workspace through the
+  plugin (external mounted → external app-files dir, otherwise internal) and
+  publishes `Ready` or `Failed` over a watch channel; IPC waits on that state
+  and receives the startup error envelope on failure. Bootstrap and service
+  errors log stable tokens (no secrets or paths) via `Platform::log_error` to
+  logcat tag `Swarm` and `tracing::error`; the Settings -> Mobile view shows
+  live status, blockers, permission buttons for `prompt`/
+  `prompt-with-rationale`, and explicit inline errors.
+- **Verification:** host unit/roundtrip tests for core policy, IPC and
+  controller planner/actor; UI typecheck/lint/Vitest/build; `cargo fmt --check`;
+  targeted Clippy; and `tauri android build --debug --target x86_64 --apk`
+  producing `app-universal-debug.apk`. On-device runtime behavior, runtime
+  permission prompts, notification actions, lock hold/release, Keystore
+  round-trips, storage fallback, API 37 `ACCESS_LOCAL_NETWORK`, and the 6 h
+  service timeout remain **Needs human verification**; emulator smoke tests
+  are T7.3 and the public-release export flow (MediaStore/SAF) is a follow-up
+  before mobile public release.
+
+## 20. Phase 7 Android mobile UX T7.2 (ADR-0003 follow-up resolution)
+
+### 20.1 Edge-to-edge safe areas and adaptive surfaces (slice a)
+
+- **Safe-area contract:** `apps/app/ui/src/app.html` opts into
+  `viewport-fit=cover`. `packages/ui/src/lib/styles/base.css` defines
+  `--swarm-safe-{top,right,bottom,left}` as
+  `max(env(safe-area-inset-*), var(--swarm-native-inset-*))`; the native
+  variables fall back to `0px`, so desktop and the component gallery render
+  unchanged. The native bridge `mobile_safe_area_insets` returns
+  `SafeAreaInsetsDto` from `PlatformPlugin.getSafeAreaInsets`, which reads
+  `WindowInsetsCompat.Type.systemBars() or displayCutout()`, divides by the
+  display density, and resolves `{top,right,bottom,left}` in CSS pixels.
+  `SafeAreaInsets::sanitized` (Rust) and `normalizeSafeAreaInsets` (UI) clamp
+  non-finite/negative values to zero and cap each edge at 200 px; desktop and
+  platform errors fall back to zeros. The UI root layout
+  (`apps/app/ui/src/routes/+layout.svelte`) watches the command on mount,
+  resize, orientation change, and visibility change, coalesces overlapping
+  refreshes, ignores responses after teardown, and writes
+  `--swarm-native-inset-*` on `document.documentElement`.
+- **Shell chrome:** `AppBar` adds the top inset to its height and pads content
+  away from the top and side insets. `NavigationBar` pads its destination row
+  above the bottom inset and beside horizontal insets.
+  `NavigationRail`/`NavigationDrawer` widen their surface by the horizontal
+  insets and pad all edges. `.shell__main` pads inline edges and (on
+  medium/expanded) the bottom inset; compact windows delegate the bottom inset
+  to the navigation bar. `Dialog.scrim` pads with
+  `max(--md-sys-space-4, --swarm-safe-*)` on each physical side. `BottomSheet`
+  gains a footer `actions` snippet, `role` (`dialog` | `alertdialog`), and
+  non-dismissible support; its surface extends behind the gesture bar while
+  content pads above it, and its height is clamped to `min(85dvh, 36rem)` with
+  a `vh` fallback. `SideSheet` clamps to the viewport width and pads physical
+  edges.
+- **Viewport store and adaptive surfaces:**
+  `apps/app/ui/src/lib/layout/viewport.svelte.ts` exposes a reactive
+  `ViewportStore` (`width`, derived `size` using the existing Material 3
+  `windowSizeClass` thresholds) and a `viewport` singleton. The root layout
+  attaches it to window resizes; `(app)/+layout.svelte` reads `viewport.size`
+  instead of tracking its own width. `AdaptiveDialog` renders `Dialog` on
+  medium/expanded and `BottomSheet` on compact; `AdaptiveSheet` renders
+  `SideSheet` on medium/expanded and `BottomSheet` on compact, forwarding
+  title, content, close label, role, side and dismissible semantics. The shell
+  appearance sheet, add/create/label dialogs, torrent details sheet, torrent
+  removal confirmation, and About dialog use these wrappers.
+- **Compact torrents:** `TorrentsScreen` uses `viewport.size === "compact"` to
+  narrow the queue to Name, Status, and Progress columns
+  (`torrentTableColumns`) and to keep Pause, Resume, and Details as buttons
+  while moving Force start, Force recheck, Labels, Move up, Move down, and
+  Remove into a `Menu` anchored to a "More actions" icon button.
+  `torrentActionEnabled` and `compactOverflowMenu` in `torrentView.ts` are the
+  single source of action enablement for both the compact menu and the wide
+  toolbar. Wide layouts keep all nine columns and nine toolbar buttons.
+- **Verification (slice a):** host tests cover safe-area normalization and
+  watcher coalescing, the viewport store, adaptive surface swapping,
+  `BottomSheet` footer actions/alertdialog semantics, compact column/action
+  helpers, and IPC desktop/mock fallbacks; `e2e/shell.spec.ts` exercises
+  compact bottom sheets, compact columns, overflow-menu enablement, the remove
+  confirmation rendered as a bottom sheet, and restoration of the desktop
+  toolbar after widening. Existing desktop phase3-phase5 and gallery e2e,
+  axe, unit, typecheck, lint, Prettier, and build checks pass. On-device
+  rendering of native insets remains **Needs human verification** (emulator
+  smoke tests are T7.3).
+
+### 20.2 Predictive back (slice b)
+
+- **Android opt-in and capability:** `plugins/platform-android/android/src/main/AndroidManifest.xml`
+  sets `android:enableOnBackInvokedCallback="true"` on `<application>`; the
+  merged debug manifest produced by `:app:processUniversalDebugMainManifest`
+  contains the attribute. `apps/app/src-tauri/capabilities/android.json`
+  (`android-back`, `platforms: ["android"]`) grants only
+  `core:app:allow-exit`; back-listener registration and removal come from
+  `core:app:default`. Desktop capabilities remain `core:default` only, and no
+  plugin commands beyond the stock Tauri app plugin are exposed.
+- **Back controller:** `apps/app/ui/src/lib/layout/back.ts` is the pure routing
+  policy (`handleAndroidBack`) and subscription lifecycle
+  (`connectAndroidBack`). Order: dismiss the topmost overlay via
+  `dismissTopOverlay` (`dismissed`), stay put when a non-dismissible alert
+  blocks it (`blocked`), otherwise navigate to the torrents route from any
+  non-home path, and exit only from `/` with no overlay. Navigation and exit
+  failures are caught (sync and async) and reported to the error-toast sink;
+  teardown unregisters once, ignores late subscription results, and stops
+  routing events. The UI root layout (`apps/app/ui/src/routes/+layout.svelte`)
+  calls `getAppPlatform()` on mount, connects only when it reports `android`,
+  and disconnects on unmount, covering both shell routes and `/gallery`.
+  Desktop and browser mock platforms never invoke the app plugin.
+- **IPC boundary:** `apps/app/ui/src/lib/ipc/index.ts` is the only module that
+  imports `@tauri-apps/api/app`. `subscribeAndroidBackButton` wraps
+  `onBackButtonPress` and returns a normalized unregister function; `exitApp`
+  invokes the app plugin's `exit(0)` command, which resolves and calls
+  `finishAffinity()` on Android. The listener stays registered for the Android
+  session so Tauri's callback handles every back press instead of falling back
+  to webview history.
+- **Shared overlay stack:** `packages/ui/src/lib/internal/attachments.ts` keeps
+  one ordered stack of open overlays. `modal()` (`Dialog`, `BottomSheet`,
+  `SideSheet`, `SearchView`) pushes focus-trapping modal entries;
+  `Menu` registers a dismissible non-modal entry through
+  `dismissibleOverlay` while open. A single document keydown capture listener
+  routes Escape and Tab trapping to the topmost entry only, so menus over
+  dialogs close first and stacked dialogs no longer close together.
+  `dismissTopOverlay()` is exported from `@swarm/ui` and returns
+  `none`/`dismissed`/`blocked`; `Menu` also guards deferred positioning against
+  teardown.
+- **Verification (slice b):** `packages/ui` 13 files/178 tests pass (5 new
+  overlay-stack tests covering topmost modal dismissal, blocked alert dialogs,
+  menu-over-dialog ordering, and topmost-only Escape); `apps/app/ui` 37
+  files/334 tests pass (11 new back-controller tests for routing order,
+  blocked overlays, sync/async failures, teardown, and late unregistration;
+  1 new IPC test covering `plugin:app|register_listener`,
+  `plugin:app|remove_listener`, and `plugin:app|exit`); full Chromium e2e 51
+  passed; typecheck both packages 0 errors/0 warnings; ESLint 0 warnings;
+  Prettier clean; production UI build passes (30 files checked, no mock IPC
+  markers); Gradle manifest merge succeeds with the opt-in attribute; narrow
+  `cargo check -p swarm-app -j 2` validates the capability. On-device
+  predictive-back gesture handling, animation, activity finish, and
+  physical-device behavior remain **Needs human verification** (emulator smoke
+  tests are T7.3).
+
+### 20.3 Share-sheet and `magnet:` intents (slice c)
+
+- **Manifest filters:** `plugins/platform-android/build.rs` calls
+  `tauri_plugin::mobile::update_android_manifest("SWARM EXTERNAL INTENTS",
+"activity", ...)` to add `VIEW` `magnet` (`DEFAULT` + `BROWSABLE`) and `SEND`
+  `text/plain` (`DEFAULT`) filters to the generated activity. Tauri's
+  `tauri-file-associations` block from `bundle.fileAssociations` already covers
+  `SEND`/`SEND_MULTIPLE`/`VIEW` for `application/x-bittorrent` and
+  `.*\.torrent`, so no MIME `.torrent` filter is duplicated. The build script
+  emits a Cargo warning and keeps building if the manifest cannot be updated
+  (the helper is a no-op off Android). The merged `universalDebug` manifest
+  contains both blocks inside the exported `singleTask` activity.
+- **Native intake:** `SwarmExternalIntents.kt` holds a bounded queue (8
+  in-flight and ready entries, 4 MiB per streamed file, 16,384 magnet chars,
+  8 MiB queued payload chars) and reads content-provider streams on a private
+  daemon executor so the Android main thread never blocks.
+  `PlatformPlugin.load()` attaches the application context and captures the
+  cold intent once per process; `onNewIntent(intent)` forwards warm intents.
+  Intents carrying `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` are ignored so
+  returning from recents never replays an old share. `ACTION_VIEW` accepts
+  `magnet:`, `content:`, and `file:` URIs; `ACTION_SEND` accepts magnet text
+  from `EXTRA_TEXT` plus one stream URI; `ACTION_SEND_MULTIPLE` accepts stream
+  URIs; `clipData` is the fallback when a stream extra is absent. Shared text
+  is not MIME-filtered (the platform filter cannot inspect text), and
+  non-magnet text is ignored. Stream names come from
+  `OpenableColumns.DISPLAY_NAME` (or the `file:` last path segment, or
+  `shared.torrent` when the MIME type is `application/x-bittorrent`), must end
+  in `.torrent`, and are read with a bounded 16 KiB buffer; rejections log only
+  stable tokens (`queue_full`, `not_attached`, `executor_rejected`,
+  `processing_failed`, `name_missing`, `extension`, `open`, `too_large`,
+  `empty`, `read`, `intent_parse`). The `takeExternalIntents` plugin command
+  returns ready entries oldest first as `{kind, text, fileName, fileBase64}`
+  (`fileName`/`fileBase64` may be null) and is reachable only from Rust, like
+  every other platform-plugin command.
+- **Bridge and validation:** `ExternalIntent`/`ExternalIntents` in
+  `plugins/platform-android/src/model.rs` mirror that payload in camelCase;
+  `Platform::take_external_intents` calls the plugin on Android and returns
+  `UnsupportedPlatform { operation: "take_external_intents" }` elsewhere.
+  Base64 is decoded with a pre-decode encoded-length check and a post-decode
+  byte check against `MAX_EXTERNAL_INTENT_FILE_BYTES` (16 MiB), requiring
+  canonical padding and rejecting non-zero trailing bits with `too_large`,
+  `empty`, or `invalid_base64`. The native 4 MiB stream cap is deliberately
+  tighter than the 16 MiB shell DTO limit so a content provider is never read
+  past a mobile-friendly bound. `ShellDesktop::ingest_external_intents`
+  converts each intent into `ExternalSourceDto::magnet` or
+  `ExternalSourceDto::torrent_file`, rejecting mismatched fields
+  (`unexpected_file`, `unexpected_text`), missing values (`name_missing`,
+  `file_missing`), unknown kinds (`unsupported_kind`), and mapping magnet and
+  file validation failures to stable rule tokens before publishing to the
+  existing bounded `ExternalHub` queue (32 entries) that feeds the UI stream.
+  Rejected intents are dropped and logged with only the rule token.
+- **Controller and UI:** `MobilePlatform::take_external_intents` and the new
+  `MobileExternalSink` trait decouple the controller; the production sink is
+  `ShellDesktop`, passed by `bootstrap_android`. The mobile actor drains at
+  startup (before `refresh_all`), on every one-second tick (warm intents can
+  arrive while the activity stays resumed and file reads finish
+  asynchronously), and after a `Resumed` command (Tauri delivers `onNewIntent`
+  before `onResume`). Empty batches are not forwarded; platform errors are
+  logged via `platform_error_rule` without stopping the controller and retried
+  on the next trigger. The UI starts `externalSources` for `android` through
+  `supportsExternalSources` in `(app)/+layout.svelte`, so cold-start intents
+  queued before the webview subscribes arrive in the initial snapshot and warm
+  intents arrive as live events to the existing Add Torrent flow.
+- **Verification (slice c):** `tauri-plugin-platform-android` 19 tests pass (3
+  new: camelCase/default deserialization, canonical padded Base64 decode rules,
+  bounded decode); `swarm-app` 67 lib tests pass (2 new controller drain tests
+  covering startup/tick/resume and failure recovery, 3 new shell validation and
+  hub intake tests) and 18 `ipc_roundtrip` tests pass; `apps/app/ui` 37
+  files/335 tests pass (new `supportsExternalSources` test); typecheck 0
+  errors/0 warnings; root ESLint and Prettier clean; production UI build passes
+  (30 files checked, no mock IPC markers); `just bindings-check` OK (no
+  exported binding changes), `just hygiene` OK (432 files), `just secrets` OK
+  (571 files), `just ui-tokens-check` OK; narrow clippy with `-D warnings` and
+  `cargo fmt --check` clean; Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin` and
+  `:app:processUniversalDebugMainManifest` succeed offline, and the merged
+  `universalDebug` manifest carries the new filters. Real-device share-sheet
+  and `magnet:` delivery, cold/warm activity lifecycle, recents flag behavior,
+  content-provider reads, and the on-device Add Torrent flow remain **Needs
+  human verification**; no full `tauri android build` APK was rerun for this
+  slice (emulator smoke tests are T7.3).
+
+### 20.4 System dynamic color (slice d)
+
+- **Platform palette:** `SwarmDynamicColor.kt` reads the Material You system
+  role colors (`android.R.color.system_*_light` and `*_dark`) on Android 14
+  and newer (API 34, `Build.VERSION_CODES.UPSIDE_DOWN_CAKE`). API 34-36
+  publish 31 role resources; the six secondary roles are derived
+  deterministically (`inverseSurface` from `onSurface`, `inverseOnSurface`
+  from `surface`, `inversePrimary` from `primaryContainer`, `surfaceTint` from
+  `primary`, and `shadow`/`scrim` as `#000000`). Releases below API 34 only
+  expose raw tone palettes, not role colors, so they report
+  `{available:false, light:null, dark:null}` and the UI keeps the seed
+  palette. Unresolvable resources log the stable token
+  `system_color_unavailable` and degrade to unavailable. The plugin command
+  `getDynamicColor` (Tauri `@Command`, reachable only from Rust) returns the
+  light and dark schemes as `#RRGGBB` strings for the 37 camelCase roles.
+- **Bridge validation:** `DynamicColor`/`DynamicColorScheme` in
+  `plugins/platform-android/src/model.rs` mirror that payload with serde
+  defaults. `DynamicColor::sanitized` accepts a palette only when `available`
+  is true and every role in both schemes is a valid `#rrggbb` value,
+  lowercasing hex digits; any missing or malformed role discards the whole
+  palette as unavailable so partial system colors never reach CSS.
+  `Platform::dynamic_color` calls the plugin on Android and returns the
+  unavailable default on other targets.
+- **Shell and IPC:** `swarm-ipc` gains `DynamicColorDto` and
+  `DynamicColorSchemeDto` (camelCase, deny unknown fields, defaults).
+  `MobilePlatform::dynamic_color` is handled by the controller actor
+  (`MobileCommand::DynamicColor`); platform errors log via
+  `platform_error_rule` and fall back to the unavailable DTO. The
+  `mobile_dynamic_color` command (command 74 of 74) returns the unavailable
+  DTO on desktop, when the mobile controller is absent, and on Android below
+  14 or on failure; `apps/app/ui/src/lib/ipc/index.ts` exposes
+  `getDynamicColor()` and the mock returns unavailable. Bindings were
+  regenerated (`just bindings`).
+- **UI application:** `apps/app/ui/src/lib/theme/dynamicColor.ts` validates
+  the payload against all 37 `COLOR_ROLES` exported by `@swarm/ui`, maps each
+  role to its `--md-sys-color-*` custom property, and writes or removes only
+  those properties on `document.documentElement`. Light uses the light
+  scheme, dark uses the dark scheme, and AMOLED uses the dark scheme while
+  forcing the eight surface-family roles (`background`, `surface`,
+  `surfaceDim`, `surfaceContainerLowest`, `surfaceContainerLow`,
+  `surfaceContainer`, `surfaceContainerHigh`, and `surfaceContainerHighest`)
+  to the generated `THEME_COLORS.amoled` values.
+  `watchDynamicColor` reads on mount and on `visibilitychange`, coalesces
+  overlapping refreshes, keeps the last palette when a read fails, and
+  ignores late responses after teardown. `DynamicColorStore` holds the active
+  selection; `(app)/+layout.svelte` starts the watcher in `onMount` and an
+  `$effect` keyed on `appearance.current.theme` applies the palette and clears
+  it on teardown/theme change.
+- **Verification (slice d):** `tauri-plugin-platform-android` 22 tests pass (3
+  new dynamic-color model tests); `swarm-ipc` 53 tests pass (1 new DTO test);
+  `swarm-app` 68 lib tests pass (1 new controller test covering sanitization,
+  failure fallback, recovery, and shutdown) and 18 `ipc_roundtrip` tests pass
+  (existing desktop-fallback test asserts `mobile_dynamic_color` returns the
+  unavailable DTO); `apps/app/ui` 38 files/345 tests pass (new
+  `dynamicColor.test.ts` plus IPC mock/command coverage); root typecheck,
+  ESLint, Prettier, and production build pass (31 files, no mock IPC
+  markers); `just bindings-check`, `just hygiene` (436 files), `just secrets`
+  (575 files), and `just ui-tokens-check` pass; narrow clippy with
+  `-D warnings` and `cargo fmt --check` are clean; Gradle
+  `:tauri-plugin-platform-android:compileDebugKotlin --offline --no-daemon`
+  succeeds. Real-device Material You palettes, live wallpaper changes, and
+  API 33 fallback remain **Needs human verification** (emulator smoke tests
+  are T7.3); no full `tauri android build` APK was rerun for this slice.
+
+### 20.5 On-screen Media3 subtitle cues (slice e)
+
+- **Native stage and overlay:** `Media3Plugin.kt` adds a top-aligned
+  `FrameLayout` stage covering 45% of the display height to
+  `android.R.id.content`: a `TextureView` renders video via
+  `ExoPlayer.setVideoTextureView`, and a `TextView` caption overlay is added
+  after it in the stage so it draws above the video while staying in the
+  normal view hierarchy above the WebView. `TextureView` replaces the earlier
+  `setZOrderOnTop(true)` `SurfaceView` so caption text can composite over the
+  video without a separate window; the WebView below stays interactive and
+  the caption view is not clickable or focusable. No new dependency or
+  `media3-ui` module is used (`media3-ui` is not in the offline Gradle cache),
+  and no plugin command or JavaScript surface is added.
+- **Cue pipeline:** A `Player.Listener` registered on each ExoPlayer forwards
+  `onCues(CueGroup)` `Cue.text` values to `SwarmSubtitleText.compose` and
+  writes the resulting plain `String` to the overlay. Cue text is untrusted:
+  `SwarmSubtitleText` renders plain text only (never `Spanned`/HTML), strips
+  ISO control characters and bidi override/isolate marks (`U+061C`, `U+200E`,
+  `U+200F`, `U+202A`-`U+202E`, `U+2066`-`U+2069`), normalizes tabs, CR/CRLF,
+  and Unicode line separators, collapses blank lines, trims each line, and
+  bounds output to 8 inspected cues, 4 lines, and 512 characters after
+  inspecting at most 2,048 input characters per cue. Empty cue groups hide the
+  overlay. Selecting a different subtitle, disabling subtitles (`trackId`
+  null), `load` (which removes the old stage first), and `stop` clear the
+  overlay; `stop` also releases the player and removes the stage. Cue
+  positions, styles, and bitmap cues are not reproduced (plain bottom-aligned
+  captions).
+- **Verification (slice e):** `plugins/player-android/android/src/test/java/
+dev/swarm/player/SwarmSubtitleTextTest.kt` (JUnit 4.13.2 added as
+  `testImplementation`) contains 6 new JVM tests covering plain/multiline
+  join, control and bidi stripping, blank-line collapse and trimming,
+  empty/null cues, line/character/cue caps, and inspected-input bounds; all
+  pass with `:tauri-plugin-player-android:testDebugUnitTest --offline
+--no-daemon`, and `:tauri-plugin-player-android:compileDebugKotlin`
+  compiles cleanly. No Rust or UI sources changed, so the bindings and UI
+  suites are unchanged (`just bindings-check` still passes). On-device
+  rendering of overlaid cues (embedded and sidecar tracks, texture
+  compositing above the WebView, layout with edge-to-edge insets) remains
+  **Needs human verification** (emulator smoke tests are T7.3); no full
+  `tauri android build` APK was rerun for this slice.
+
+## 21. Phase 7 Android mobile hardening T7.3 (ADR-0003 follow-up resolution)
+
+### 21.1 Process-death recovery (slice a)
+
+- **Problem:** Android may kill Swarm's background process while the task stays
+  in recents. When the user returns, the activity is recreated with the
+  original launch intent still attached, and the platform plugin's cold intent
+  intake previously treated that replay as a new external request, reopening an
+  old `magnet:` link or shared `.torrent` in the Add Torrent flow.
+- **Saved-state sentinel:** `PlatformPlugin.load` asks `SwarmLaunchState` (new
+  Kotlin helper) whether the activity was restored from saved state.
+  `SwarmLaunchState.consumeRestored` consumes the `dev.swarm.platform.launch`
+  key from the activity's `SavedStateRegistry` (available because
+  `MainActivity` extends `AppCompatActivity`), reads a boolean sentinel, and
+  registers a saved-state provider that writes the sentinel on the next save.
+  Saved-state registration failures are caught and treated as a fresh launch so
+  a real cold start is never suppressed. The helper adds
+  `androidx.savedstate:savedstate:1.2.1` explicitly to the platform plugin
+  module (already present transitively through AndroidX Activity).
+- **Intent intake decision:** `SwarmExternalIntents.shouldCaptureColdIntent(
+restoredFromSavedState, alreadyCaptured)` is a pure decision: a cold intent
+  is captured only for a fresh launch that has not captured one yet. The
+  replayed intent is marked as consumed even when suppressed, so later
+  recreations cannot pick it up either; `onNewIntent` warm delivery and the
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` recents check are unchanged. Process
+  death inside the Rust core remains covered by the existing persisted state
+  and active-torrent restart behavior.
+- **Verification (slice a):** `SwarmExternalIntentsTest` (JUnit 4.13.2 added as
+  `testImplementation` in the platform plugin module, 4 tests) covers fresh
+  capture, restored-state suppression, once-per-process capture, and the
+  combined case; all pass with `:tauri-plugin-platform-android:testDebugUnitTest
+--offline --no-daemon` and the plugin compiles through `compileDebugKotlin`.
+  Real emulator process-death recreation remains part of the T7.3 emulator
+  smoke tests (slice d); on-device verification is still pending.
+
+### 21.2 Doze behavior (slice b)
+
+- **Detection:** The Android `getBatteryStatus` plugin command now also reads
+  `PowerManager.isDeviceIdleMode` and returns it as `deviceIdle`
+  (`BatteryStatus.device_idle` in the plugin model, defaulting to `false`).
+  No broadcast receiver, new permission, or wake lock is added; the existing
+  mobile controller observes the fact through its 2 s conditions refresh and
+  the immediate refresh on controller resume.
+- **Policy:** `MobileConditions.device_idle` is a new fact (default `false`;
+  `MobileConditions::unrestricted()` keeps it `false`) and
+  `TransferBlocker::DeviceIdle` (`"device_idle"`) is appended after
+  `LowStorage` in blocker order. Like low storage, Doze always blocks active
+  transfers regardless of the Wi-Fi-only and battery-aware toggles, because
+  the system defers network traffic and ignores wake locks while the device is
+  idle. `set_transfer_conditions` pauses active torrents while idle and
+  resumes only the torrents that still want work once the device leaves Doze.
+  `SwarmTransferLocks.sync` already releases the partial wake lock and Wi-Fi
+  lock whenever `waitingReason` is non-empty.
+- **Reporting:** The shell maps `TransferBlocker::DeviceIdle` to
+  `MobileBlockerDto::DeviceIdle` (`"device_idle"`) and adds
+  `MobileBatteryDto.device_idle` (`deviceIdle`) to `MobileStatusDto.battery`;
+  the foreground notification receives `waitingReason = "device_idle"`.
+  `SwarmNotifications.waitingTextRes` maps scheduler tokens to string
+  resources (extracted for host tests) and adds
+  `notification_waiting_device_idle` ("Waiting for device to wake"). The UI
+  adds the `device_idle` blocker label, shows "Device idle (Doze)" in the
+  battery facts, and `messages.ts` carries both strings.
+- **Verification (slice b):** `swarm-core` mobile tests (11) cover the new
+  always-on blocker and its ordering; `tauri-plugin-platform-android` Rust
+  model tests (22) cover `deviceIdle` camelCase serialization and default;
+  `swarm-ipc` mobile tests (8) cover DTO mapping and serialization;
+  `swarm-app` mobile tests (23, including the new controller test
+  `device_idle_blocks_transfers_and_clears_when_device_wakes`) cover the
+  status, waiting reason, and clear-on-wake flow; the platform plugin's JUnit
+  suite (10 tests, including 6 new `SwarmNotificationsTest` cases) covers the
+  waiting-text mapping; `apps/app/ui` `MobileSection` tests (6) and the
+  affected `settingsStore`/mock tests (41 across 3 files) pass, `svelte-check`
+  reports 0 errors/0 warnings, and clippy is clean on the changed Rust crates.
+  Bindings were regenerated (`deviceIdle`, `"device_idle"`). Real-device Doze
+  transitions remain **Needs human verification**; emulator `force-idle`
+  coverage is part of slice d.
+
+### 21.3 Low-storage handling (slice c)
+
+- **Unknown free space fails closed:** `transfer_blockers` now emits
+  `TransferBlocker::LowStorage` when `MobileConditions.available_storage_bytes`
+  is `None` (unknown) as well as when it is below
+  `LOW_STORAGE_THRESHOLD_BYTES`. `MobileConditions::unrestricted()`, used by
+  desktop startup, sets `available_storage_bytes: Some(u64::MAX)` so desktop
+  transfers are never held back by the mobile guard, while
+  `MobileConditions::default()` keeps unknown storage and now engages the
+  low-storage gate. On Android, `bootstrap_android` starts the core with the
+  default conditions before the mobile controller receives platform facts, so
+  restored active torrents stay paused until a real free-space value arrives
+  and resume afterward if the volume is above the threshold. A
+  `getStorageInfo` failure falls back to `StorageInfo::default()`, whose
+  unknown free bytes now produce the `low_storage` blocker instead of allowing
+  writes.
+- **Status and UI:** `MobileStatusDto.storage.low` is now
+  `available.is_none_or(|bytes| bytes < threshold)` (unknown counts as an
+  active low-storage guard), while unsupported desktop status keeps
+  `low = false`. The settings screen already renders "Free space unknown
+  (threshold ...)" with the "Low storage" suffix when `low` is true, and a new
+  test covers that combination. Only the generated binding doc comment changed;
+  no DTO shape changed.
+- **Verification (slice c):** `swarm-core` mobile unit tests (12) cover the
+  unknown-storage blocker, unrestricted `Some(u64::MAX)`, and default
+  fail-closed behavior; the full `swarm-core` lib suite (105 tests, including
+  the new `startup_with_unknown_storage_keeps_restored_active_torrents_paused_until_facts_arrive`)
+  passes; `swarm-ipc` mobile tests (8) pass; `swarm-app` mobile tests (24,
+  including the new `storage_failure_fails_closed_with_low_storage_until_storage_recovers`)
+  pass; `MobileSection` tests (7, including unknown-storage rendering) and
+  `svelte-check` pass; clippy is clean on the changed crates. The core test
+  harness now establishes a known ample-storage baseline after startup so
+  tests that are not about mobile gating keep their previous behavior; the
+  `phase3_e2e` lifecycle test does the same after both its initial and restart
+  `Core::start` calls. Real-device low-storage behavior remains **Needs human
+  verification**.
+
+### 21.4 Emulator smoke tests in CI (slice d)
+
+- **Script:** `scripts/android-smoke.mjs` is an adb-only Node script (no new
+  dependencies) run through `just android-smoke`. Against one booted emulator
+  or test device and a debuggable debug APK it clears app data and checks:
+  cold start from the launcher intent; warm `magnet:` intent delivery into the
+  running process; cold `magnet:` launch from an external intent;
+  process-death recovery (HOME, `run-as <package> kill -9 <pid>`, launcher
+  relaunch restores the same task id in a new process); and a Doze cycle
+  (`dumpsys battery unplug`, `cmd deviceidle force-idle deep`, `get deep ==
+IDLE`, wait past the controller refresh, `unforce`, `dumpsys battery
+reset`). Each phase asserts the activity is resumed, the process is alive,
+  and logcat contains no `FATAL EXCEPTION`/ANR for `dev.swarm.client`; the
+  script restores Doze and battery state in a `finally` block and fails with a
+  clear message on timeout or unexpected `am start` output. After
+  `am force-stop` and after the `kill -9` process-death probe, the script waits
+  until both `pidof` is empty and ActivityManager has removed the
+  `dev.swarm.client` `ProcessRecord` before launching again, so a launch cannot
+  race pending process-death cleanup and leave a new process without a resumed
+  activity. Before the `kill -9`, it also waits for the backgrounded activity
+  record to report `haveState=true` with a non-null `icicle` bundle and
+  `state=STOPPED`, because ActivityManager force-removes a task whose process
+  dies before its stopped state was saved ("app died, no saved state"), which
+  would make the relaunch start a new task instead of restoring the existing
+  one. It is destructive (clears app data, toggles battery/Doze state) and
+  requires a debuggable APK for `run-as`.
+- **CI:** the `android` job in `.github/workflows/ci.yml`, after building and
+  verifying the x86_64 debug APK, installs the SDK `emulator` package and
+  `system-images;android-36;google_apis;x86_64` with `sdkmanager`, enables KVM
+  through a udev rule, creates a `pixel_5` AVD named `swarm-smoke`, boots it
+  headless (`-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+-no-snapshot -no-metrics`), waits for `sys.boot_completed=1`, and runs
+  `node scripts/android-smoke.mjs`. On failure the step saves logcat to
+  `android-smoke-logcat.txt` and uploads it with the emulator log as the
+  `android-smoke-diagnostics` artifact. No new GitHub Actions were added (all
+  existing actions remain pinned by commit SHA).
+- **Verification (slice d):** local headless runs via `just android-smoke` on
+  the `Medium_Phone_API_36.1` AVD (Android 16, API 36, x86_64) against a
+  freshly rebuilt debug APK containing slices (a)-(c) passed install, cold
+  start, warm and cold magnet intents, process-death restoration of the same
+  task in a new pid, and the forced deep-Doze cycle, with battery/Doze state
+  restored afterwards; two consecutive runs passed after the saved-state wait
+  fix (2027-01-01). The CI `android` job is green in runs `53101916900` /
+  `53101909796` on `63c1bb6`; real-device behavior remains **Needs human
+  verification** and is a v0.1 blocker.
+
+### 21.5 APK/AAB size budget (slice e)
+
+- **Measurements:** On 2027-01-01 an unsigned x86_64 release build
+  (`pnpm --dir apps/app exec tauri android build --target x86_64 --apk --aab`
+  with `CARGO_BUILD_JOBS=2`, JDK 21, NDK 28.2.13676358, and the workspace
+  release profile: thin LTO, one codegen unit, stripped symbols) produced:
+  - `app-universal-release-unsigned.apk`: 26,711,302 bytes (25.47 MiB),
+    universal x86_64, with `lib/x86_64/libswarm_app_lib.so` at 24,426,712
+    bytes stored uncompressed, 2,542,540 bytes of DEX, and resources.
+  - `app-universal-release.aab`: 13,795,397 bytes (13.16 MiB), single x86_64
+    ABI, with the native library compressed to 9,785,514 bytes (the AAB also
+    carries AGP's `BUNDLE-METADATA` mapping file).
+    The debug APK is not budgeted: it carries unstripped debug symbols and Gradle
+    incremental-packaging padding (about 801 MB observed), which is not
+    representative of release artifacts.
+- **Budget and enforcement:** `scripts/android-size-budget.mjs` records those
+  bytes as baselines and enforces each artifact at baseline + 10%
+  (AGENTS.md section 9): APK ? 29,382,433 bytes (28.02 MiB) and AAB ?
+  15,174,937 bytes (14.47 MiB). `just android-size` runs
+  `node scripts/android-size-budget.mjs --build`, which spawns the unsigned
+  release build with `CARGO_BUILD_JOBS=2`, then reports both sizes and fails on
+  a missing, empty, or over-budget artifact. The script can also check
+  existing artifacts and accepts `--apk`/`--aab` overrides. Updating a
+  baseline requires a new measurement and an ADR update.
+- **CI and verification (slice e):** a new `android-size` job in
+  `.github/workflows/ci.yml` initializes the generated Android project and
+  runs `just android-size` on ubuntu-latest; it uses only existing pinned
+  actions, uses no signing keys, and publishes no artifacts. Locally the
+  unsigned release build and `node scripts/android-size-budget.mjs` passed
+  (25.47 MiB APK vs 28.02 MiB budget, 13.16 MiB AAB vs 14.47 MiB budget);
+  the over-budget (30 MiB dummy APK) and missing-artifact paths both exited
+  nonzero with clear messages. The CI `android-size` job is green in runs
+  `53101916900` / `53101909796` on `63c1bb6`; full multi-ABI release
+  measurements and signed T7.4 artifacts remain in T7.4 (excluded, Blocked,
+  pending T7.5 UI refinement).
+
+### 21.6 Phase 7 gate record
+
+- **Gate:** Phase 7 approved on 2027-01-01 with T7.4 excluded. CI runs
+  `53101916900` (pull_request) and `53101909796` (push) both completed with
+  `success` on all 11 jobs at commit
+  `63c1bb664a67f41834d3176166b06c474d709e53`; PR #8 was mergeable
+  (`mergeable_state: clean`) on that head. Earlier CI stabilization fixes in
+  `48210cb`, `e3329c0`, `87eb418`, and `63c1bb6` addressed the CLI mobile gate,
+  the emulator saved-state race, the zbus advisory/third-party notices sync,
+  and the reduced-motion transition flake.
+- **Status:** T7.1-T7.3 remain **Needs human verification** for physical
+  Android devices and are v0.1 blockers: T7.1 foreground
+  service/notification actions, Android Keystore `SecretStore`, wake/Wi-Fi
+  locks, runtime permissions, Wi-Fi-only/battery-aware gating, and storage
+  backend; T7.2 edge-to-edge insets, predictive back, share-sheet/`magnet:`
+  intents, system dynamic color, and on-screen Media3 subtitle cues; T7.3
+  process-death recovery, Doze, and low-storage/disk-full handling.
+- **Blocked work:** T7.4 (Release) is Blocked by user and depends on T7.5 UI
+  refinement, which is Blocked by user ("User need UI refinement after
+  completion of project"; scope not yet defined). T9.2 and T9.4 depend on
+  T7.5 and are Blocked. No release, tag, signing key, app-name change, or
+  application-ID change was made; version remains 0.1.0 and application ID
+  `dev.swarm.client`.

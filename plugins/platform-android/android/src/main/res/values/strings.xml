@@ -3,7 +3,29 @@
     <string name="notification_channel_name">Downloads</string>
     <string name="notification_channel_description">Download progress and controls</string>
     <string name="notification_default_title">Swarm</string>
-    <string name="notification_default_text">Download in progress</string>
+    <string name="notification_default_text">Transfer active</string>
+    <string name="notification_paused">Paused</string>
+    <string name="notification_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="notification_waiting_battery">Waiting for battery</string>
+    <string name="notification_waiting_low_storage">Low storage: transfers paused</string>
+    <string name="notification_waiting_device_idle">Waiting for device to wake</string>
+    <string name="notification_waiting_other">Transfers paused</string>
+    <string name="notification_separator">" · "</string>
+    <string name="notification_speed_download">%1$s/s down</string>
+    <string name="notification_speed_upload">%1$s/s up</string>
+    <string name="notification_speed_pair">%1$s/s down · %2$s/s up</string>
+    <plurals name="notification_downloading">
+        <item quantity="one">%d downloading</item>
+        <item quantity="other">%d downloading</item>
+    </plurals>
+    <plurals name="notification_seeding">
+        <item quantity="one">%d seeding</item>
+        <item quantity="other">%d seeding</item>
+    </plurals>
+    <plurals name="notification_queued">
+        <item quantity="one">%d queued</item>
+        <item quantity="other">%d queued</item>
+    </plurals>
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>
     <string name="action_stop">Stop</string>

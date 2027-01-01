@@ -29,4 +29,6 @@ kotlin {
 dependencies {
     implementation(project(":tauri-android"))
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.savedstate:savedstate:1.2.1")
+    testImplementation("junit:junit:4.13.2")
 }

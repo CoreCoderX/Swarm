@@ -48,6 +48,7 @@ function settingsFixture(desktop: DesktopSettingsDto): SettingsDto {
     },
     desktop,
     update: { enabled: false, channel: "stable" },
+    mobile: { wifiOnly: false, batteryAware: false },
   };
 }
 

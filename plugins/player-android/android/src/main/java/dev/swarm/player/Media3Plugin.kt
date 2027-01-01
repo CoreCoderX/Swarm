@@ -7,11 +7,15 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
-import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -21,6 +25,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -36,6 +41,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.math.roundToInt
 
 @InvokeArg
 internal class LoadArgs {
@@ -73,16 +79,24 @@ internal class PlayerCommandException(val code: String, message: String) : Excep
  *
  * Every command is called from Rust through `PluginHandle::run_mobile_plugin_async`;
  * none is reachable from the webview. Media3 objects are only touched on the
- * main looper thread. Video renders into a native `SurfaceView` overlaid on the
- * top part of the activity content, leaving the bottom part of the WebView
- * interactive; polished mobile controls are T7.2 scope.
+ * main looper thread. Video renders into a `TextureView` inside a top-aligned
+ * native stage over the activity content, leaving the bottom part of the
+ * WebView interactive, and selected subtitle cues are drawn as sanitized,
+ * bounded plain text in an overlay above the video.
  */
 @TauriPlugin(permissions = [])
 class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var player: ExoPlayer? = null
-  private var surfaceView: SurfaceView? = null
+  private var stageView: FrameLayout? = null
+  private var videoView: TextureView? = null
+  private var subtitleView: TextView? = null
   private var sidecarConfigs: List<SidecarConfig> = emptyList()
+  private val playerListener = object : Player.Listener {
+    override fun onCues(cueGroup: CueGroup) {
+      showCues(cueGroup)
+    }
+  }
 
   @Command
   fun load(invoke: Invoke) {
@@ -99,10 +113,13 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
       val item = itemBuilder.build()
       val start = maxOf(0L, args.startPositionMs)
       onMain {
-        player?.release()
+        releasePlayer()
+        removeStage()
         sidecarConfigs = parsed.sidecars
+        val texture = ensureStage()
         val exo = ExoPlayer.Builder(activity).build()
-        exo.setVideoSurfaceView(ensureSurface())
+        exo.addListener(playerListener)
+        exo.setVideoTextureView(texture)
         player = exo
         exo.setMediaItem(item)
         exo.seekTo(start)
@@ -174,6 +191,8 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
         } else {
           selectTrack(exo, C.TRACK_TYPE_TEXT, "subtitle", trackId)
         }
+        // Hide the previous track's cue until Media3 reports the new one.
+        clearSubtitleText()
         snapshot()
       }
     }
@@ -183,9 +202,8 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   fun stop(invoke: Invoke) {
     runCommand(invoke) {
       onMain {
-        player?.release()
-        player = null
-        removeSurface()
+        releasePlayer()
+        removeStage()
         JSObject()
       }
     }
@@ -419,32 +437,105 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     fail("track_not_found", "the player did not report this track id")
   }
 
-  private fun ensureSurface(): SurfaceView {
-    surfaceView?.let { return it }
+  /**
+   * Adds the top-aligned native stage above the WebView: a `TextureView` for
+   * video plus a caption `TextView` layered above it. Unlike a top-z-ordered
+   * `SurfaceView`, a `TextureView` shares the window's view hierarchy, so the
+   * caption overlay can draw over the video and the stage can still sit above
+   * the WebView without punching a hole.
+   */
+  private fun ensureStage(): TextureView {
+    videoView?.let { return it }
     val content = activity.findViewById<ViewGroup>(android.R.id.content)
-    val view = SurfaceView(activity)
-    view.setBackgroundColor(Color.BLACK)
-    // Keep the video surface above the WebView window: the opaque activity
-    // window would otherwise cover a behind-the-window SurfaceView unless the
-    // WebView punches a transparent hole, which it does not do reliably.
-    view.setZOrderOnTop(true)
-    val height = (activity.resources.displayMetrics.heightPixels * SURFACE_HEIGHT_FRACTION).toInt()
-    val params = FrameLayout.LayoutParams(
+      ?: fail("playback_failed", "activity content view is unavailable")
+    val stage = FrameLayout(activity)
+    stage.setBackgroundColor(Color.BLACK)
+    val height = (activity.resources.displayMetrics.heightPixels * STAGE_HEIGHT_FRACTION).toInt()
+    val stageParams = FrameLayout.LayoutParams(
       FrameLayout.LayoutParams.MATCH_PARENT,
       maxOf(height, 1),
       Gravity.TOP,
     )
-    content.addView(view, params)
-    surfaceView = view
-    return view
+    content.addView(stage, stageParams)
+
+    val texture = TextureView(activity)
+    stage.addView(
+      texture,
+      FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT,
+        FrameLayout.LayoutParams.MATCH_PARENT,
+      ),
+    )
+
+    val captions = TextView(activity)
+    captions.setTextColor(Color.WHITE)
+    captions.setTextSize(TypedValue.COMPLEX_UNIT_SP, SUBTITLE_TEXT_SP)
+    captions.setGravity(Gravity.CENTER)
+    captions.setPadding(
+      dp(SUBTITLE_PADDING_H_DP),
+      dp(SUBTITLE_PADDING_V_DP),
+      dp(SUBTITLE_PADDING_H_DP),
+      dp(SUBTITLE_PADDING_V_DP),
+    )
+    captions.setBackgroundColor(SUBTITLE_BACKGROUND_COLOR)
+    captions.setMaxLines(SwarmSubtitleText.MAX_LINES)
+    captions.setEllipsize(TextUtils.TruncateAt.END)
+    captions.setVisibility(View.GONE)
+    captions.isClickable = false
+    captions.isFocusable = false
+    stage.addView(
+      captions,
+      FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        Gravity.BOTTOM,
+      ),
+    )
+
+    stageView = stage
+    videoView = texture
+    subtitleView = captions
+    return texture
   }
 
-  private fun removeSurface() {
-    val view = surfaceView ?: return
-    surfaceView = null
-    val parent = view.parent as? ViewGroup
-    parent?.removeView(view)
+  private fun releasePlayer() {
+    val exo = player ?: return
+    player = null
+    videoView?.let { exo.clearVideoTextureView(it) }
+    exo.removeListener(playerListener)
+    exo.release()
   }
+
+  private fun removeStage() {
+    subtitleView?.text = ""
+    val view = stageView ?: return
+    stageView = null
+    videoView = null
+    subtitleView = null
+    (view.parent as? ViewGroup)?.removeView(view)
+  }
+
+  private fun clearSubtitleText() {
+    val view = subtitleView ?: return
+    view.text = ""
+    view.setVisibility(View.GONE)
+  }
+
+  /** Renders Media3 cues as bounded plain text in the overlay above video. */
+  private fun showCues(cueGroup: CueGroup) {
+    val view = subtitleView ?: return
+    val text = SwarmSubtitleText.compose(cueGroup.cues.map { it.text })
+    if (text.isEmpty()) {
+      view.text = ""
+      view.setVisibility(View.GONE)
+    } else {
+      view.text = text
+      view.setVisibility(View.VISIBLE)
+    }
+  }
+
+  private fun dp(value: Int): Int =
+    (value * activity.resources.displayMetrics.density).roundToInt()
 
   private fun requirePlayer(): ExoPlayer =
     player ?: fail("invalid_state", "no media is loaded")
@@ -588,6 +679,10 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   private companion object {
     const val MAX_SUBTITLES = 32
     const val MAIN_TIMEOUT_SECONDS = 10L
-    const val SURFACE_HEIGHT_FRACTION = 0.45f
+    const val STAGE_HEIGHT_FRACTION = 0.45f
+    const val SUBTITLE_TEXT_SP = 16f
+    const val SUBTITLE_PADDING_H_DP = 12
+    const val SUBTITLE_PADDING_V_DP = 8
+    val SUBTITLE_BACKGROUND_COLOR: Int = Color.argb(0x99, 0, 0, 0)
   }
 }

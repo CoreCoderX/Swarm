@@ -26,11 +26,15 @@ import {
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
   type DesktopSettingsDto,
+  type DynamicColorDto_Serialize,
   type EventEnvelope,
   type ExternalHandoffDto,
   type ExternalSourceEvent_Serialize,
   type GlobalStatsDto,
   type LabelDto,
+  type MobilePermissionDto,
+  type MobileSettingsDto_Serialize,
+  type MobileStatusDto_Serialize,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type PeerDto_Serialize,
@@ -44,6 +48,7 @@ import {
   type PlaybackSubtitleDto_Serialize,
   type PlaybackTrackDto_Serialize,
   type PreviewRequest_Deserialize,
+  type SafeAreaInsetsDto_Serialize,
   type SampleRequest,
   type SampleResponse,
   type SampleStreamEvent,
@@ -98,6 +103,7 @@ const TICK_MS = 1000;
 const MAX_DELTA_CHUNK_BYTES = 64 * 1024;
 const ENVELOPE_OVERHEAD_BYTES = 512;
 const MAX_VIEWPORT_HASHES = 256;
+const MOBILE_LOW_STORAGE_THRESHOLD_BYTES = 256 * 1024 * 1024;
 const HIDDEN_TICK_BUDGET = 32;
 const SEARCH_QUERY_MAX_CHARS = 128;
 const SEARCH_API_KEY_MAX_BYTES = 1024;
@@ -1062,6 +1068,28 @@ function searchStatus(
   };
 }
 
+function unsupportedMobileStatus(): MobileStatusDto_Serialize {
+  return {
+    supported: false,
+    blockers: [],
+    network: { connected: false, metered: false, transport: "none" },
+    battery: { percent: null, charging: false, saver: false, deviceIdle: false },
+    storage: {
+      availableBytes: null,
+      low: false,
+      thresholdBytes: MOBILE_LOW_STORAGE_THRESHOLD_BYTES,
+    },
+    permissions: { notifications: "unknown", localNetwork: "unknown" },
+    foreground: {
+      running: false,
+      paused: false,
+      lastAction: "none",
+      timedOut: false,
+      lastStartError: "",
+    },
+  };
+}
+
 function defaultSettings(): SettingsDto_Serialize {
   return {
     queue: { maxActiveDownloads: 3, maxActiveSeeds: 3 },
@@ -1097,6 +1125,7 @@ function defaultSettings(): SettingsDto_Serialize {
     },
     desktop: { startOnLogin: false, hideToTrayOnClose: false },
     update: { enabled: false, channel: "stable" },
+    mobile: { wifiOnly: false, batteryAware: false },
   };
 }
 
@@ -1467,8 +1496,22 @@ class MockBackend {
         return this.setSearchSettings(body["search"] as SearchSettingsDto_Deserialize);
       case "settings_set_desktop":
         return this.setDesktop(body["desktop"]);
+      case "settings_set_mobile":
+        return this.setMobile(body["mobile"]);
       case "settings_set_update":
         return this.setUpdate(body["update"]);
+      case "mobile_status":
+        return unsupportedMobileStatus();
+      case "mobile_request_permission":
+        return this.mobileRequestPermission(body["permission"]);
+      case "mobile_safe_area_insets":
+        return { top: 0, right: 0, bottom: 0, left: 0 } satisfies SafeAreaInsetsDto_Serialize;
+      case "mobile_dynamic_color":
+        return {
+          available: false,
+          light: null,
+          dark: null,
+        } satisfies DynamicColorDto_Serialize;
       case "app_platform":
         return "desktop" satisfies AppPlatformDto;
       case "third_party_notices":
@@ -3646,6 +3689,35 @@ class MockBackend {
     }
     this.settings.desktop = { startOnLogin, hideToTrayOnClose };
     return cloneJson(this.settings);
+  }
+
+  private setMobile(raw: unknown): SettingsDto_Serialize {
+    const mobile =
+      typeof raw === "object" && raw !== null
+        ? (raw as Partial<Record<keyof MobileSettingsDto_Serialize, unknown>>)
+        : undefined;
+    const wifiOnly = mobile?.wifiOnly ?? false;
+    if (typeof wifiOnly !== "boolean") {
+      fail("wifi_only", "invalid");
+    }
+    const batteryAware = mobile?.batteryAware ?? false;
+    if (typeof batteryAware !== "boolean") {
+      fail("battery_aware", "invalid");
+    }
+    this.settings.mobile = { wifiOnly, batteryAware };
+    return cloneJson(this.settings);
+  }
+
+  private mobileRequestPermission(raw: unknown): MobileStatusDto_Serialize {
+    const permission = raw as MobilePermissionDto | undefined;
+    if (permission !== "notifications" && permission !== "local_network") {
+      fail("permission", "invalid");
+    }
+    throw {
+      code: "mobile_unsupported",
+      message_key: "error.mobile.unsupported",
+      details: { rule: "not_android" },
+    };
   }
 
   private setUpdate(raw: unknown): SettingsDto_Serialize {

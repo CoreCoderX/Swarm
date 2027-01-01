@@ -19,6 +19,10 @@ use swarm_ipc::desktop::{
     AppPlatformDto, DesktopSettingsDto, ExternalSourceEvent, ShellLabelsDto, current_platform,
     desktop_from_dto,
 };
+use swarm_ipc::mobile::{
+    DynamicColorDto, MobilePermissionDto, MobileSettingsDto, MobileStatusDto,
+    RULE_MOBILE_NOT_ANDROID, SafeAreaInsetsDto, mobile_settings_from_dto, mobile_unsupported,
+};
 use swarm_ipc::playback::{
     CODE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, ExternalHandoffDto,
     MESSAGE_PLAYBACK_EXTERNAL_LAUNCH_FAILED, PlaybackControlDto, PlaybackPlaylistEntryDto,
@@ -123,12 +127,17 @@ pub fn builder<R: Runtime>() -> Builder<R> {
             settings_set_search,
             settings_set_desktop,
             settings_set_update,
+            settings_set_mobile,
             update_status,
             update_subscribe,
             update_check,
             update_download_and_install,
             update_cancel,
             app_platform,
+            mobile_status,
+            mobile_request_permission,
+            mobile_safe_area_insets,
+            mobile_dynamic_color,
             third_party_notices,
             desktop_set_labels,
             external_sources_subscribe,
@@ -266,7 +275,7 @@ pub async fn core_subscribe(
     state: State<'_, AppState>,
     on_event: Channel<EventEnvelope<CoreStreamEvent>>,
 ) -> Result<CoreSnapshotDto, AppError> {
-    let core = Arc::clone(state.core());
+    let core = Arc::clone(&state.core().await?);
     // Subscribe before listing so no change between the snapshot and the
     // forwarder loop is lost.
     let receiver = core.subscribe();
@@ -342,6 +351,7 @@ pub fn core_set_viewport(
 pub async fn core_stats(state: State<'_, AppState>) -> Result<GlobalStatsDto, AppError> {
     let totals = state
         .core()
+        .await?
         .global_stats()
         .await
         .map_err(|error| core_error(&error))?;
@@ -357,6 +367,7 @@ pub async fn core_stats(state: State<'_, AppState>) -> Result<GlobalStatsDto, Ap
 pub async fn torrent_list(state: State<'_, AppState>) -> Result<Vec<TorrentDto>, AppError> {
     let snapshots = state
         .core()
+        .await?
         .list()
         .await
         .map_err(|error| core_error(&error))?;
@@ -376,6 +387,7 @@ pub async fn torrent_get(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .snapshot(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -396,6 +408,7 @@ pub async fn torrent_preview(
     let output_folder = parse_optional_path(request.output_folder);
     let preview = state
         .core()
+        .await?
         .preview(source, output_folder, request.trackers)
         .await
         .map_err(|error| core_error(&error))?;
@@ -415,6 +428,7 @@ pub async fn torrent_add(
     let request = add_request_from_dto(request)?;
     let snapshot = state
         .core()
+        .await?
         .add(request)
         .await
         .map_err(|error| core_error(&error))?;
@@ -434,6 +448,7 @@ pub async fn torrent_pause(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .pause(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -453,6 +468,7 @@ pub async fn torrent_resume(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .resume(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -472,6 +488,7 @@ pub async fn torrent_force_start(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .force_start(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -491,6 +508,7 @@ pub async fn torrent_force_recheck(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .force_recheck(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -511,6 +529,7 @@ pub async fn torrent_remove(
     let hash = parse_info_hash(&info_hash)?;
     state
         .core()
+        .await?
         .remove(hash, delete_files)
         .await
         .map_err(|error| core_error(&error))
@@ -534,6 +553,7 @@ pub async fn torrent_set_file_selection(
     };
     let snapshot = state
         .core()
+        .await?
         .set_file_selection(hash, selection)
         .await
         .map_err(|error| core_error(&error))?;
@@ -555,6 +575,7 @@ pub async fn torrent_set_file_priorities(
     let priorities = file_priorities_from_tokens(&priorities)?;
     let snapshot = state
         .core()
+        .await?
         .set_file_priorities(hash, priorities)
         .await
         .map_err(|error| core_error(&error))?;
@@ -572,7 +593,7 @@ pub async fn torrent_details(
     info_hash: String,
 ) -> Result<TorrentDetailsDto, AppError> {
     let hash = parse_info_hash(&info_hash)?;
-    let core = state.core();
+    let core = state.core().await?;
     let snapshot = core
         .snapshot(hash)
         .await
@@ -648,6 +669,7 @@ pub async fn torrent_peers(
     let hash = parse_info_hash(&info_hash)?;
     let peers = state
         .core()
+        .await?
         .peers(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -667,6 +689,7 @@ pub async fn torrent_trackers(
     let hash = parse_info_hash(&info_hash)?;
     state
         .core()
+        .await?
         .trackers(hash)
         .await
         .map_err(|error| core_error(&error))
@@ -686,6 +709,7 @@ pub async fn torrent_set_trackers(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .set_trackers(hash, trackers)
         .await
         .map_err(|error| core_error(&error))?;
@@ -705,6 +729,7 @@ pub async fn torrent_piece_map(
     let hash = parse_info_hash(&info_hash)?;
     let map = state
         .core()
+        .await?
         .piece_map(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -724,6 +749,7 @@ pub async fn torrent_speed_history(
     let hash = parse_info_hash(&info_hash)?;
     let samples = state
         .core()
+        .await?
         .speed_history(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -746,6 +772,7 @@ pub async fn torrent_set_rate_limits(
         limits.map(|dto| SpeedLimits::new(Rate::new(dto.download_bps), Rate::new(dto.upload_bps)));
     let snapshot = state
         .core()
+        .await?
         .set_torrent_rate_limits(hash, limits)
         .await
         .map_err(|error| core_error(&error))?;
@@ -770,6 +797,7 @@ pub async fn torrent_set_seed_goal(
     };
     let snapshot = state
         .core()
+        .await?
         .set_seed_goal(hash, goal)
         .await
         .map_err(|error| core_error(&error))?;
@@ -790,6 +818,7 @@ pub async fn torrent_set_labels(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .set_labels(hash, labels)
         .await
         .map_err(|error| core_error(&error))?;
@@ -812,6 +841,7 @@ pub async fn torrent_set_queue_order(
     }
     state
         .core()
+        .await?
         .set_queue_order(&parsed)
         .await
         .map_err(|error| core_error(&error))
@@ -829,6 +859,7 @@ pub async fn torrent_create(
 ) -> Result<CreatedTorrentDto, AppError> {
     let created = state
         .core()
+        .await?
         .create_torrent(create_request_from_dto(request))
         .await
         .map_err(|error| core_error(&error))?;
@@ -844,6 +875,7 @@ pub async fn torrent_create(
 pub async fn labels_list(state: State<'_, AppState>) -> Result<Vec<LabelDto>, AppError> {
     let labels = state
         .core()
+        .await?
         .list_labels()
         .await
         .map_err(|error| core_error(&error))?;
@@ -859,6 +891,7 @@ pub async fn labels_list(state: State<'_, AppState>) -> Result<Vec<LabelDto>, Ap
 pub async fn labels_delete(state: State<'_, AppState>, name: String) -> Result<bool, AppError> {
     state
         .core()
+        .await?
         .delete_label(name)
         .await
         .map_err(|error| core_error(&error))
@@ -873,6 +906,7 @@ pub async fn labels_delete(state: State<'_, AppState>, name: String) -> Result<b
 pub async fn settings_get(state: State<'_, AppState>) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .settings()
         .await
         .map_err(|error| core_error(&error))?;
@@ -891,6 +925,7 @@ pub async fn settings_set_queue(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_queue_limits(queue_limits_from_dto(limits))
         .await
         .map_err(|error| core_error(&error))?;
@@ -910,6 +945,7 @@ pub async fn settings_set_speed(
     let speed = speed_settings_from_dto(speed)?;
     let settings = state
         .core()
+        .await?
         .set_speed_settings(speed)
         .await
         .map_err(|error| core_error(&error))?;
@@ -929,6 +965,7 @@ pub async fn settings_set_seeding(
     let goal = seed_goal_from_dto(&goal)?;
     let settings = state
         .core()
+        .await?
         .set_seeding_default(goal)
         .await
         .map_err(|error| core_error(&error))?;
@@ -947,6 +984,7 @@ pub async fn settings_set_completion(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_completion_actions(completion_from_dto(actions))
         .await
         .map_err(|error| core_error(&error))?;
@@ -966,10 +1004,15 @@ pub async fn settings_set_network(
     let network = network_from_dto(network)?;
     let settings = state
         .core()
+        .await?
         .set_network_settings(network)
         .await
         .map_err(|error| core_error(&error))?;
-    state.update().set_network(settings.network.clone()).await?;
+    state
+        .update()
+        .await?
+        .set_network(settings.network.clone())
+        .await?;
     Ok(settings_to_dto(&settings))
 }
 
@@ -985,6 +1028,7 @@ pub async fn settings_set_paths(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_paths_settings(paths_from_dto(paths))
         .await
         .map_err(|error| core_error(&error))?;
@@ -1004,6 +1048,7 @@ pub async fn settings_set_ui(
     let ui = ui_from_dto(&ui)?;
     let settings = state
         .core()
+        .await?
         .set_ui_settings(ui)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1022,6 +1067,7 @@ pub async fn settings_set_advanced(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_advanced_settings(advanced_from_dto(advanced))
         .await
         .map_err(|error| core_error(&error))?;
@@ -1040,6 +1086,7 @@ pub async fn settings_set_watch(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_watch_settings(watch_from_dto(watch))
         .await
         .map_err(|error| core_error(&error))?;
@@ -1058,6 +1105,7 @@ pub async fn settings_set_search(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_search_settings(search_settings_from_dto(search))
         .await
         .map_err(|error| core_error(&error))?;
@@ -1077,6 +1125,7 @@ pub async fn settings_set_desktop(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .desktop()
+        .await?
         .set_settings(desktop_from_dto(desktop))
         .await?;
     Ok(settings_to_dto(&settings))
@@ -1094,10 +1143,30 @@ pub async fn settings_set_update(
 ) -> Result<SettingsDto, AppError> {
     let settings = state
         .core()
+        .await?
         .set_update_settings(update_settings_from_dto(update))
         .await
         .map_err(|error| core_error(&error))?;
-    state.update().set_settings(settings.update).await?;
+    state.update().await?.set_settings(settings.update).await?;
+    Ok(settings_to_dto(&settings))
+}
+
+/// Persists mobile transfer restriction preferences.
+///
+/// # Errors
+///
+/// Returns validation or persistence error envelopes.
+#[tauri::command]
+pub async fn settings_set_mobile(
+    state: State<'_, AppState>,
+    mobile: MobileSettingsDto,
+) -> Result<SettingsDto, AppError> {
+    let settings = state
+        .core()
+        .await?
+        .set_mobile_settings(mobile_settings_from_dto(mobile))
+        .await
+        .map_err(|error| core_error(&error))?;
     Ok(settings_to_dto(&settings))
 }
 
@@ -1108,7 +1177,7 @@ pub async fn settings_set_update(
 /// Returns an internal error envelope when the update controller is stopped.
 #[tauri::command]
 pub async fn update_status(state: State<'_, AppState>) -> Result<UpdateStatusDto, AppError> {
-    state.update().status().await
+    state.update().await?.status().await
 }
 
 /// Subscribes the UI to update status envelopes and returns the snapshot.
@@ -1122,7 +1191,7 @@ pub async fn update_subscribe(
     on_event: Channel<EventEnvelope<UpdateStreamEvent>>,
 ) -> Result<UpdateStatusDto, AppError> {
     let sink: Arc<dyn UpdateEventSink> = Arc::new(ChannelEventSink::new(on_event));
-    state.update().subscribe(sink).await
+    state.update().await?.subscribe(sink).await
 }
 
 /// Checks the selected release channel for an update.
@@ -1133,7 +1202,7 @@ pub async fn update_subscribe(
 /// envelope.
 #[tauri::command]
 pub async fn update_check(state: State<'_, AppState>) -> Result<UpdateStatusDto, AppError> {
-    state.update().check().await
+    state.update().await?.check().await
 }
 
 /// Downloads and installs the announced update.
@@ -1146,7 +1215,7 @@ pub async fn update_check(state: State<'_, AppState>) -> Result<UpdateStatusDto,
 pub async fn update_download_and_install(
     state: State<'_, AppState>,
 ) -> Result<UpdateStatusDto, AppError> {
-    state.update().download_and_install().await
+    state.update().await?.download_and_install().await
 }
 
 /// Cancels an active update check or download.
@@ -1156,7 +1225,7 @@ pub async fn update_download_and_install(
 /// Returns a disabled, unconfigured, unsupported, or not-ready update envelope.
 #[tauri::command]
 pub async fn update_cancel(state: State<'_, AppState>) -> Result<UpdateStatusDto, AppError> {
-    state.update().cancel().await
+    state.update().await?.cancel().await
 }
 
 /// Returns the platform family the UI is running on.
@@ -1168,6 +1237,75 @@ pub async fn update_cancel(state: State<'_, AppState>) -> Result<UpdateStatusDto
 #[tauri::command]
 pub fn app_platform() -> AppPlatformDto {
     current_platform()
+}
+
+/// Returns live Android platform status, or a benign unsupported status on
+/// other platforms.
+///
+/// # Errors
+///
+/// Returns the mobile controller error envelope when the controller is stopped
+/// or startup failed.
+#[tauri::command]
+pub async fn mobile_status(state: State<'_, AppState>) -> Result<MobileStatusDto, AppError> {
+    let Some(mobile) = state.mobile().await? else {
+        return Ok(MobileStatusDto::unsupported());
+    };
+    mobile.status().await
+}
+
+/// Requests an Android runtime permission and returns the updated status.
+///
+/// # Errors
+///
+/// Returns `mobile_unsupported` on non-Android platforms,
+/// `mobile_permission_failed` when the request is already in progress or the
+/// platform rejects it, or the mobile controller error envelope.
+#[tauri::command]
+pub async fn mobile_request_permission(
+    state: State<'_, AppState>,
+    permission: MobilePermissionDto,
+) -> Result<MobileStatusDto, AppError> {
+    let Some(mobile) = state.mobile().await? else {
+        return Err(mobile_unsupported(RULE_MOBILE_NOT_ANDROID));
+    };
+    mobile.request_permission(permission).await
+}
+
+/// Returns the Android system bar and display cutout insets in CSS pixels.
+///
+/// Returns zeros on desktop and in development builds without a mobile
+/// controller, so the UI can call it unconditionally and keep the CSS
+/// `env(safe-area-inset-*)` fallback.
+///
+/// # Errors
+///
+/// Returns the mobile controller error envelope when startup failed.
+#[tauri::command]
+pub async fn mobile_safe_area_insets(
+    state: State<'_, AppState>,
+) -> Result<SafeAreaInsetsDto, AppError> {
+    let Some(mobile) = state.mobile().await? else {
+        return Ok(SafeAreaInsetsDto::default());
+    };
+    Ok(mobile.safe_area_insets().await)
+}
+
+/// Returns the Android Material You system dynamic-color roles.
+///
+/// Returns an unavailable payload on desktop, on Android releases before 14,
+/// and when the platform palette is unavailable or malformed, so the UI can
+/// call it unconditionally and keep the seed palette as its fallback.
+///
+/// # Errors
+///
+/// Returns the mobile controller error envelope when startup failed.
+#[tauri::command]
+pub async fn mobile_dynamic_color(state: State<'_, AppState>) -> Result<DynamicColorDto, AppError> {
+    let Some(mobile) = state.mobile().await? else {
+        return Ok(DynamicColorDto::default());
+    };
+    Ok(mobile.dynamic_color().await)
 }
 
 /// Returns the application version and bundled third-party license notices.
@@ -1193,7 +1331,7 @@ pub async fn desktop_set_labels(
     state: State<'_, AppState>,
     labels: ShellLabelsDto,
 ) -> Result<(), AppError> {
-    state.desktop().set_labels(labels).await
+    state.desktop().await?.set_labels(labels).await
 }
 
 /// Subscribes the UI to external sources opened through the OS.
@@ -1201,15 +1339,14 @@ pub async fn desktop_set_labels(
 /// # Errors
 ///
 /// Returns an internal error envelope when the snapshot cannot be delivered.
-// Tauri injects `State` by value and it is not consumed by this synchronous
-// command.
+// Tauri injects `State` by value and it is not consumed by this command.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn external_sources_subscribe(
+pub async fn external_sources_subscribe(
     state: State<'_, AppState>,
     on_event: Channel<EventEnvelope<ExternalSourceEvent>>,
 ) -> Result<(), AppError> {
-    state.desktop().subscribe_external(on_event)
+    state.desktop().await?.subscribe_external(on_event)
 }
 
 /// Runs an aggregate search across enabled providers, cancelling any search
@@ -1227,6 +1364,7 @@ pub async fn search(
     let request = search_request_from_dto(request)?;
     let response = state
         .core()
+        .await?
         .search(request)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1238,13 +1376,13 @@ pub async fn search(
 /// # Errors
 ///
 /// Returns an internal error envelope when the core is shutting down.
-// Tauri injects `State` by value and it is not consumed by this synchronous
-// command.
+// Tauri injects `State` by value and it is not consumed by this command.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn search_cancel(state: State<'_, AppState>) -> Result<(), AppError> {
+pub async fn search_cancel(state: State<'_, AppState>) -> Result<(), AppError> {
     state
         .core()
+        .await?
         .cancel_search()
         .map_err(|error| core_error(&error))
 }
@@ -1265,6 +1403,7 @@ pub async fn search_download(
     let provider = parse_provider(&provider)?;
     let snapshot = state
         .core()
+        .await?
         .download_search_result(provider, &result_id)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1282,6 +1421,7 @@ pub async fn search_providers(
 ) -> Result<Vec<SearchProviderInfoDto>, AppError> {
     let infos = state
         .core()
+        .await?
         .search_providers()
         .await
         .map_err(|error| core_error(&error))?;
@@ -1301,6 +1441,7 @@ pub async fn search_set_prowlarr_key(
 ) -> Result<(), AppError> {
     state
         .core()
+        .await?
         .set_prowlarr_api_key(Secret::new(api_key))
         .await
         .map_err(|error| core_error(&error))
@@ -1315,6 +1456,7 @@ pub async fn search_set_prowlarr_key(
 pub async fn search_clear_prowlarr_key(state: State<'_, AppState>) -> Result<(), AppError> {
     state
         .core()
+        .await?
         .clear_prowlarr_api_key()
         .await
         .map_err(|error| core_error(&error))
@@ -1333,6 +1475,7 @@ pub async fn search_set_torznab_key(
 ) -> Result<(), AppError> {
     state
         .core()
+        .await?
         .set_torznab_api_key(Secret::new(api_key))
         .await
         .map_err(|error| core_error(&error))
@@ -1347,6 +1490,7 @@ pub async fn search_set_torznab_key(
 pub async fn search_clear_torznab_key(state: State<'_, AppState>) -> Result<(), AppError> {
     state
         .core()
+        .await?
         .clear_torznab_api_key()
         .await
         .map_err(|error| core_error(&error))
@@ -1365,6 +1509,7 @@ pub async fn search_test_prowlarr(
 ) -> Result<ConnectionInfoDto, AppError> {
     let info = state
         .core()
+        .await?
         .test_prowlarr_connection()
         .await
         .map_err(|error| core_error(&error))?;
@@ -1383,6 +1528,7 @@ pub async fn search_test_torznab(
 ) -> Result<ConnectionInfoDto, AppError> {
     let info = state
         .core()
+        .await?
         .test_torznab_connection()
         .await
         .map_err(|error| core_error(&error))?;
@@ -1401,7 +1547,7 @@ pub async fn playback_subscribe(
     state: State<'_, AppState>,
     on_event: Channel<EventEnvelope<PlaybackStreamEvent>>,
 ) -> Result<Option<PlaybackSnapshotDto>, AppError> {
-    let core = Arc::clone(state.core());
+    let core = Arc::clone(&state.core().await?);
     // Subscribe before reading state so no change between the snapshot and the
     // forwarder loop is lost.
     let receiver = core.subscribe();
@@ -1486,6 +1632,7 @@ pub async fn playback_playlist(
     let hash = parse_info_hash(&info_hash)?;
     let entries = state
         .core()
+        .await?
         .playback_playlist(hash)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1507,6 +1654,7 @@ pub async fn playback_open(
     let hash = parse_info_hash(&info_hash)?;
     let snapshot = state
         .core()
+        .await?
         .playback_open(hash, FileIndex::new(file_index), autoplay)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1522,6 +1670,7 @@ pub async fn playback_open(
 pub async fn playback_close(state: State<'_, AppState>) -> Result<(), AppError> {
     state
         .core()
+        .await?
         .playback_close()
         .await
         .map_err(|error| core_error(&error))
@@ -1539,6 +1688,7 @@ pub async fn playback_control(
 ) -> Result<PlaybackSnapshotDto, AppError> {
     let snapshot = state
         .core()
+        .await?
         .playback_control(control_from_dto(control))
         .await
         .map_err(|error| core_error(&error))?;
@@ -1558,6 +1708,7 @@ pub async fn playback_report(
     let report = report_from_dto(report)?;
     let snapshot = state
         .core()
+        .await?
         .playback_report(report)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1575,6 +1726,7 @@ pub async fn playback_state(
 ) -> Result<Option<PlaybackSnapshotDto>, AppError> {
     let snapshot = state
         .core()
+        .await?
         .playback_state()
         .await
         .map_err(|error| core_error(&error))?;
@@ -1602,6 +1754,7 @@ pub async fn playback_external(
     let source = parse_external_source(&source)?;
     let handoff = state
         .core()
+        .await?
         .playback_external(hash, FileIndex::new(file_index), source)
         .await
         .map_err(|error| core_error(&error))?;
@@ -1685,7 +1838,7 @@ async fn launch_external(
     state: &State<'_, AppState>,
     handoff: &ExternalHandoff,
 ) -> Result<(), AppError> {
-    let Some(player) = state.player() else {
+    let Some(player) = state.player().await? else {
         return Err(external_launch_failed("unsupported_platform"));
     };
     let Some(argument) = handoff.target.argument_str() else {

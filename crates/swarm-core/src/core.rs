@@ -33,6 +33,9 @@ use crate::events::{
     CoreEvent, GlobalStats, RemovalReason, SpeedSample, TorrentSnapshot, TorrentStatsSnapshot,
 };
 use crate::goals::{SeedGoal, SeedGoalAction, SeedTimer};
+use crate::mobile::{
+    MobileConditions, MobileSettings, TransferBlocker, TransferWork, transfer_blockers,
+};
 use crate::playback::{
     ExternalHandoff, ExternalPlaybackSource, PlaybackControl, PlaybackManager,
     PlaybackPlaylistEntry, PlaybackReport, PlaybackSnapshot,
@@ -302,6 +305,8 @@ impl Core {
             watch_seen: BTreeSet::new(),
             last_watch_scan_ms: None,
             kill_switch_engaged: false,
+            mobile_conditions: MobileConditions::default(),
+            mobile_gate_engaged: false,
         };
         state.pause_active_restored().await?;
         state.apply_speed(now)?;
@@ -400,6 +405,16 @@ impl Core {
     pub async fn force_start(&self, info_hash: InfoHash) -> Result<TorrentSnapshot, CoreError> {
         self.request(|reply| Command::ForceStart { info_hash, reply })
             .await
+    }
+
+    /// Pauses every managed torrent (used by mobile notification actions).
+    pub async fn pause_all(&self) -> Result<Vec<TorrentSnapshot>, CoreError> {
+        self.request(|reply| Command::PauseAll { reply }).await
+    }
+
+    /// Marks every managed torrent desired-active, clearing failure flags.
+    pub async fn resume_all(&self) -> Result<Vec<TorrentSnapshot>, CoreError> {
+        self.request(|reply| Command::ResumeAll { reply }).await
     }
 
     /// Removes a torrent from management, optionally deleting its files.
@@ -694,6 +709,37 @@ impl Core {
             .await
     }
 
+    /// Persists mobile transfer restrictions and applies the gate immediately.
+    pub async fn set_mobile_settings(
+        &self,
+        mobile: MobileSettings,
+    ) -> Result<AppSettings, CoreError> {
+        self.request(|reply| Command::SetMobileSettings { mobile, reply })
+            .await
+    }
+
+    /// Updates platform facts for the mobile transfer gate and applies it.
+    ///
+    /// Conditions are runtime facts and are never persisted.
+    pub async fn set_transfer_conditions(
+        &self,
+        conditions: MobileConditions,
+    ) -> Result<Vec<TransferBlocker>, CoreError> {
+        self.request(|reply| Command::SetTransferConditions { conditions, reply })
+            .await
+    }
+
+    /// Returns the blockers that currently apply to active transfers.
+    pub async fn transfer_blockers(&self) -> Result<Vec<TransferBlocker>, CoreError> {
+        self.request(|reply| Command::TransferBlockers { reply })
+            .await
+    }
+
+    /// Returns aggregate transfer work for the mobile foreground service.
+    pub async fn transfer_work(&self) -> Result<TransferWork, CoreError> {
+        self.request(|reply| Command::TransferWork { reply }).await
+    }
+
     /// Persists application update preferences.
     pub async fn set_update_settings(
         &self,
@@ -958,6 +1004,12 @@ enum Command {
         info_hash: InfoHash,
         reply: Reply<TorrentSnapshot>,
     },
+    PauseAll {
+        reply: Reply<Vec<TorrentSnapshot>>,
+    },
+    ResumeAll {
+        reply: Reply<Vec<TorrentSnapshot>>,
+    },
     Remove {
         info_hash: InfoHash,
         delete_files: bool,
@@ -1096,6 +1148,20 @@ enum Command {
         desktop: DesktopSettings,
         reply: Reply<AppSettings>,
     },
+    SetMobileSettings {
+        mobile: MobileSettings,
+        reply: Reply<AppSettings>,
+    },
+    SetTransferConditions {
+        conditions: MobileConditions,
+        reply: Reply<Vec<TransferBlocker>>,
+    },
+    TransferBlockers {
+        reply: Reply<Vec<TransferBlocker>>,
+    },
+    TransferWork {
+        reply: Reply<TransferWork>,
+    },
     SetUpdateSettings {
         update: UpdateSettings,
         reply: Reply<AppSettings>,
@@ -1179,6 +1245,8 @@ struct ActorState {
     watch_seen: BTreeSet<String>,
     last_watch_scan_ms: Option<u64>,
     kill_switch_engaged: bool,
+    mobile_conditions: MobileConditions,
+    mobile_gate_engaged: bool,
 }
 
 async fn run_actor(
@@ -1301,6 +1369,12 @@ impl ActorState {
             }
             Command::ForceStart { info_hash, reply } => {
                 send_reply(reply, self.handle_force_start(info_hash).await);
+            }
+            Command::PauseAll { reply } => {
+                send_reply(reply, self.handle_pause_all().await);
+            }
+            Command::ResumeAll { reply } => {
+                send_reply(reply, self.handle_resume_all().await);
             }
             Command::Remove {
                 info_hash,
@@ -1460,6 +1534,24 @@ impl ActorState {
             Command::SetDesktopSettings { desktop, reply } => {
                 send_reply(reply, self.handle_set_desktop_settings(desktop).await);
             }
+            Command::SetMobileSettings { mobile, reply } => {
+                send_reply(reply, self.handle_set_mobile_settings(mobile).await);
+            }
+            Command::SetTransferConditions { conditions, reply } => {
+                send_reply(reply, self.handle_set_transfer_conditions(conditions).await);
+            }
+            Command::TransferBlockers { reply } => {
+                send_reply(
+                    reply,
+                    Ok(transfer_blockers(
+                        &self.settings.mobile,
+                        &self.mobile_conditions,
+                    )),
+                );
+            }
+            Command::TransferWork { reply } => {
+                send_reply(reply, Ok(self.transfer_work()));
+            }
             Command::SetUpdateSettings { update, reply } => {
                 send_reply(reply, self.handle_set_update_settings(update).await);
             }
@@ -1574,7 +1666,7 @@ impl ActorState {
         if runtime.operation_failed || runtime.engine_state == TorrentState::Failed {
             return Some(TorrentState::Failed);
         }
-        if self.kill_switch_engaged {
+        if self.kill_switch_engaged || self.mobile_gate_engaged {
             return Some(TorrentState::Paused);
         }
         if self.queue.active_class(info_hash).is_some() {
@@ -1867,8 +1959,10 @@ impl ActorState {
         if let Err(error) = self.apply_speed(now) {
             record_error(&mut first_error, error);
         }
-        let was_killed = self.kill_switch_engaged;
-        let blocked = self.enforce_kill_switch(now).await;
+        let was_blocked = self.kill_switch_engaged || self.mobile_gate_engaged;
+        let kill_switch_blocked = self.enforce_kill_switch(now).await;
+        let mobile_blocked = self.enforce_mobile_gate(now).await;
+        let blocked = kill_switch_blocked || mobile_blocked;
         if let Err(error) = self.persist_totals().await {
             record_error(&mut first_error, error);
         }
@@ -1880,7 +1974,7 @@ impl ActorState {
             if let Err(error) = self.reconcile_queue(now).await {
                 record_error(&mut first_error, error);
             }
-            if was_killed && let Err(error) = self.resume_after_kill_switch(now).await {
+            if was_blocked && let Err(error) = self.resume_after_block(now).await {
                 record_error(&mut first_error, error);
             }
         }
@@ -1928,6 +2022,44 @@ impl ActorState {
             );
             self.kill_switch_engaged = true;
         }
+        self.pause_active_torrents(now, "kill_switch").await;
+        self.refresh_states(now);
+        true
+    }
+
+    /// Stops all traffic while a mobile transfer restriction applies.
+    ///
+    /// Returns `true` when the gate is engaged, in which case the caller must
+    /// not reconcile the queue or resume any torrent.
+    async fn enforce_mobile_gate(&mut self, now: u64) -> bool {
+        let blockers = transfer_blockers(&self.settings.mobile, &self.mobile_conditions);
+        if blockers.is_empty() {
+            if self.mobile_gate_engaged {
+                self.mobile_gate_engaged = false;
+                tracing::info!(
+                    operation = "mobile_gate",
+                    rule = "unblocked",
+                    "mobile transfer restrictions cleared; resuming queue rules"
+                );
+            }
+            return false;
+        }
+        if !self.mobile_gate_engaged {
+            tracing::warn!(
+                operation = "mobile_gate",
+                rule = "blocked",
+                blockers = ?blockers,
+                "mobile transfer restrictions active; pausing all torrents"
+            );
+            self.mobile_gate_engaged = true;
+        }
+        self.pause_active_torrents(now, "mobile_gate").await;
+        self.refresh_states(now);
+        true
+    }
+
+    /// Pauses every torrent whose engine state is active, marking failures.
+    async fn pause_active_torrents(&mut self, _now: u64, operation: &'static str) {
         let order = self.queue.order();
         for info_hash in order {
             let active = self
@@ -1937,35 +2069,29 @@ impl ActorState {
             if !active {
                 continue;
             }
-            match self.engine.pause(info_hash).await {
-                Ok(()) => {
-                    if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
-                        runtime.engine_state = TorrentState::Paused;
-                        runtime.stats.state = TorrentState::Paused;
-                    }
+            if self.engine.pause(info_hash).await.is_ok() {
+                if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
+                    runtime.engine_state = TorrentState::Paused;
+                    runtime.stats.state = TorrentState::Paused;
                 }
-                Err(error) => {
-                    tracing::warn!(
-                        operation = "kill_switch",
-                        rule = "pause_failed",
-                        "could not pause a torrent while the bound interface is down"
-                    );
-                    self.mark_failed(info_hash);
-                    let _ = error;
-                }
+            } else {
+                tracing::warn!(
+                    operation,
+                    rule = "pause_failed",
+                    "could not pause a torrent while transfers are blocked"
+                );
+                self.mark_failed(info_hash);
             }
         }
-        self.refresh_states(now);
-        true
     }
 
-    /// Resumes torrents the kill switch paused once the bound interface is up
-    /// again and queue reconciliation has run.
+    /// Resumes torrents a transfer gate paused once the block clears and queue
+    /// reconciliation has run.
     ///
-    /// Torrents that were paused by the user while the kill switch was engaged
-    /// have already lost their active slot during reconciliation and are left
+    /// Torrents that were paused by the user while the gate was engaged have
+    /// already lost their active slot during reconciliation and are left
     /// paused.
-    async fn resume_after_kill_switch(&mut self, now: u64) -> Result<(), CoreError> {
+    async fn resume_after_block(&mut self, now: u64) -> Result<(), CoreError> {
         let mut first_error: Option<CoreError> = None;
         let order = self.queue.order();
         for info_hash in order {
@@ -2380,6 +2506,57 @@ impl ActorState {
         self.snapshot(info_hash)
     }
 
+    async fn handle_pause_all(&mut self) -> Result<Vec<TorrentSnapshot>, CoreError> {
+        let now = self.clock.now_ms();
+        let order = self.queue.order();
+        for info_hash in order {
+            self.queue.pause(info_hash)?;
+        }
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
+        self.finalize(now, true).await?;
+        Ok(self.list_snapshots())
+    }
+
+    async fn handle_resume_all(&mut self) -> Result<Vec<TorrentSnapshot>, CoreError> {
+        let now = self.clock.now_ms();
+        let order = self.queue.order();
+        for info_hash in order {
+            self.queue.resume(info_hash)?;
+            if let Some(runtime) = self.runtimes.get_mut(&info_hash) {
+                runtime.operation_failed = false;
+            }
+        }
+        self.emit(CoreEvent::TorrentsChanged { at_ms: now });
+        self.finalize(now, true).await?;
+        Ok(self.list_snapshots())
+    }
+
+    async fn handle_set_mobile_settings(
+        &mut self,
+        mobile: MobileSettings,
+    ) -> Result<AppSettings, CoreError> {
+        let now = self.clock.now_ms();
+        self.settings_service
+            .save_mobile(self.store.as_ref(), &mobile, now)
+            .await?;
+        self.settings.mobile = mobile;
+        self.finalize(now, true).await?;
+        Ok(self.settings.clone())
+    }
+
+    async fn handle_set_transfer_conditions(
+        &mut self,
+        conditions: MobileConditions,
+    ) -> Result<Vec<TransferBlocker>, CoreError> {
+        let now = self.clock.now_ms();
+        self.mobile_conditions = conditions;
+        self.finalize(now, true).await?;
+        Ok(transfer_blockers(
+            &self.settings.mobile,
+            &self.mobile_conditions,
+        ))
+    }
+
     async fn handle_force_start(
         &mut self,
         info_hash: InfoHash,
@@ -2668,6 +2845,42 @@ impl ActorState {
             .get(&info_hash)
             .ok_or(CoreError::TorrentNotFound { info_hash })?;
         Ok(runtime.history.iter().copied().collect())
+    }
+
+    fn transfer_work(&self) -> TransferWork {
+        let mut work = TransferWork::default();
+        for info_hash in self.queue.order() {
+            let Some(runtime) = self.runtimes.get(&info_hash) else {
+                continue;
+            };
+            let Some(entry) = self.queue.get(info_hash) else {
+                continue;
+            };
+            let failed = runtime.operation_failed || runtime.engine_state == TorrentState::Failed;
+            if entry.intent() == QueueIntent::Active && !failed && !runtime.seed_goal_reached {
+                work.desired_active = work.desired_active.saturating_add(1);
+            }
+            match runtime.state {
+                TorrentState::Downloading => {
+                    work.downloading = work.downloading.saturating_add(1);
+                }
+                TorrentState::Seeding => work.seeding = work.seeding.saturating_add(1),
+                TorrentState::Paused => work.paused = work.paused.saturating_add(1),
+                TorrentState::Queued => work.queued = work.queued.saturating_add(1),
+                _ => {}
+            }
+            work.download_bps = Rate::new(
+                work.download_bps
+                    .get()
+                    .saturating_add(runtime.stats.download_speed_bps.get()),
+            );
+            work.upload_bps = Rate::new(
+                work.upload_bps
+                    .get()
+                    .saturating_add(runtime.stats.upload_speed_bps.get()),
+            );
+        }
+        work
     }
 
     fn global_stats(&self) -> GlobalStats {

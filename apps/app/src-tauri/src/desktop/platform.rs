@@ -277,8 +277,10 @@ fn handle_menu_event(app: &AppHandle<Wry>, event: &MenuEvent) {
     match event.id().as_ref() {
         MENU_SHOW_ID => show_main_window(app),
         MENU_QUIT_ID => {
-            if let Some(state) = app.try_state::<AppState>() {
-                state.desktop().mark_quitting();
+            if let Some(state) = app.try_state::<AppState>()
+                && let Some(inner) = state.ready_inner()
+            {
+                inner.desktop().mark_quitting();
             }
             app.exit(0);
         }
@@ -313,7 +315,10 @@ pub(crate) fn on_window_event(window: &tauri::Window<Wry>, event: &tauri::Window
     let Some(state) = window.app_handle().try_state::<AppState>() else {
         return;
     };
-    if state.desktop().should_hide_on_close() {
+    let Some(inner) = state.ready_inner() else {
+        return;
+    };
+    if inner.desktop().should_hide_on_close() {
         api.prevent_close();
         if window.hide().is_err() {
             warn!(rule = "hide_failed", "main window hide failed");
@@ -333,16 +338,20 @@ pub(crate) fn register_deep_links(app: &AppHandle<Wry>) {
     let handle = app.clone();
     app.deep_link().on_open_url(move |event| {
         show_main_window(&handle);
-        if let Some(state) = handle.try_state::<AppState>() {
+        if let Some(state) = handle.try_state::<AppState>()
+            && let Some(inner) = state.ready_inner()
+        {
             let urls = event.urls();
-            state.desktop().ingest_external_urls(&urls);
+            inner.desktop().ingest_external_urls(&urls);
         }
     });
     #[cfg(target_os = "macos")]
     match app.deep_link().get_current() {
         Ok(Some(urls)) => {
-            if let Some(state) = app.try_state::<AppState>() {
-                state.desktop().ingest_external_urls(&urls);
+            if let Some(state) = app.try_state::<AppState>()
+                && let Some(inner) = state.ready_inner()
+            {
+                inner.desktop().ingest_external_urls(&urls);
             }
         }
         Ok(None) => {}
@@ -378,8 +387,11 @@ pub(crate) fn single_instance_plugin() -> tauri::plugin::TauriPlugin<Wry> {
         let Some(state) = app.try_state::<AppState>() else {
             return;
         };
+        let Some(inner) = state.ready_inner() else {
+            return;
+        };
         let forwarded = args.get(1..).unwrap_or(&[]);
-        state
+        inner
             .desktop()
             .ingest_external_args_with_cwd(forwarded, Some(Path::new(&cwd)));
     })

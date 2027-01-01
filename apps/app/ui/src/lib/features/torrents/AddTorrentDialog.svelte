@@ -2,8 +2,9 @@
   import { onMount, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
 
-  import { Button, Checkbox, Dialog, TabPanel, Tabs, TextField, type TabItem } from "@swarm/ui";
+  import { Button, Checkbox, TabPanel, Tabs, TextField, type TabItem } from "@swarm/ui";
 
+  import AdaptiveDialog from "#lib/components/AdaptiveDialog.svelte";
   import { formatBytes } from "#lib/format.ts";
   import { t } from "#lib/i18n/index.svelte.ts";
   import {
@@ -343,7 +344,7 @@
   </Button>
 {/snippet}
 
-<Dialog
+<AdaptiveDialog
   open={true}
   title={t("add.title")}
   closeLabel={t("add.close")}
@@ -580,7 +581,7 @@
       </p>
     {/if}
   </div>
-</Dialog>
+</AdaptiveDialog>
 
 <style>
   .add {

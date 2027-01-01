@@ -125,6 +125,17 @@ android-init:
 android target="x86_64" debug="true":
     pnpm --dir apps/app exec tauri android build{{ if debug == "true" { " --debug" } else { "" } }} --target {{ target }} --apk
 
+# Run the adb-driven Android smoke test (cold start, magnet intents, process
+# death, Doze) against a booted emulator or test device. Destructive: installs
+# the debug APK, clears app data, and toggles Doze/battery state.
+android-smoke:
+    node scripts/android-smoke.mjs
+
+# Build the unsigned x86_64 release APK and AAB and enforce the T7.3 Android
+# size budget (AGENTS.md section 9).
+android-size:
+    node scripts/android-size-budget.mjs --build
+
 # Run Rust tests for one package (default: whole workspace) plus UI tests.
 test pkg="": (test-rust pkg) ui-test
 

@@ -32,6 +32,7 @@ mod core;
 mod error;
 mod events;
 mod goals;
+mod mobile;
 mod playback;
 mod queue;
 mod scheduler;
@@ -55,6 +56,10 @@ pub use events::{
     CoreEvent, GlobalStats, RemovalReason, SpeedSample, TorrentSnapshot, TorrentStatsSnapshot,
 };
 pub use goals::{MAX_SEED_MINUTES, SeedGoal, SeedGoalAction, SeedTimer};
+pub use mobile::{
+    BATTERY_AWARE_MIN_PERCENT, LOW_STORAGE_THRESHOLD_BYTES, MobileConditions, MobileSettings,
+    TransferBlocker, TransferWork, storage_deficit, transfer_blockers,
+};
 pub use playback::{
     ExternalHandoff, ExternalPlaybackSource, MAX_PLAYER_TRACKS, PLAYBACK_PERSIST_INTERVAL_MS,
     PLAYBACK_PERSIST_POSITION_DELTA_MS, PlaybackAvailability, PlaybackControl,
@@ -69,11 +74,12 @@ pub use settings::{
     AdvancedSettings, AppSettings, DEFAULT_ALT_DOWNLOAD_BPS, DEFAULT_ALT_UPLOAD_BPS,
     DesktopSettings, ListenModeSetting, MAX_PENDING_HANDSHAKE_CHECKS, MIN_PENDING_HANDSHAKE_CHECKS,
     NetworkSettings, PathsSettings, SETTING_ADVANCED_KEY, SETTING_COMPLETION_KEY,
-    SETTING_DESKTOP_KEY, SETTING_NETWORK_KEY, SETTING_PATHS_KEY, SETTING_QUEUE_KEY,
-    SETTING_SEARCH_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY, SETTING_SPEED_KEY,
-    SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY, SETTING_UPDATE_KEY, SETTING_WATCH_KEY,
-    SearchSettings, SettingsService, SpeedLimits, SpeedSettings, UiDensity, UiDirection,
-    UiSettings, UiTheme, UpdateChannel, UpdateSettings, WatchSettings, engine_config_from_settings,
+    SETTING_DESKTOP_KEY, SETTING_MOBILE_KEY, SETTING_NETWORK_KEY, SETTING_PATHS_KEY,
+    SETTING_QUEUE_KEY, SETTING_SEARCH_KEY, SETTING_SEED_GOALS_KEY, SETTING_SEEDING_KEY,
+    SETTING_SPEED_KEY, SETTING_TORRENT_LIMITS_KEY, SETTING_UI_KEY, SETTING_UPDATE_KEY,
+    SETTING_WATCH_KEY, SearchSettings, SettingsService, SpeedLimits, SpeedSettings, UiDensity,
+    UiDirection, UiSettings, UiTheme, UpdateChannel, UpdateSettings, WatchSettings,
+    engine_config_from_settings,
 };
 pub use swarm_engine::{
     CreateTorrentRequest, CreatedTorrent, FilePriority, FileSelection, PeerConnectionKind,

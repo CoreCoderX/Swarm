@@ -9,7 +9,7 @@
     title: string;
     children: Snippet;
     /** Footer actions (usually Buttons). */
-    actions?: Snippet;
+    actions?: Snippet | undefined;
     onclose: () => void;
     closeLabel: string;
     /** Logical edge; flips automatically in RTL layouts. */
@@ -101,10 +101,17 @@
   .side-sheet {
     position: relative;
     z-index: 1;
-    width: var(--md-comp-sheet-side-width);
+    /* Clamp to the viewport so the sheet never overflows narrow windows. */
+    width: min(100%, var(--md-comp-sheet-side-width));
+    max-width: 100%;
     height: 100%;
     overflow-y: auto;
-    padding: var(--md-sys-space-5);
+    /* The surface extends behind system bars and cutouts; content is padded
+       away from every edge that can be obstructed. */
+    padding-top: calc(var(--md-sys-space-5) + var(--swarm-safe-top, 0px));
+    padding-bottom: calc(var(--md-sys-space-5) + var(--swarm-safe-bottom, 0px));
+    padding-left: max(var(--md-sys-space-5), var(--swarm-safe-left, 0px));
+    padding-right: max(var(--md-sys-space-5), var(--swarm-safe-right, 0px));
     background: var(--md-sys-color-surface-container-low);
     color: var(--md-sys-color-on-surface);
     box-shadow: var(--md-sys-elevation-level2);

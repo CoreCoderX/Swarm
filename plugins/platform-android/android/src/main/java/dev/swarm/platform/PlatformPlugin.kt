@@ -3,12 +3,20 @@ package dev.swarm.platform
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.os.StatFs
+import android.util.Log
+import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.savedstate.SavedStateRegistryOwner
+import app.tauri.Logger
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -21,9 +29,29 @@ import org.json.JSONObject
 
 @InvokeArg
 internal class ForegroundArgs {
-  var title: String? = null
-  var text: String? = null
+  var downloading: Int = 0
+  var seeding: Int = 0
+  var queued: Int = 0
   var paused: Boolean = false
+  var waitingReason: String? = null
+  var downloadBps: Long = 0L
+  var uploadBps: Long = 0L
+}
+
+@InvokeArg
+internal class SecretKeyArgs {
+  var key: String = ""
+}
+
+@InvokeArg
+internal class SecretSetArgs {
+  var key: String = ""
+  var value: String = ""
+}
+
+@InvokeArg
+internal class LogErrorArgs {
+  var message: String = ""
 }
 
 /**
@@ -41,6 +69,27 @@ internal class ForegroundArgs {
   ],
 )
 class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
+  override fun load(webView: WebView) {
+    super.load(webView)
+    val app = activity.applicationContext
+    SwarmNetworkMonitor.register(app) {
+      SwarmTransferLocks.sync(app, SwarmForegroundState.snapshot())
+    }
+    SwarmExternalIntents.attach(app)
+    // Capture the launching intent once per process; Tauri loads the plugin
+    // on the main thread while the activity is being created. A recreated
+    // activity after process death still carries the original intent, so the
+    // saved-state sentinel suppresses replaying it as a new external request.
+    val restored = SwarmLaunchState.consumeRestored(activity as? SavedStateRegistryOwner)
+    SwarmExternalIntents.captureCold(activity.intent, restored)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    // Warm intents arrive before onResume; parsing runs on a background thread.
+    SwarmExternalIntents.submit(intent)
+  }
+
   @Command
   fun getStorageInfo(invoke: Invoke) {
     val external = activity.getExternalFilesDir(null)
@@ -96,46 +145,154 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(result)
   }
 
+  /**
+   * Drains external sources (`magnet:` links, shared magnet text, shared
+   * `.torrent` files) that finished parsing since the last call. The shell
+   * polls this while the activity is alive and after each resume.
+   */
+  @Command
+  fun takeExternalIntents(invoke: Invoke) {
+    try {
+      val result = JSObject()
+      result.put("intents", SwarmExternalIntents.take())
+      invoke.resolve(result)
+    } catch (e: Exception) {
+      invoke.reject("INTAKE_FAILED", "INTAKE_FAILED")
+    }
+  }
+
   @Command
   fun getNetworkStatus(invoke: Invoke) {
-    val connectivity = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val capabilities = connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
-    val transports = ArrayList<String>()
-    if (capabilities != null) {
-      if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports.add("wifi")
-      if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports.add("ethernet")
-      if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports.add("vpn")
-      if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports.add("cellular")
-      if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports.add("bluetooth")
-      if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_USB)) transports.add("usb")
+    invoke.resolve(SwarmNetworkMonitor.current(activity).toJSObject())
+  }
+
+  @Command
+  fun getBatteryStatus(invoke: Invoke) {
+    val context = activity.applicationContext
+    val batteryIntent = try {
+      context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    } catch (e: RuntimeException) {
+      null
     }
-    val primary = when {
-      capabilities == null -> "none"
-      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
-      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
-      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
-      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
-      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "bluetooth"
-      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_USB) -> "usb"
-      else -> "other"
-    }
+    val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val percent =
+      if (level >= 0 && scale > 0) {
+        ((level * 100L + scale / 2L) / scale).toInt().coerceIn(0, 100)
+      } else {
+        null
+      }
+    val charging =
+      status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val saver = power?.isPowerSaveMode ?: false
+    val deviceIdle = power?.isDeviceIdleMode ?: false
     val result = JSObject()
-    result.put(
-      "connected",
-      capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: false,
-    )
-    result.put("transport", primary)
-    result.put(
-      "validated",
-      capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false,
-    )
-    result.put("metered", connectivity.isActiveNetworkMetered)
-    result.put(
-      "vpnActive",
-      capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ?: false,
-    )
-    result.put("availableTransports", JSONArray(transports))
+    result.put("percent", percent ?: JSONObject.NULL)
+    result.put("charging", charging)
+    result.put("saver", saver)
+    result.put("deviceIdle", deviceIdle)
     invoke.resolve(result)
+  }
+
+  @Command
+  fun getDynamicColor(invoke: Invoke) {
+    // Material You system roles (Android 14+); older releases report
+    // unavailable so the UI keeps the seed palette.
+    invoke.resolve(SwarmDynamicColor.read(activity))
+  }
+
+  @Command
+  fun getSafeAreaInsets(invoke: Invoke) {
+    // Edge-to-edge drawing (enabled in MainActivity) puts the webview under the
+    // system bars and display cutout. Report the combined insets in CSS pixels
+    // (dp) so the UI can pad its own bars without relying on WebView support
+    // for env(safe-area-inset-*).
+    val density = activity.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+    val decor = activity.window?.decorView
+    val rootInsets = decor?.let { ViewCompat.getRootWindowInsets(it) }
+    val bars =
+      rootInsets?.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+      ) ?: Insets.NONE
+    val result = JSObject()
+    result.put("top", bars.top.toDouble() / density.toDouble())
+    result.put("right", bars.right.toDouble() / density.toDouble())
+    result.put("bottom", bars.bottom.toDouble() / density.toDouble())
+    result.put("left", bars.left.toDouble() / density.toDouble())
+    invoke.resolve(result)
+  }
+
+  @Command
+  fun getSecret(invoke: Invoke) {
+    val key = try {
+      invoke.parseArgs(SecretKeyArgs::class.java).key
+    } catch (e: Exception) {
+      invoke.reject("INVALID_KEY", "INVALID_KEY")
+      return
+    }
+    try {
+      val value = SwarmSecrets.get(activity, key)
+      val result = JSObject()
+      result.put("value", value ?: JSONObject.NULL)
+      invoke.resolve(result)
+    } catch (e: SecretException) {
+      invoke.reject(e.code, e.code)
+    } catch (e: Exception) {
+      Logger.warn(Logger.tags("PlatformPlugin"), "secret read failed")
+      invoke.reject("SECRET_IO", "SECRET_IO")
+    }
+  }
+
+  @Command
+  fun setSecret(invoke: Invoke) {
+    val args = try {
+      invoke.parseArgs(SecretSetArgs::class.java)
+    } catch (e: Exception) {
+      invoke.reject("INVALID_VALUE", "INVALID_VALUE")
+      return
+    }
+    try {
+      SwarmSecrets.set(activity, args.key, args.value)
+      invoke.resolve(JSObject())
+    } catch (e: SecretException) {
+      invoke.reject(e.code, e.code)
+    } catch (e: Exception) {
+      Logger.warn(Logger.tags("PlatformPlugin"), "secret write failed")
+      invoke.reject("SECRET_IO", "SECRET_IO")
+    }
+  }
+
+  @Command
+  fun deleteSecret(invoke: Invoke) {
+    val key = try {
+      invoke.parseArgs(SecretKeyArgs::class.java).key
+    } catch (e: Exception) {
+      invoke.reject("INVALID_KEY", "INVALID_KEY")
+      return
+    }
+    try {
+      SwarmSecrets.delete(activity, key)
+      invoke.resolve(JSObject())
+    } catch (e: SecretException) {
+      invoke.reject(e.code, e.code)
+    } catch (e: Exception) {
+      Logger.warn(Logger.tags("PlatformPlugin"), "secret delete failed")
+      invoke.reject("SECRET_IO", "SECRET_IO")
+    }
+  }
+
+  @Command
+  fun logError(invoke: Invoke) {
+    val message = try {
+      invoke.parseArgs(LogErrorArgs::class.java).message
+    } catch (e: Exception) {
+      ""
+    }
+    Log.e("Swarm", message.take(2000))
+    invoke.resolve(JSObject())
   }
 
   @Command
@@ -148,9 +305,13 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(ForegroundArgs::class.java)
     val intent = Intent(activity, SwarmForegroundService::class.java).apply {
       action = SwarmNotifications.ACTION_START
-      putExtra(SwarmNotifications.EXTRA_TITLE, args.title ?: "")
-      putExtra(SwarmNotifications.EXTRA_TEXT, args.text ?: "")
+      putExtra(SwarmNotifications.EXTRA_DOWNLOADING, args.downloading)
+      putExtra(SwarmNotifications.EXTRA_SEEDING, args.seeding)
+      putExtra(SwarmNotifications.EXTRA_QUEUED, args.queued)
       putExtra(SwarmNotifications.EXTRA_PAUSED, args.paused)
+      putExtra(SwarmNotifications.EXTRA_WAITING_REASON, args.waitingReason ?: "")
+      putExtra(SwarmNotifications.EXTRA_DOWNLOAD_BPS, args.downloadBps)
+      putExtra(SwarmNotifications.EXTRA_UPLOAD_BPS, args.uploadBps)
     }
     try {
       ContextCompat.startForegroundService(activity, intent)
@@ -164,9 +325,6 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun updateForeground(invoke: Invoke) {
     val args = invoke.parseArgs(ForegroundArgs::class.java)
-    val title = args.title ?: ""
-    val text = args.text ?: ""
-    val paused = args.paused
     // Update the snapshot and re-post the notification directly. The service
     // process owns the same state object, so no background startService call is
     // needed (and none would be allowed while the app is in the background).
@@ -175,9 +333,13 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
         current
       } else {
         current.copy(
-          paused = paused,
-          title = title,
-          text = text,
+          paused = args.paused,
+          downloading = args.downloading,
+          seeding = args.seeding,
+          queued = args.queued,
+          waitingReason = args.waitingReason ?: "",
+          downloadBps = args.downloadBps,
+          uploadBps = args.uploadBps,
           updatedAtMs = System.currentTimeMillis(),
         )
       }
@@ -186,6 +348,7 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.reject("the foreground service is not running", "SERVICE_NOT_RUNNING")
       return
     }
+    SwarmTransferLocks.sync(activity.applicationContext, snapshot)
     try {
       SwarmNotifications.notify(activity, snapshot)
     } catch (e: SecurityException) {
@@ -209,7 +372,9 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
         )
       }
     }
-    invoke.resolve(SwarmForegroundState.snapshot().toJSObject())
+    val snapshot = SwarmForegroundState.snapshot()
+    SwarmTransferLocks.sync(activity.applicationContext, snapshot)
+    invoke.resolve(snapshot.toJSObject())
   }
 
   private companion object {

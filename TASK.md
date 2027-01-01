@@ -408,16 +408,17 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 **T7.1 Android platform plugin** (P0, 6d): foreground service + notification actions, Android Keystore-backed `SecretStore`, wake/Wi-Fi locks as justified by T0.3, storage backend (per ADR-0003), runtime permissions, "Wi-Fi only" and battery-aware settings.
 **T7.2 Mobile UX** (P0, 6d): compact layouts, bottom navigation, sheets instead of dialogs, predictive back, share-sheet and `magnet:` intent handling, edge-to-edge, system dynamic color, on-screen Android subtitle rendering (subtitle cues rendered in the app over the Media3 player).
 **T7.3 Mobile hardening** (P0, 4d): process-death recovery, low-storage handling, Doze behavior, emulator smoke tests in CI, APK/AAB size budget.
-**T7.4 Release** (P1, 3d): signed AAB/APK, F-Droid metadata (no proprietary deps), store-listing text that does not promote infringement.
+**T7.4 Release** (P1, 3d): signed AAB/APK, F-Droid metadata (no proprietary deps), store-listing text that does not promote infringement. **Blocked by user:** "User need UI refinement after completion of project". Application name is unconfirmed; keep version 0.1.0 and application ID `dev.swarm.client`; do not release or create tags. **Blocked by T7.5** (UI refinement, Blocked by user).
+**T7.5 UI refinement** (P0, scope defined with user): post-project UI refinement requested by the user. **Blocked by user:** "User need UI refinement after completion of project". The scope is not yet defined; no UI redesign starts until the user provides it. T7.4, T9.2, and T9.4 depend on this task and are Blocked while it is Blocked.
 
 ### Phase 8 — iOS (blocked on H3)
 Only if H3 flips to "go": foreground-only operation, streaming-first, explicit user expectations, App Store policy review. No work before approval.
 
 ### Phase 9 — Hardening and 1.0
 **T9.1 Security review** (P0, 4d): update the threat model; run cargo-fuzz targets for ≥ 1 h each in CI nightly; dependency review; Tauri capability audit (least privilege per window); CSP audit.
-**T9.2 Accessibility and i18n audit** (P0, 3d): screen readers (NVDA/VoiceOver/TalkBack), keyboard-only, contrast, reduced motion, large text, RTL pseudo-locale.
+**T9.2 Accessibility and i18n audit** (P0, 3d): screen readers (NVDA/VoiceOver/TalkBack), keyboard-only, contrast, reduced motion, large text, RTL pseudo-locale. **Blocked by T7.5** (UI refinement, Blocked by user).
 **T9.3 Soak and chaos** (P0, 3d): 72-hour soak with 100+ torrents; kill -9 tests; disk-full; network flap; clock changes.
-**T9.4 Docs and release** (P0, 2d): README with honest feature/limitation list, `ARCHITECTURE.md`, user guide, legal notice (no content, user responsibility), `CHANGELOG.md`, v1.0 tag.
+**T9.4 Docs and release** (P0, 2d): README with honest feature/limitation list, `ARCHITECTURE.md`, user guide, legal notice (no content, user responsibility), `CHANGELOG.md`, v1.0 tag. **Blocked by T7.5** (UI refinement, Blocked by user).
 
 ---
 
@@ -429,7 +430,7 @@ Only if H3 flips to "go": foreground-only operation, streaming-first, explicit u
 - **Cross-platform parity:** if a feature differs by platform, the difference is explicit in code (`cfg`), in settings UI, and in docs.
 
 ## 8. MVP definition (first usable release, "v0.1")
-Desktop (Windows + Linux + macOS): add torrents (file/magnet), manage queue and limits, file selection, detail panes, settings, search across built-in providers and optional Prowlarr/Torznab with one-tap download, Tier 1 streaming with external-player fallback, tray, signed installers where possible. M3E UI complete for these screens. Android MVP follows as v0.2.
+Desktop (Windows + Linux + macOS): add torrents (file/magnet), manage queue and limits, file selection, detail panes, settings, search across built-in providers and optional Prowlarr/Torznab with one-tap download, Tier 1 streaming with external-player fallback, tray, signed installers where possible. M3E UI complete for these screens. Android MVP follows as v0.2. **v0.1 blockers:** physical Android device verification of the Phase 7 Needs human verification items — T7.1 foreground service/notification actions, Android Keystore `SecretStore`, wake/Wi-Fi locks, runtime permissions, Wi-Fi-only/battery-aware gating and storage backend; T7.2 edge-to-edge insets, predictive back, share-sheet/`magnet:` intents, system dynamic color and on-screen Media3 subtitle cues; T7.3 process-death recovery, Doze, and low-storage/disk-full handling.
 
 ---
 
@@ -476,14 +477,17 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T6.2 | Needs human verification |
 | T6.3 | Needs human verification |
 | T6.4 | Needs human verification |
-| T7.1 | Not started |
-| T7.2 | Not started |
-| T7.3 | Not started |
-| T7.4 | Not started |
+| T7.1 | Needs human verification |
+| T7.2 | Needs human verification |
+| T7.3 | Needs human verification |
+| T7.4 | Blocked |
+| T7.5 | Blocked |
 | T9.1 | Not started |
-| T9.2 | Not started |
+| T9.2 | Blocked |
 | T9.3 | Not started |
-| T9.4 | Not started |
+| T9.4 | Blocked |
+
+**Blocked by user:** T7.5 (UI refinement) - "User need UI refinement after completion of project"; scope is not yet defined. T7.4 (Release), T9.2 (Accessibility and i18n audit), and T9.4 (Docs and release) depend on T7.5 and are Blocked. Do not release or create tags; the application name remains unconfirmed, and version 0.1.0 plus application ID `dev.swarm.client` are kept. Physical Android device checks for T7.1-T7.3 remain Needs human verification and are v0.1 blockers.
 
 | Phase gate | Human approval |
 |---|---|
@@ -494,7 +498,7 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | Phase 4 | Approved (2026-12-30; commit 28ada6c CI runs 52587242087/52587252782 green on all six jobs; real-desktop Windows Internet Archive search + peerless web-seed download 31/31 in docs/reviews/phase-4; Search/Settings design review 30 screenshots with fixes; live Prowlarr/Torznab and manual screen-reader testing remain Needs human verification; T4.6 not started) |
 | Phase 5 | Approved (2026-12-30; owner confirmed Windows playback works; ADR-0020 GPL-3.0-or-later + libmpv notices + source offer accepted, exact pinned DLL obligations to verify before packaging; CI runs 52786782059/52786790752/52789677093/52789684172 green on all seven jobs including fuzz on bbe86c5/0dd51ba/0fb9669; real-desktop Windows 14/14+33/33+12/12 and Android emulator 24/24 evidence in docs/reviews/phase-5; remaining NHV: macOS/Linux Tier 1, physical Android device/non-x86_64/external intents/on-screen subtitle cues (now required in T7.2), macOS/Linux/Android external handoff, direct libmpv popup input/window move/DPI, release DLL bundling/GPLv3 notices, manual screen-reader pass, Phase 4 carry-over) |
 | Phase 6 | Approved (2026-12-31; gate satisfied per user: CI runs 52936849556/52936855626 green on all 10 jobs on ab43a9ac6b1544f83071b7d9a10c3e6e8c3e2c57, including macOS/Ubuntu/Windows package builds and Android debug APK; Windows 11 NSIS install/real-desktop integration/uninstall evidence in docs/reviews/phase-6; local `just check`, `cargo deny check`, `cargo audit`, `just licenses-check`, `just sbom-check` passed; T6.1-T6.4 remain Needs human verification for macOS/Linux/Flatpak, MSI, signed updater keys/endpoints, visual toast/click, magnet default user choice, GPLv3 source offer, OS signing, on-device Android, and manual screen readers) |
-| Phase 7 | Pending |
+| Phase 7 | Approved (2027-01-01; CI runs 53101916900 (pull_request) and 53101909796 (push) green on all 11 jobs at 63c1bb664a67f41834d3176166b06c474d709e53, including Android emulator smoke, `android-size`, and `gallery`; T7.1-T7.3 remain Needs human verification; T7.4 excluded and Blocked, depending on T7.5 UI refinement which is Blocked by user; no release, tag, signing key, app-name, or app-ID change; T7.1-T7.3 physical-device checks are v0.1 blockers) |
 | Phase 9 | Pending |
 
 **Open human decisions:** H2 name/bundle ID · H5 distribution · H6 signing · H7 default connection settings. Resolved 2026-12-27: H1 (GPL-3.0-or-later) · H3 (iOS no-go for v1) · H4 (Prowlarr user-run, no sidecar in v1).

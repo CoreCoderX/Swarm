@@ -47,7 +47,7 @@
 | Release packaging and supply chain      | Lockfiles, generated license/SBOM inputs, bundle resources, installer artifacts                            | Repository → release artifacts     | `Cargo.lock`/`pnpm-lock.yaml` committed and used read-only (`cargo-about --locked`, frozen pnpm install); explicit `bundle.resources` map only `licenses/LICENSE` and `licenses/THIRD-PARTY-NOTICES.txt`, build wrapper rejects any `libmpv` resource; license report freshness and SBOM byte-determinism are CI gates; SBOM normalizes away local paths/purls and records `swarm:libmpv:bundled=false`; in-app notices render as plain text (read-only textarea, no HTML); Flatpak finish-args grant only network, home filesystem, display/audio, notifications, secrets, tray; no signing keys in repo (T6.2, ADR-0022)                                               |
 | Swarm ↔ update endpoint                 | Update manifest JSON, release notes, and installer download bytes                                          | Outbound user-initiated request    | Disabled by default and user-switchable; checks only on explicit user action with fixed plugin user agent and no user/install identifiers; compile-time HTTPS endpoint and minisign pubkey validation fail closed to `Unconfigured`; no channel fallback; `requireSignedVersion`/`allowDowngrades: false`; signatures verified before and during install; 512 MiB cap, bounded timeouts/redirects, explicit proxy/interface policy (Windows interface binding fails closed); release notes rendered as plain text; only Rust invokes the updater plugin (`core:default` capabilities, no JS updater permissions); stable error tokens only (T6.3, ADR-0023)              |
 | WebView ↔ loopback stream server        | HTTP Range requests from `<video>` or local player                                                         | Loopback HTTP                      | `127.0.0.1` only, random port, unguessable per-session token, strict `Host`/`Origin`/`Sec-Fetch-*`, missing Origin allowed but exact-origin `Access-Control-Allow-Origin` echo only for validated loopback/Tauri origins on media/track fetches (no wildcard/credentials), session-scoped file only (T5.1, ADR-0004, ADR-0016 amendment)                                                                                                                                                                                                                                                                                                                                 |
-| Windows libmpv / Android Media3 players | Untrusted media/subtitle bytes from loopback sessions, sidecar URLs, native intent targets                 | Native decoder process             | Windows: runtime `libmpv-2.dll` loaded only from `SWARM_LIBMPV_PATH`/exe dir/`resources`, client API major 2, loopback-only sidecar allowlist, hit-test-transparent popup; pinned GPLv3 build with release notice/source obligations (ADR-0020). Android: no JS command surface, loopback-only stream/subtitle URLs, plugin-scoped unexported `FileProvider` with per-URI grants, cleartext allowed only for exact `127.0.0.1`/`localhost` (ADR-0019)                                                                                                                                                                                                                    |
+| Windows libmpv / Android Media3 players | Untrusted media/subtitle bytes from loopback sessions, sidecar URLs, native intent targets                 | Native decoder process             | Windows: runtime `libmpv-2.dll` loaded only from `SWARM_LIBMPV_PATH`/exe dir/`resources`, client API major 2, loopback-only sidecar allowlist, hit-test-transparent popup; pinned GPLv3 build with release notice/source obligations (ADR-0020). Android: no JS command surface, loopback-only stream/subtitle URLs, plugin-scoped unexported `FileProvider` with per-URI grants, cleartext allowed only for exact `127.0.0.1`/`localhost`, plain-text bounded cue overlay with control/bidi stripping (ADR-0019, T7.2 slice e)                                                                                                                                          |
 | Swarm ↔ disk                            | Torrent-controlled paths and filenames                                                                     | Inbound metadata → filesystem      | Path sanitizer (T1.1), reject absolute/`..`/NUL/drive/UNC/reserved Windows names/trailing dots or spaces/over-long components, symlink checks, canonicalized containment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Swarm ↔ OS keystore                     | API keys                                                                                                   | Read/write                         | `SecretStore` trait, desktop keychain in T1.3, Android Keystore in T7.1; no plaintext fallback                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Diagnostics export                      | Logs and state for the user                                                                                | Local file                         | Manual only, redacted paths and IPs, previewed before saving (T6/T9)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -203,6 +203,110 @@
   window-state behavior still need real-desktop verification on each OS
   (**Needs human verification**). Android tray/notification/intent parity is
   T7.1/T7.2.
+
+### Phase 7 implementation status (2026-12-31)
+
+- **T7.3 slice (e) APK/AAB size budget (ADR-0003):** A dedicated CI job builds
+  unsigned x86_64 release APK/AAB artifacts and runs
+  `scripts/android-size-budget.mjs`, which only reads artifact file sizes
+  against measured baselines plus a 10% allowance. No signing keys are used or
+  produced, no release artifact is uploaded or published, and no new actions,
+  dependencies, commands, or JavaScript surface are added; the job prints only
+  artifact sizes and pass/fail status.
+- **T7.3 slice (d) emulator smoke tests (ADR-0003):** The CI Android job boots
+  a headless API 36 `google_apis` x86_64 emulator and runs
+  `scripts/android-smoke.mjs` using adb only. The script installs only the
+  debug APK, clears app data, sends a fixed synthetic `magnet:` URI, simulates
+  process death with `run-as ... kill -9` (debug build only), and toggles
+  Doze/battery state, restoring it in a `finally` block. No release artifact is
+  published, no new actions or dependencies are added, and failure artifacts
+  contain only logcat and emulator logs (no signing keys or user data). The
+  emulator smoke test complements, not replaces, physical-device verification.
+- **T7.3 slice (c) low-storage handling (ADR-0003):** Unknown free space is
+  now treated as low storage (`TransferBlocker::LowStorage`) instead of
+  bypassing the storage guard, so a failed Android storage query
+  (`StorageInfo::default()`) or pre-refresh startup cannot let transfers write
+  past a nearly full volume. Desktop uses `MobileConditions::unrestricted()`
+  with `Some(u64::MAX)` and is unaffected. `MobileStatusDto.storage.low` marks
+  unknown storage as an active guard; no new command, JavaScript surface, or
+  user-text logging is added. Real-device low-storage behavior remains
+  **Needs human verification**.
+- **T7.3 slice (b) Doze behavior (ADR-0003):** `getBatteryStatus` reads
+  `PowerManager.isDeviceIdleMode` and reports `deviceIdle` (default `false`);
+  the core always blocks active transfers during Doze regardless of user
+  toggles, pauses active torrents, and releases transfer wake/Wi-Fi locks
+  through the existing empty-`waitingReason` rule while the notification says
+  the device is waiting to wake. No broadcast receiver, permission, wake lock,
+  command, or JavaScript surface is added; the existing controller refresh
+  clears the blocker after the device leaves Doze. Real-device Doze transitions
+  remain **Needs human verification**.
+- **T7.3 slice (a) process-death recovery (ADR-0003):** When Android recreates
+  the activity from saved state after killing the background process, the
+  original launch intent is still attached; `SwarmLaunchState` consumes a
+  saved-state sentinel and `SwarmExternalIntents.captureCold` suppresses that
+  replay (marking it consumed for the process) instead of resubmitting a
+  previously handled `magnet:` link or shared file. Saved-state failures fall
+  back to a fresh launch, and warm `onNewIntent` delivery plus the
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` recents check are unchanged. No user
+  text is logged and no new command or JavaScript surface is added.
+- **T7.2 slice (e) on-screen Media3 subtitle cues (ADR-0003, ADR-0019
+  amendment):** Selected subtitle cues are drawn in a caption `TextView`
+  layered above the video `TextureView` inside the top 45% native stage. Cue
+  text is treated as untrusted: `SwarmSubtitleText` converts it to plain text
+  (never `Spanned`/HTML), strips ISO control characters and bidi
+  override/isolate marks, normalizes line endings, and caps output at 8 cues,
+  4 lines, and 512 characters after inspecting at most 2,048 input characters
+  per cue. The overlay is not clickable or focusable, so input falls through to
+  the WebView controls below; it is cleared on track selection changes, load,
+  and stop, and `stop` removes the stage. No `media3-ui` dependency, plugin
+  command, or JavaScript surface is added. Real-device cue rendering and
+  texture compositing above the WebView remain **Needs human verification**.
+- **T7.2 slice (d) system dynamic color (ADR-0003):** Android 14+ system
+  Material role colors are read read-only through `SwarmDynamicColor` and
+  returned by the Rust-only `getDynamicColor` plugin command as opaque
+  `#RRGGBB` strings; no user text, wallpaper image, or device identifier is
+  read or logged, and failures log only the stable token
+  `system_color_unavailable`. Rust validates that all 37 roles in both light
+  and dark schemes are well-formed `#rrggbb` values and lowercases them,
+  discarding the whole palette on any gap so malformed platform data can
+  never reach the DOM. `mobile_dynamic_color` (IPC command 74) returns an
+  unavailable DTO on desktop, on Android below 14, and on failure, and only
+  `apps/app/ui/src/lib/ipc/index.ts` calls it. The UI re-validates every
+  design-system role, writes only the `--md-sys-color-*` custom properties on
+  the document root (AMOLED surface roles use the generated token values),
+  and keeps the generated seed palette when unavailable. Real-device
+  wallpaper-driven palette changes and the Android 12-13 fallback remain
+  **Needs human verification**.
+- **T7.2 slice (c) share-sheet and `magnet:` intents (ADR-0003):** The
+  generated activity accepts `VIEW` `magnet:` links and `SEND` `text/plain`
+  shares alongside the existing `.torrent` file associations. Native intake
+  (`SwarmExternalIntents`) bounds itself to 8 in-flight/ready entries, 4 MiB per
+  streamed file, 16,384 magnet chars, and 8 MiB of queued payload characters;
+  it parses on a private background thread, ignores
+  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` replays, requires a `.torrent` display
+  name or the BitTorrent MIME fallback, rejects empty/oversized streams and
+  unknown shapes with stable log tokens only (never user text, names, or
+  URIs), and is drained solely by Rust through the `takeExternalIntents`
+  plugin command with no JavaScript exposure. Rust re-validates the intent kind,
+  field shape, and strict canonical padded Base64 with a 16 MiB decoded cap,
+  then passes only normalized `ExternalSourceDto` values into the existing
+  bounded external-source hub and UI stream; malformed intents are dropped
+  with stable rule tokens. Platform errors never include payload text and do
+  not stop the mobile controller. Real-device delivery, recents behavior,
+  content-provider streams, and the on-device Add Torrent flow remain **Needs
+  human verification**.
+- **T7.2 slice (b) predictive back (ADR-0003):** Android opts into
+  `android:enableOnBackInvokedCallback`; the UI root layout registers a
+  `back-button` listener only after `app_platform` reports `android` and
+  unregisters on teardown. The Android-only capability `android-back`
+  (`capabilities/android.json`) grants only `core:app:allow-exit`; back-listener
+  registration and removal use `core:app:default`, desktop capabilities remain
+  `core:default` only, and no filesystem, shell, http, or desktop plugin
+  permission is added. Back dismisses the topmost overlay, returns other routes
+  to torrents, and exits only from `/` with no overlay via the stock app
+  plugin's `finishAffinity`; errors render as ordinary localized toasts.
+  Real-device gesture handling, prediction animation, and activity finish
+  remain **Needs human verification**.
 
 ## 6. Explicit non-goals and residual risks
 

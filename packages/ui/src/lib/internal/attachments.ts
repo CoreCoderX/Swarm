@@ -11,11 +11,116 @@ export interface ModalOptions {
   readonly onclose: () => void;
 }
 
+/** Result of asking the overlay stack to dismiss its topmost surface. */
+export type OverlayDismissal = "none" | "dismissed" | "blocked";
+
+interface OverlayEntry {
+  /** Focus-trapping modal surface, or `null` for a non-modal overlay such as a menu. */
+  readonly node: HTMLElement | null;
+  readonly isDismissible: () => boolean;
+  readonly dismiss: () => void;
+}
+
+const overlayStack: OverlayEntry[] = [];
+
+function trapTab(event: KeyboardEvent, node: HTMLElement): void {
+  const focusable = focusableElements(node);
+  if (focusable.length === 0) {
+    event.preventDefault();
+    node.focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (first === undefined || last === undefined) {
+    return;
+  }
+  const active = document.activeElement;
+  if (event.shiftKey) {
+    if (active === first || active === node || !node.contains(active)) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (active === last || !node.contains(active)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function handleOverlayKeydown(event: KeyboardEvent): void {
+  const top = overlayStack[overlayStack.length - 1];
+  if (top === undefined) {
+    return;
+  }
+  if (event.key === "Escape") {
+    if (top.isDismissible()) {
+      event.preventDefault();
+      event.stopPropagation();
+      top.dismiss();
+    }
+    return;
+  }
+  if (event.key === "Tab" && top.node !== null) {
+    trapTab(event, top.node);
+  }
+}
+
+function pushOverlay(entry: OverlayEntry): () => void {
+  if (overlayStack.length === 0) {
+    document.addEventListener("keydown", handleOverlayKeydown, true);
+  }
+  overlayStack.push(entry);
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    const index = overlayStack.indexOf(entry);
+    if (index >= 0) {
+      overlayStack.splice(index, 1);
+    }
+    if (overlayStack.length === 0) {
+      document.removeEventListener("keydown", handleOverlayKeydown, true);
+    }
+  };
+}
+
 /**
- * Traps Tab focus inside a modal surface, focuses `[data-autofocus]`, the first
- * focusable child, or the surface itself on mount, closes on Escape, and
- * restores focus to the previously focused element on teardown. The host
- * element must be focusable (`tabindex="-1"`) for fallback focus.
+ * Dismisses the topmost open overlay (dialog, sheet, search view, or menu).
+ * Returns `"none"` when nothing is open and `"blocked"` when the topmost
+ * surface is non-dismissible.
+ */
+export function dismissTopOverlay(): OverlayDismissal {
+  const top = overlayStack[overlayStack.length - 1];
+  if (top === undefined) {
+    return "none";
+  }
+  if (!top.isDismissible()) {
+    return "blocked";
+  }
+  top.dismiss();
+  return "dismissed";
+}
+
+/**
+ * Registers a dismissible non-modal overlay (such as a menu) so Escape and the
+ * Android back button close it before surfaces underneath.
+ */
+export function dismissibleOverlay(dismiss: () => void): () => void {
+  return pushOverlay({
+    node: null,
+    isDismissible: () => true,
+    dismiss,
+  });
+}
+
+/**
+ * Traps Tab focus inside the topmost modal surface, focuses
+ * `[data-autofocus]`, the first focusable child, or the surface itself on
+ * mount, closes on Escape, and restores focus to the previously focused
+ * element on teardown. The host element must be focusable (`tabindex="-1"`)
+ * for fallback focus.
  */
 export function modal(getOptions: () => ModalOptions): Attachment<HTMLElement> {
   return (node) => {
@@ -25,44 +130,16 @@ export function modal(getOptions: () => ModalOptions): Attachment<HTMLElement> {
       node.querySelector<HTMLElement>("[data-autofocus]") ?? focusableElements(node)[0] ?? node;
     initial.focus();
 
-    const onKeydown = (event: KeyboardEvent): void => {
-      const options = getOptions();
-      if (event.key === "Escape" && options.dismissible) {
-        event.preventDefault();
-        event.stopPropagation();
-        options.onclose();
-        return;
-      }
-      if (event.key !== "Tab") {
-        return;
-      }
-      const focusable = focusableElements(node);
-      if (focusable.length === 0) {
-        event.preventDefault();
-        node.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (first === undefined || last === undefined) {
-        return;
-      }
-      const active = document.activeElement;
-      if (event.shiftKey) {
-        if (active === first || active === node || !node.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !node.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener("keydown", onKeydown, true);
+    const release = pushOverlay({
+      node,
+      isDismissible: () => getOptions().dismissible,
+      dismiss: () => {
+        getOptions().onclose();
+      },
+    });
 
     return () => {
-      document.removeEventListener("keydown", onKeydown, true);
+      release();
       restoreFocus(previous);
     };
   };

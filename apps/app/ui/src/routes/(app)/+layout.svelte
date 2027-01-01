@@ -10,34 +10,36 @@
     IconButton,
     Navigation,
     RadioGroup,
-    SideSheet,
     applyDesignAttributes,
     type NavigationItem,
     type RadioOption,
   } from "@swarm/ui";
 
+  import AdaptiveSheet from "#lib/components/AdaptiveSheet.svelte";
   import PlaybackOverlay from "#lib/features/player/PlaybackOverlay.svelte";
   import ErrorToastHost from "#lib/features/shell/ErrorToastHost.svelte";
   import { desktopLabels } from "#lib/i18n/desktopLabels.ts";
   import { i18n, t } from "#lib/i18n/index.svelte.ts";
   import {
     getAppPlatform,
+    getDynamicColor,
     getSettings,
     setDesktopLabels,
     toAppError,
     type AppPlatformDto,
   } from "#lib/ipc/index.ts";
-  import { windowSizeClass } from "#lib/layout/windowSize.ts";
+  import { viewport } from "#lib/layout/viewport.svelte.ts";
   import { appearance } from "#lib/state/appearance.svelte.ts";
+  import { dynamicColor } from "#lib/state/dynamicColor.svelte.ts";
   import { errorToasts } from "#lib/state/errors.svelte.ts";
-  import { externalSources } from "#lib/state/externalSources.svelte.ts";
+  import { externalSources, supportsExternalSources } from "#lib/state/externalSources.svelte.ts";
   import { playback } from "#lib/state/playback.svelte.ts";
   import { applyPersistedAppearance, persistAppearance } from "#lib/state/uiAppearance.ts";
+  import { applyDynamicColor, watchDynamicColor } from "#lib/theme/dynamicColor.ts";
 
   const { children } = $props();
 
-  let width = $state(typeof window === "undefined" ? 1280 : window.innerWidth);
-  const size = $derived(windowSizeClass(width));
+  const size = $derived(viewport.size);
   let appearanceOpen = $state(false);
   let platform = $state<AppPlatformDto | null>(null);
   const desktopShell = $derived(platform === "desktop" || platform === "flatpak");
@@ -47,13 +49,10 @@
   });
 
   $effect(() => {
-    const update = (): void => {
-      width = window.innerWidth;
-    };
-    window.addEventListener("resize", update);
-    update();
+    const theme = appearance.current.theme;
+    applyDynamicColor(document.documentElement, dynamicColor.current, theme);
     return () => {
-      window.removeEventListener("resize", update);
+      applyDynamicColor(document.documentElement, null, theme);
     };
   });
 
@@ -79,13 +78,16 @@
   onMount(() => {
     let cancelled = false;
     void playback.start();
+    const stopDynamicColor = watchDynamicColor(window, getDynamicColor, (selection) => {
+      dynamicColor.set(selection);
+    });
     void getAppPlatform()
       .then((value) => {
         if (cancelled) {
           return;
         }
         platform = value;
-        if (value === "desktop" || value === "flatpak") {
+        if (supportsExternalSources(value)) {
           externalSources.start();
         }
       })
@@ -107,6 +109,7 @@
       });
     return () => {
       cancelled = true;
+      stopDynamicColor();
       externalSources.stop();
       playback.stop();
     };
@@ -257,7 +260,7 @@
     </main>
   </div>
 
-  <SideSheet
+  <AdaptiveSheet
     open={appearanceOpen}
     title={t("shell.appearance.title")}
     closeLabel={t("shell.appearance.close")}
@@ -298,7 +301,7 @@
         }}
       />
     </div>
-  </SideSheet>
+  </AdaptiveSheet>
 
   <PlaybackOverlay />
   <ErrorToastHost />
@@ -335,7 +338,20 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: var(--md-sys-space-5);
+    /* The app bar owns the top inset and the navigation owns its own edges;
+       the main region clears side cutouts and, on wide layouts, the bottom
+       system bar. The compact navigation bar already sits below this region. */
+    padding-top: var(--md-sys-space-5);
+    padding-right: calc(var(--md-sys-space-5) + var(--swarm-safe-right, 0px));
+    padding-bottom: calc(var(--md-sys-space-5) + var(--swarm-safe-bottom, 0px));
+    padding-left: calc(var(--md-sys-space-5) + var(--swarm-safe-left, 0px));
+  }
+
+  .shell[data-size="compact"] .shell__main {
+    padding-top: var(--md-sys-space-4);
+    padding-right: calc(var(--md-sys-space-4) + var(--swarm-safe-right, 0px));
+    padding-bottom: var(--md-sys-space-4);
+    padding-left: calc(var(--md-sys-space-4) + var(--swarm-safe-left, 0px));
   }
 
   .appearance {

@@ -59,9 +59,16 @@
 
 <style>
   .nav-drawer {
-    width: var(--md-comp-nav-drawer-width);
+    /* Widen the drawer by the horizontal safe insets so destinations keep
+       their full width while the surface extends behind cutouts and side bars. */
+    width: calc(
+      var(--md-comp-nav-drawer-width) + var(--swarm-safe-left, 0px) + var(--swarm-safe-right, 0px)
+    );
     min-height: 100%;
-    padding: var(--md-sys-space-3) var(--md-sys-space-3) var(--md-sys-space-4);
+    padding-top: calc(var(--md-sys-space-3) + var(--swarm-safe-top, 0px));
+    padding-right: calc(var(--md-sys-space-3) + var(--swarm-safe-right, 0px));
+    padding-bottom: calc(var(--md-sys-space-4) + var(--swarm-safe-bottom, 0px));
+    padding-left: calc(var(--md-sys-space-3) + var(--swarm-safe-left, 0px));
     background: var(--md-sys-color-surface-container-low);
     color: var(--md-sys-color-on-surface-variant);
     display: flex;

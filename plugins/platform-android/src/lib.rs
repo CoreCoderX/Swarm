@@ -1,8 +1,9 @@
 //! Swarm platform glue for the Tauri shell.
 //!
 //! On Android this crate registers the native `dev.swarm.platform.PlatformPlugin`
-//! (foreground service, storage paths, network status, runtime permissions and
-//! launch intent extras) and exposes typed async methods to the shell crate.
+//! (foreground service, storage paths, network status, runtime permissions,
+//! launch intent extras and external-intent intake) and exposes typed async
+//! methods to the shell crate.
 //! On desktop the same methods return real local application-data storage facts
 //! and launch configuration from CLI flags, and report
 //! [`PlatformError::UnsupportedPlatform`] for Android-only operations.
@@ -17,13 +18,19 @@ mod model;
 
 use std::path::PathBuf;
 
+use async_trait::async_trait;
 pub use model::{
-    DeviceInfo, ForegroundRequest, LaunchConfig, NetworkStatus, NetworkTransport, PermissionState,
-    PermissionStates, ServiceState, StorageInfo,
+    BatteryStatus, DeviceInfo, DynamicColor, DynamicColorScheme, ExternalIntent, ExternalIntents,
+    ForegroundRequest, LaunchConfig, MAX_EXTERNAL_INTENT_FILE_BYTES, NetworkStatus,
+    NetworkTransport, PermissionState, PermissionStates, SafeAreaInsets, ServiceState, StorageInfo,
 };
+#[cfg(target_os = "android")]
+use serde::{Deserialize, Serialize};
+use swarm_domain::Secret;
+use swarm_store::{SecretError, SecretKey, SecretStore, validate_secret_value};
 
 #[cfg(target_os = "android")]
-use serde::{Serialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
 #[cfg(target_os = "android")]
 use tauri::plugin::PluginHandle;
 use tauri::plugin::{Builder, TauriPlugin};
@@ -350,6 +357,205 @@ impl<R: Runtime> Platform<R> {
         }
     }
 
+    /// Writes a startup or shell error line to the native Android log
+    /// (`logcat`, tag `Swarm`).
+    ///
+    /// Android release builds have no console attached to the Rust process, so
+    /// this is the persistent diagnostic channel for startup failures. The
+    /// message is truncated before it crosses the bridge; callers pass only
+    /// stable codes and tokens, never secrets or file contents.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn log_error(&self, message: &str) -> Result<(), PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            #[derive(Serialize)]
+            struct Payload<'a> {
+                message: &'a str,
+            }
+            #[derive(Deserialize)]
+            struct Ack {}
+            let clipped: String = message.chars().take(2000).collect();
+            let _: Ack = self.call("logError", Payload { message: &clipped }).await?;
+            Ok(())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = message;
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "log_error",
+            })
+        }
+    }
+
+    /// Edge insets reserved by the system bars and display cutout, in CSS
+    /// pixels.
+    ///
+    /// Android reads the root window insets (`systemBars() | displayCutout()`)
+    /// and converts them from pixels to `dp`. Desktop returns zeros so the UI
+    /// can call the same command on every platform.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn safe_area_insets(&self) -> Result<SafeAreaInsets, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            let insets: SafeAreaInsets = self.call("getSafeAreaInsets", ()).await?;
+            Ok(insets.sanitized())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ok(SafeAreaInsets::default())
+        }
+    }
+
+    /// Android Material You system dynamic-color roles (Android 14+).
+    ///
+    /// Returns complete light and dark palettes when the platform reports
+    /// valid `#rrggbb` role values; older Android releases, malformed bridge
+    /// payloads, and non-Android targets return an unavailable payload so the
+    /// UI keeps the seed palette.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn dynamic_color(&self) -> Result<DynamicColor, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            let color: DynamicColor = self.call("getDynamicColor", ()).await?;
+            Ok(color.sanitized())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Ok(DynamicColor::default())
+        }
+    }
+
+    /// Battery level, charging state, and battery-saver state (Android only).
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn battery_status(&self) -> Result<BatteryStatus, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            self.call("getBatteryStatus", ()).await
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "battery_status",
+            })
+        }
+    }
+
+    /// Drains external sources delivered through Android intents (Android only).
+    ///
+    /// Returns ready `magnet:` links, shared magnet text and shared `.torrent`
+    /// files, oldest first. File payloads stay Base64-encoded until the shell
+    /// calls [`ExternalIntent::decode_file_base64`], which enforces the size
+    /// limit. The native side may still be reading a just-shared file on its
+    /// background thread, so callers drain periodically.
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    pub async fn take_external_intents(&self) -> Result<Vec<ExternalIntent>, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            let batch: ExternalIntents = self.call("takeExternalIntents", ()).await?;
+            Ok(batch.intents)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "take_external_intents",
+            })
+        }
+    }
+
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    async fn secret_get(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            #[derive(Serialize)]
+            struct Payload<'a> {
+                key: &'a str,
+            }
+            #[derive(Deserialize)]
+            struct Response {
+                #[serde(default)]
+                value: Option<String>,
+            }
+            let response: Response = self.call("getSecret", Payload { key }).await?;
+            Ok(response.value)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = key;
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "secret_get",
+            })
+        }
+    }
+
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    async fn secret_set(&self, key: &str, value: &str) -> Result<(), PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            #[derive(Serialize)]
+            struct Payload<'a> {
+                key: &'a str,
+                value: &'a str,
+            }
+            #[derive(Deserialize)]
+            struct Ack {}
+            let _: Ack = self.call("setSecret", Payload { key, value }).await?;
+            Ok(())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (key, value);
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "secret_set",
+            })
+        }
+    }
+
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
+    async fn secret_delete(&self, key: &str) -> Result<(), PlatformError> {
+        #[cfg(target_os = "android")]
+        {
+            #[derive(Serialize)]
+            struct Payload<'a> {
+                key: &'a str,
+            }
+            #[derive(Deserialize)]
+            struct Ack {}
+            let _: Ack = self.call("deleteSecret", Payload { key }).await?;
+            Ok(())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = key;
+            Err(PlatformError::UnsupportedPlatform {
+                operation: "secret_delete",
+            })
+        }
+    }
+
     #[cfg(target_os = "android")]
     async fn call<T: DeserializeOwned>(
         &self,
@@ -360,6 +566,88 @@ impl<R: Runtime> Platform<R> {
             .run_mobile_plugin_async::<T>(command, payload)
             .await
             .map_err(|error| map_invoke_error(command, error))
+    }
+}
+
+/// `SecretStore` backed by the Android Keystore through the native platform
+/// plugin.
+///
+/// Secrets are AES-256-GCM encrypted on device with a non-exportable Keystore
+/// key and never touch SQLite, preferences in plaintext, or logs. On non-Android
+/// targets every operation fails closed with [`SecretError::Unavailable`].
+pub struct AndroidSecretStore<R: Runtime> {
+    platform: Platform<R>,
+}
+
+impl<R: Runtime> AndroidSecretStore<R> {
+    /// Wraps a platform handle.
+    #[must_use]
+    pub fn new(platform: Platform<R>) -> Self {
+        Self { platform }
+    }
+}
+
+impl<R: Runtime> std::fmt::Debug for AndroidSecretStore<R> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("AndroidSecretStore")
+    }
+}
+
+/// Maps a platform plugin failure to a stable [`SecretError`] without
+/// retaining native error text or secret material.
+fn map_secret_error(operation: &'static str, error: PlatformError) -> SecretError {
+    match error {
+        PlatformError::Rejected { code, .. } => match code.as_str() {
+            "INVALID_KEY" | "INVALID_VALUE" => SecretError::InvalidValue { rule: "rejected" },
+            "SECRET_CORRUPT" => SecretError::CorruptEntry { operation },
+            _ => SecretError::Unavailable { operation },
+        },
+        PlatformError::UnsupportedPlatform { .. }
+        | PlatformError::Invoke { .. }
+        | PlatformError::AppDirectory(_) => SecretError::Unavailable { operation },
+    }
+}
+
+/// Validates a value returned from the Keystore, treating malformed entries as
+/// corruption instead of returning them to callers.
+fn validate_loaded_secret(
+    operation: &'static str,
+    value: String,
+) -> Result<Secret<String>, SecretError> {
+    let secret = Secret::new(value);
+    match validate_secret_value(&secret) {
+        Ok(()) => Ok(secret),
+        Err(_) => Err(SecretError::CorruptEntry { operation }),
+    }
+}
+
+#[async_trait]
+impl<R: Runtime> SecretStore for AndroidSecretStore<R> {
+    async fn store(&self, key: &SecretKey, value: &Secret<String>) -> Result<(), SecretError> {
+        validate_secret_value(value)?;
+        self.platform
+            .secret_set(key.as_str(), value.expose_secret())
+            .await
+            .map_err(|error| map_secret_error("store", error))
+    }
+
+    async fn load(&self, key: &SecretKey) -> Result<Option<Secret<String>>, SecretError> {
+        match self
+            .platform
+            .secret_get(key.as_str())
+            .await
+            .map_err(|error| map_secret_error("load", error))?
+        {
+            Some(value) => validate_loaded_secret("load", value).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn delete(&self, key: &SecretKey) -> Result<(), SecretError> {
+        self.platform
+            .secret_delete(key.as_str())
+            .await
+            .map_err(|error| map_secret_error("delete", error))
     }
 }
 
@@ -427,10 +715,134 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{LaunchConfig, parse_launch_args};
+    use serde::Deserialize;
+    use swarm_store::SecretError;
+
+    use super::{
+        LaunchConfig, PlatformError, map_secret_error, parse_launch_args, validate_loaded_secret,
+    };
+    use crate::model::{MAX_SAFE_AREA_INSET, SafeAreaInsets};
+
+    #[test]
+    fn safe_area_insets_clamp_invalid_values_and_keep_valid_edges() {
+        let valid = SafeAreaInsets {
+            top: 24.0,
+            right: 0.5,
+            bottom: 48.0,
+            left: 12.0,
+        };
+        assert_eq!(valid.sanitized(), valid);
+        let malformed = SafeAreaInsets {
+            top: -8.0,
+            right: f64::NAN,
+            bottom: f64::INFINITY,
+            left: MAX_SAFE_AREA_INSET + 25.0,
+        };
+        assert_eq!(
+            malformed.sanitized(),
+            SafeAreaInsets {
+                top: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+                left: MAX_SAFE_AREA_INSET,
+            }
+        );
+    }
+
+    #[test]
+    fn safe_area_insets_deserialize_missing_edges_as_zero() {
+        let parsed: SafeAreaInsets = serde_json::from_value(serde_json::json!({ "top": 24.0 }))
+            .expect("partial inset payload should deserialize");
+        assert_eq!(
+            parsed,
+            SafeAreaInsets {
+                top: 24.0,
+                ..SafeAreaInsets::default()
+            }
+        );
+    }
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn secret_errors_map_to_stable_categories_without_native_text() {
+        let rejected = |code: &str| PlatformError::Rejected {
+            command: "getSecret",
+            code: code.to_owned(),
+            message: "CANARY-SECRET-MARKER".to_owned(),
+        };
+        let invalid = map_secret_error("load", rejected("INVALID_VALUE"));
+        assert_eq!(invalid, SecretError::InvalidValue { rule: "rejected" });
+        assert_eq!(
+            map_secret_error("load", rejected("INVALID_KEY")),
+            SecretError::InvalidValue { rule: "rejected" }
+        );
+        assert_eq!(
+            map_secret_error("load", rejected("SECRET_CORRUPT")),
+            SecretError::CorruptEntry { operation: "load" }
+        );
+        assert_eq!(
+            map_secret_error("store", rejected("SECRET_IO")),
+            SecretError::Unavailable { operation: "store" }
+        );
+        assert_eq!(
+            map_secret_error("delete", rejected("SECRET_UNAVAILABLE")),
+            SecretError::Unavailable {
+                operation: "delete"
+            }
+        );
+        assert_eq!(
+            map_secret_error("load", rejected("UNKNOWN")),
+            SecretError::Unavailable { operation: "load" }
+        );
+        let unsupported = map_secret_error(
+            "store",
+            PlatformError::UnsupportedPlatform {
+                operation: "secret_set",
+            },
+        );
+        assert_eq!(unsupported, SecretError::Unavailable { operation: "store" });
+        let invoke = map_secret_error(
+            "load",
+            PlatformError::Invoke {
+                command: "getSecret",
+                message: "CANARY-SECRET-MARKER".to_owned(),
+            },
+        );
+        assert_eq!(invoke, SecretError::Unavailable { operation: "load" });
+        for error in [invalid, invoke] {
+            let rendered = format!("{error} {error:?}");
+            assert!(!rendered.contains("CANARY-SECRET-MARKER"));
+        }
+    }
+
+    #[test]
+    fn loaded_secrets_are_revalidated_as_corrupt_when_malformed() {
+        assert!(validate_loaded_secret("load", "api-key".to_owned()).is_ok());
+        assert_eq!(
+            validate_loaded_secret("load", String::new()),
+            Err(SecretError::CorruptEntry { operation: "load" })
+        );
+        assert_eq!(
+            validate_loaded_secret("load", "CANARY\0MARKER".to_owned()),
+            Err(SecretError::CorruptEntry { operation: "load" })
+        );
+        let oversized = "a".repeat(swarm_store::MAX_SECRET_BYTES + 1);
+        assert_eq!(
+            validate_loaded_secret("load", oversized),
+            Err(SecretError::CorruptEntry { operation: "load" })
+        );
+    }
+
+    #[test]
+    fn empty_secret_ack_deserializes_from_empty_object() {
+        #[derive(Deserialize)]
+        struct Ack {}
+        let parsed: Ack = serde_json::from_value(serde_json::json!({}))
+            .expect("empty plugin acknowledgement should deserialize");
+        let _ = parsed;
     }
 
     #[test]

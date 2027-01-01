@@ -5,6 +5,9 @@ import type {
   ConnectionInfoDto_Serialize,
   DesktopSettingsDto,
   LabelDto,
+  MobilePermissionDto,
+  MobileSettingsDto_Deserialize,
+  MobileStatusDto_Serialize,
   QueueLimitsDto,
   SearchProviderInfoDto_Serialize,
   SettingsDto,
@@ -47,6 +50,32 @@ function settingsFixture(ui?: UiSettingsDto): SettingsDto {
     },
     desktop: { startOnLogin: false, hideToTrayOnClose: false },
     update: { enabled: false, channel: "stable" },
+    mobile: { wifiOnly: false, batteryAware: false },
+  };
+}
+
+function mobileStatusFixture(
+  overrides: Partial<MobileStatusDto_Serialize> = {},
+): MobileStatusDto_Serialize {
+  return {
+    supported: true,
+    blockers: [],
+    network: { connected: true, metered: false, transport: "wifi" },
+    battery: { percent: 80, charging: false, saver: false, deviceIdle: false },
+    storage: {
+      availableBytes: 1024 * 1024 * 1024,
+      low: false,
+      thresholdBytes: 256 * 1024 * 1024,
+    },
+    permissions: { notifications: "granted", localNetwork: "prompt" },
+    foreground: {
+      running: false,
+      paused: false,
+      lastAction: "none",
+      timedOut: false,
+      lastStartError: "",
+    },
+    ...overrides,
   };
 }
 
@@ -442,5 +471,79 @@ describe("SettingsStore", () => {
     expect(rejected).toEqual({ ok: false, error: failure });
     expect(reportError).toHaveBeenCalledWith(failure);
     expect(store.settings?.desktop).toEqual({ startOnLogin: true, hideToTrayOnClose: true });
+  });
+
+  test("saves mobile transfer preferences and reports failures without mutating settings", async () => {
+    const base = settingsFixture();
+    const updated: SettingsDto = {
+      ...base,
+      mobile: { wifiOnly: true, batteryAware: true },
+    };
+    const failure: AppError = {
+      code: "mobile_unavailable",
+      message_key: "error.mobile.unavailable",
+      details: { rule: "controller" },
+    };
+    const setMobileSettings = vi
+      .fn<(mobile: MobileSettingsDto_Deserialize) => Promise<SettingsDto>>()
+      .mockResolvedValueOnce(updated)
+      .mockRejectedValueOnce(failure);
+    const reportError = vi.fn();
+    const store = new SettingsStore({
+      api: { setMobileSettings },
+      applyAppearance: vi.fn(),
+      reportError,
+    });
+    store.settings = base;
+
+    const saved = await store.saveMobile({ wifiOnly: true, batteryAware: true });
+    expect(saved).toEqual({ ok: true, settings: updated });
+    expect(setMobileSettings).toHaveBeenCalledWith({ wifiOnly: true, batteryAware: true });
+    expect(store.settings?.mobile).toEqual({ wifiOnly: true, batteryAware: true });
+
+    const rejected = await store.saveMobile({ wifiOnly: false, batteryAware: true });
+    expect(rejected).toEqual({ ok: false, error: failure });
+    expect(reportError).toHaveBeenCalledWith(failure);
+    expect(store.settings?.mobile).toEqual({ wifiOnly: true, batteryAware: true });
+  });
+
+  test("loads mobile status and requests permissions with inline outcomes", async () => {
+    const status = mobileStatusFixture();
+    const updated = mobileStatusFixture({
+      permissions: { notifications: "granted", localNetwork: "prompt-with-rationale" },
+    });
+    const failure: AppError = {
+      code: "mobile_permission_failed",
+      message_key: "error.mobile.permission_failed",
+      details: { rule: "busy" },
+    };
+    const getMobileStatus = vi
+      .fn<() => Promise<MobileStatusDto_Serialize>>()
+      .mockResolvedValueOnce(status)
+      .mockRejectedValueOnce(failure);
+    const requestMobilePermission = vi
+      .fn<(permission: MobilePermissionDto) => Promise<MobileStatusDto_Serialize>>()
+      .mockResolvedValueOnce(updated)
+      .mockRejectedValueOnce(failure);
+    const reportError = vi.fn();
+    const store = new SettingsStore({
+      api: { getMobileStatus, requestMobilePermission },
+      applyAppearance: vi.fn(),
+      reportError,
+    });
+
+    await expect(store.loadMobileStatus()).resolves.toEqual({ ok: true, status });
+    await expect(store.loadMobileStatus()).resolves.toEqual({ ok: false, error: failure });
+    await expect(store.requestMobilePermission("local_network")).resolves.toEqual({
+      ok: true,
+      status: updated,
+    });
+    await expect(store.requestMobilePermission("notifications")).resolves.toEqual({
+      ok: false,
+      error: failure,
+    });
+    expect(requestMobilePermission).toHaveBeenNthCalledWith(1, "local_network");
+    expect(requestMobilePermission).toHaveBeenNthCalledWith(2, "notifications");
+    expect(reportError).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import {
 
 import {
   ExternalSourcesStore,
+  supportsExternalSources,
   type ExternalSourcesStoreOptions,
 } from "./externalSources.svelte.ts";
 
@@ -219,5 +220,13 @@ describe("external-source store", () => {
     await vi.advanceTimersByTimeAsync(25);
     expect(subscribe).toHaveBeenCalledTimes(2);
     expect(reportError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("supportsExternalSources", () => {
+  test("desktop, flatpak, and android shells all deliver external sources", () => {
+    expect(supportsExternalSources("desktop")).toBe(true);
+    expect(supportsExternalSources("flatpak")).toBe(true);
+    expect(supportsExternalSources("android")).toBe(true);
   });
 });

@@ -4,6 +4,7 @@
 // `bindings.ts` (ADR-0007). This module adds error normalization and the
 // snapshot + delta stream rules; it adds no hand-written wire types.
 
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { Channel, isTauri } from "@tauri-apps/api/core";
 
 import {
@@ -18,11 +19,15 @@ import {
   type CreateTorrentRequestDto_Deserialize,
   type CreatedTorrentDto,
   type DesktopSettingsDto,
+  type DynamicColorDto_Serialize,
   type EventEnvelope,
   type ExternalHandoffDto,
   type ExternalSourceEvent_Serialize,
   type GlobalStatsDto,
   type LabelDto,
+  type MobilePermissionDto,
+  type MobileSettingsDto_Deserialize,
+  type MobileStatusDto_Serialize,
   type NetworkSettingsDto_Deserialize,
   type PathsSettingsDto_Deserialize,
   type PeerDto_Serialize,
@@ -35,6 +40,7 @@ import {
   type PlaybackSurfaceRectDto,
   type PreviewRequest_Deserialize,
   type QueueLimitsDto,
+  type SafeAreaInsetsDto_Serialize,
   type SampleRequest,
   type SearchProviderInfoDto_Serialize,
   type SearchRequestDto,
@@ -83,12 +89,30 @@ export type {
   DegradedIndexerDto,
   DegradedIndexerDto_Serialize,
   DesktopSettingsDto,
+  DynamicColorDto_Serialize,
   EventEnvelope,
   ExternalHandoffDto,
   ExternalSourceDto_Serialize,
   ExternalSourceEvent_Serialize,
   GlobalStatsDto,
   LabelDto,
+  MobileBatteryDto,
+  MobileBatteryDto_Serialize,
+  MobileBlockerDto,
+  MobileForegroundDto,
+  MobileNetworkDto,
+  MobilePermissionDto,
+  MobilePermissionStateDto,
+  MobilePermissionsDto,
+  MobileSettingsDto,
+  MobileSettingsDto_Deserialize,
+  MobileSettingsDto_Serialize,
+  MobileStatusDto,
+  MobileStatusDto_Deserialize,
+  MobileStatusDto_Serialize,
+  MobileStorageDto,
+  MobileStorageDto_Serialize,
+  MobileTransportDto,
   NetworkSettingsDto_Deserialize,
   PathsSettingsDto_Deserialize,
   PeerDto,
@@ -108,6 +132,7 @@ export type {
   PlaybackTrackDto_Serialize,
   PreviewRequest_Deserialize,
   QueueLimitsDto,
+  SafeAreaInsetsDto_Serialize,
   SampleRequest,
   SampleResponse,
   SampleStreamEvent,
@@ -555,6 +580,44 @@ export function setDesktopSettings(desktop: DesktopSettingsDto): Promise<Setting
   return normalized(() => commands.settingsSetDesktop(desktop));
 }
 
+/** Persists mobile transfer restriction preferences. */
+export function setMobileSettings(mobile: MobileSettingsDto_Deserialize): Promise<SettingsDto> {
+  return normalized(() => commands.settingsSetMobile(mobile));
+}
+
+/** Returns live Android platform status, or a benign unsupported status elsewhere. */
+export function getMobileStatus(): Promise<MobileStatusDto_Serialize> {
+  return normalized(() => commands.mobileStatus());
+}
+
+/** Requests an Android runtime permission and returns the updated status. */
+export function requestMobilePermission(
+  permission: MobilePermissionDto,
+): Promise<MobileStatusDto_Serialize> {
+  return normalized(() => commands.mobileRequestPermission(permission));
+}
+
+/**
+ * Returns the system bar and display cutout insets in CSS pixels.
+ *
+ * Android reports the native window insets; desktop and mock runs report
+ * zeros, so callers can apply the result unconditionally.
+ */
+export function getSafeAreaInsets(): Promise<SafeAreaInsetsDto_Serialize> {
+  return normalized(() => commands.mobileSafeAreaInsets());
+}
+
+/**
+ * Returns the Android Material You system dynamic-color roles.
+ *
+ * Android 14+ reports complete light and dark palettes; desktop, older
+ * Android releases, and failed queries report `available: false`, so callers
+ * keep the seed palette.
+ */
+export function getDynamicColor(): Promise<DynamicColorDto_Serialize> {
+  return normalized(() => commands.mobileDynamicColor());
+}
+
 /** Persists update preferences and applies them to the update controller. */
 export function setUpdateSettings(update: UpdateSettingsDto): Promise<SettingsDto> {
   return normalized(() => commands.settingsSetUpdate(update));
@@ -615,6 +678,20 @@ export function cancelUpdate(): Promise<UpdateStatusDto_Serialize> {
 /** Returns the platform family the UI is running on (`desktop` or `android`). */
 export function getAppPlatform(): Promise<AppPlatformDto> {
   return normalized(() => commands.appPlatform());
+}
+
+/**
+ * Subscribes to Android back-button presses emitted by the Tauri app plugin.
+ * The returned function unregisters the listener and stops further calls.
+ */
+export async function subscribeAndroidBackButton(onBack: () => void): Promise<() => Promise<void>> {
+  const listener = await normalized(() => onBackButtonPress(() => onBack()));
+  return () => normalized(() => listener.unregister());
+}
+
+/** Asks the Tauri shell to exit the app gracefully (Android finishes the activity). */
+export function exitApp(): Promise<void> {
+  return normalized(() => exit(0)).then(() => undefined);
 }
 
 /** Applies localized tray and notification labels to the desktop shell. */

@@ -9,6 +9,159 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android mobile hardening (Phase 7, T7.3 slice e - APK/AAB size budget):
+  measured the unsigned x86_64 release artifacts (APK 25.47 MiB, AAB 13.16
+  MiB) and added `scripts/android-size-budget.mjs` plus `just android-size` to
+  report and enforce each artifact at its baseline + 10% (APK <= 28.02 MiB,
+  AAB <= 14.47 MiB; AGENTS.md section 9). A dedicated `android-size` CI job
+  builds the unsigned release artifacts and runs the budget check without
+  signing keys or publishing artifacts. Local checks and failure paths passed;
+  a green CI run, multi-ABI release measurements, and signed T7.4 artifacts
+  remain pending.
+- Android mobile hardening (Phase 7, T7.3 slice d - emulator smoke tests in
+  CI): added `scripts/android-smoke.mjs` and `just android-smoke`, an
+  adb-only Node script that installs the debug APK on a booted emulator,
+  exercises cold start, warm and cold `magnet:` intents, process-death
+  activity recreation in the same task, and a forced deep-Doze cycle while
+  asserting a resumed activity, a live process, and crash-free logcat. The CI
+  `android` job installs the API 36 x86_64 Google APIs system image and
+  emulator, enables KVM, boots a headless `swarm-smoke` AVD, runs the script,
+  and uploads failure diagnostics. Local headless emulator runs passed;
+  real-device verification and a green GitHub Actions run remain pending.
+- Android mobile hardening (Phase 7, T7.3 slice c - low-storage handling):
+  unknown free storage now fails closed as an active `low_storage` transfer
+  blocker instead of bypassing the guard, while desktop conditions report
+  ample storage so desktop transfers are unaffected. On Android this keeps
+  restored active torrents paused at startup until the platform reports real
+  storage facts and causes a failed storage-info query to block rather than
+  allow writes; the mobile status marks unknown storage as low and the
+  settings screen shows the unknown-space and low-storage labels. Core policy,
+  startup/restart recovery, controller failure, and UI tests cover the new
+  behavior. Real-device low-storage verification remains pending.
+- Android mobile hardening (Phase 7, T7.3 slice b - Doze behavior): Android's
+  `PowerManager.isDeviceIdleMode` is now reported as `deviceIdle` through the
+  battery status bridge and mapped to a new always-on `device_idle` transfer
+  blocker that pauses active torrents and releases transfer wake/Wi-Fi locks
+  while the device is in Doze, then resumes wanted torrents after it wakes.
+  The status DTO, notification waiting text ("Waiting for device to wake"),
+  settings status labels, and TypeScript bindings include the new field and
+  blocker; tests cover core policy and ordering, plugin deserialization, IPC
+  mapping, controller flow, Kotlin notification text, and UI rendering. Real
+  device Doze transitions remain to be verified on hardware.
+- Android mobile hardening (Phase 7, T7.3 slice a - process-death recovery):
+  the platform plugin now records a saved-state sentinel through
+  `SwarmLaunchState` and suppresses the replayed cold launch intent when
+  Android recreates the activity after killing the background process, so an
+  old `magnet:` link or shared `.torrent` is not reopened merely because the
+  user returned to the app. The pure
+  `SwarmExternalIntents.shouldCaptureColdIntent` decision is covered by four
+  new JUnit tests; saved-state failures fall back to treating the intent as a
+  fresh launch. Emulator/device process-death verification remains part of
+  T7.3 and the final Android gate.
+- Android mobile UX (Phase 7, T7.2 slice e - on-screen Media3 subtitle cues):
+  the native player stage now uses a `TextureView` with a plain-text caption
+  `TextView` layered above the video instead of a top-z-ordered `SurfaceView`,
+  so selected Media3 subtitle cues render over the player while the WebView
+  below stays interactive. `SwarmSubtitleText` sanitizes untrusted cue text as
+  plain text (never `Spanned`/HTML), strips ISO control characters and bidi
+  override/isolate marks, normalizes tabs and line endings, trims lines, and
+  bounds output to 8 cues, 4 lines, and 512 characters with at most 2,048
+  input characters inspected per cue. The overlay hides on empty cues and
+  clears on subtitle selection changes, load, and stop (stop also removes the
+  stage and releases the player); cue placement, styling, and bitmap cues are
+  not reproduced. Six new JUnit tests cover the sanitizer and bounds. No new
+  dependency, command, or JavaScript surface was added. On-device rendering
+  remains **Needs human verification**.
+- Android mobile UX (Phase 7, T7.2 slice d - system dynamic color): Android
+  14+ Material You system role colors (`android.R.color.system_*_light` and
+  `*_dark`, with six secondary roles derived deterministically) are read
+  through the Rust-only `getDynamicColor` plugin command; platforms below
+  API 34 report unavailable so the seed palette remains. The `DynamicColor` /
+  `DynamicColorScheme` bridge models and `dynamicColor` platform method
+  require `available: true` and complete valid `#rrggbb` values for all 37
+  roles in both schemes, lowercasing hex values and discarding partial or
+  malformed palettes. The new `mobile_dynamic_color` IPC command (command 74)
+  returns the unavailable DTO on desktop, when the controller is absent, on
+  Android below 14, or on failure. The UI re-validates every design-system
+  role, applies `--md-sys-color-*` overrides on the document root for the
+  selected theme (light uses the light scheme, dark the dark scheme, AMOLED
+  the dark scheme with the eight surface-family roles kept at the generated
+  AMOLED black values), refreshes the read on visibility changes with
+  coalesced requests, and clears its overrides when unavailable or torn
+  down. Real-device Material You palettes, wallpaper changes, and the
+  Android 12-13 fallback remain **Needs human verification**.
+- Android mobile UX (Phase 7, T7.2 slice c - share-sheet and `magnet:` intent
+  handling): the platform plugin's bounded native intake
+  (`SwarmExternalIntents`) captures the cold launch intent once per process and
+  warm `onNewIntent` deliveries, skips history relaunches, parses on a private
+  background thread, and drains ready `magnet` links, shared magnet text, and
+  shared `.torrent` files through a Rust-only `takeExternalIntents` command
+  (8-entry bound, 4 MiB stream-read cap, 16,384-char magnet cap, stable
+  rejection tokens only, never user text). The plugin build script adds `VIEW`
+  `magnet` and `SEND` `text/plain` filters to the generated activity alongside
+  Tauri's `.torrent` file associations. Rust validates kind and payload shape,
+  enforces a 16 MiB cap and strict canonical padded Base64, and maps failures
+  to stable rule tokens before feeding the existing bounded external hub. The
+  mobile controller drains at startup, on each one-second tick, and on resume
+  through a `MobileExternalSink` implemented by `ShellDesktop`, and the UI
+  starts the external-source subscription on Android so cold and warm intents
+  reach the Add Torrent dialog. On-device share-sheet delivery and activity
+  lifecycle remain **Needs human verification**.
+- Android mobile UX (Phase 7, T7.2 slice b — predictive back): opted into
+  Android predictive back (`android:enableOnBackInvokedCallback="true"` on the
+  plugin manifest application, verified in the merged manifest) and added an
+  Android-only capability (`android-back`, `core:app:allow-exit` only) for the
+  stock Tauri app plugin. The UI root layout registers a back-button listener
+  after `app_platform` reports Android and unregisters on teardown; back
+  dismisses the topmost overlay (shared overlay stack for `Dialog`,
+  `BottomSheet`, `SideSheet`, `SearchView`, and `Menu`, with topmost-only
+  Escape/Tab focus trapping), otherwise returns non-home routes (including
+  `/gallery`) to torrents, and exits only from `/` with no overlay. Desktop and
+  browser mock runs never call the app plugin; on-device gesture animation,
+  activity finish, and physical-device back behavior remain **Needs human
+  verification**.
+- Android mobile UX (Phase 7, T7.2 slice a — edge-to-edge safe areas and
+  adaptive surfaces): `viewport-fit=cover` with a `--swarm-safe-*` safe-area
+  contract (`max(env(safe-area-inset-*), var(--swarm-native-inset-*))`) applied
+  to `AppBar`, navigation bar/rail/drawer, the main shell region, dialogs,
+  bottom sheets, and side sheets; the `mobile_safe_area_insets` IPC command
+  (73 total) backed by `WindowInsetsCompat` system-bar/cutout insets on
+  Android, clamped in Rust and TypeScript and returning zeros on desktop or
+  platform failure, watched by the UI root layout on mount, resize, rotation,
+  and visibility changes; a shared reactive `viewport` store;
+  `AdaptiveDialog`/`AdaptiveSheet` wrappers that render bottom sheets on compact
+  windows (with footer actions, `alertdialog`, and non-dismissible support) and
+  dialogs/side sheets on medium/expanded windows; and a compact torrent queue
+  (Name/Status/Progress columns, Pause/Resume/Details plus a "More actions"
+  menu for Force start, Force recheck, Labels, Move up, Move down, and Remove)
+  sharing enablement rules with the full desktop toolbar. Verified by host
+  Rust/UI tests and Chromium e2e (compact flow, desktop suites, axe); on-device
+  inset rendering remains **Needs human verification**.
+- Android platform foundation (Phase 7, T7.1; ADR-0003 follow-up resolution): a
+  `dataSync` foreground service with the 6 h/24 h budget (`onTimeout` pauses
+  transfers and releases locks), low-importance `swarm_downloads` notification
+  with localized structured text, Pause/Resume/Stop service actions, and 5 s
+  throttling for speed-only updates; a `ConnectivityManager.NetworkCallback`
+  cache feeding the fail-closed Wi-Fi-only policy; partial wake and Wi-Fi locks
+  held only while work is active, unpaused, and unrestricted; an Android
+  Keystore `SecretStore` implementation (AES-256-GCM, key name as AAD,
+  app-private preferences, no plaintext fallback); app-specific external
+  storage with fallback to app-private internal storage; runtime permission
+  aliases and serialized `POST_NOTIFICATIONS`/`ACCESS_LOCAL_NETWORK` requests;
+  deferred Android bootstrap with logcat error reporting (stable tokens, never
+  secrets or paths); and the `swarm-core` mobile transfer gate persisted as
+  `settings.mobile.v1` (Wi-Fi-only and battery-aware toggles default off;
+  battery blocker below 20%/saver/unknown unless charging; 256 MiB low-storage
+  floor always enforced). Adds three IPC commands (`settings_set_mobile`,
+  `mobile_status`, `mobile_request_permission`; 72 total), Settings -> Mobile
+  with live status, blockers, and permission prompts, desktop unsupported
+  status/mock parity, and core/IPC/controller/UI tests. User-initiated
+  `JobScheduler` jobs were evaluated and rejected for transfer work in v0.2
+  (no ongoing foreground notification/actions and no continuous seeding).
+  Verified by host Rust/UI checks and an x86_64 debug APK build; on-device
+  foreground service, permissions, locks, Keystore, storage fallback, and 6 h
+  timeout remain **Needs human verification** (emulator smoke tests in T7.3;
+  MediaStore/SAF export remains a follow-up before mobile public release).
 - Signed, user-switchable updates (Phase 6, T6.3; ADR-0023): Settings -> Update
   with an off-by-default enable switch, stable/beta release channels (no
   channel fallback), Check for updates, Download and install, Cancel, progress
@@ -292,6 +445,45 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
 
 ### Fixed
 
+- Phase 7 CI stabilization for runs `53097870092` (pull_request) and
+  `53097866431` (push) on `e3329c0`: `Cargo.lock` now resolves `zbus` 5.19.3
+  and 6.12.0 (with matching `zbus_macros` and `zbus_utils`) for
+  RUSTSEC-2026-0752 / GHSA-jpqc-cvpm-8cx4, a D-Bus service deadlock published
+  2027-01-01 that failed `cargo deny check` on all three `check` platforms;
+  `cargo deny check` and `cargo audit` pass, and
+  `docs/licenses/THIRD-PARTY-NOTICES.txt` was regenerated for the new zbus
+  versions. The global reduced-motion rule in
+  `packages/ui/src/lib/styles/base.css` now disables transitions
+  (`transition: none !important`) instead of setting only
+  `transition-duration: 0.01ms` on every element; with the initial
+  `transition-property: all`, the old rule started real transitions on every
+  property change, including inherited `font-size`, so the 200% text-scale
+  Playwright check could read the 16px start value before the next frame
+  instead of 32px and fail the `gallery` job. Fifty fresh-cache Chromium page
+  runs and all 51 Chromium e2e tests passed locally; CI re-verification is
+  pending at commit time.
+- Phase 7 CI stabilization follow-up (CI run `53094838121` on `48210cb`):
+  `swarm-core`'s `phase3_e2e` lifecycle test now sets
+  `MobileConditions::unrestricted()` after both core starts, matching the
+  other non-mobile test harnesses now that default conditions fail closed on
+  unknown storage; without it the download stayed paused until timeout on all
+  three `check` platforms. `scripts/android-smoke.mjs` now waits after HOME
+  until the backgrounded `MainActivity` record reports `haveState=true`, a
+  non-null `icicle` bundle and `state=STOPPED` before `kill -9`, so
+  ActivityManager keeps the task across process death instead of force-removing
+  it as "app died, no saved state" and relaunching into a new task. Two
+  consecutive local emulator smoke runs passed; CI re-verification is pending
+  at commit time.
+- Phase 7 CI stabilization after fail-closed low-storage startup and the first
+  emulator smoke run: `swarm-cli` now sets
+  `MobileConditions::unrestricted()` after starting the core in both the
+  persistent CLI and the `scenario` harness, so desktop CLI transfers are not
+  held paused by the core's fail-closed unknown-storage gate; and
+  `scripts/android-smoke.mjs` waits for ActivityManager to finish handling
+  `dev.swarm.client` process death (its process record is removed) before
+  relaunching, closing a race where a launch issued during death cleanup
+  started a process with no resumed activity. Local `scenario` tests passed;
+  CI verification is pending at commit time.
 - `MagnetLink::to_uri()` now emits the canonical percent-encoded
   `magnet:?xt=urn%3Atbih%3A<hash>` form instead of the non-canonical
   unescaped URN, matching the round-trip parser contract and external-source

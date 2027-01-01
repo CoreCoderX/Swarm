@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type {
   EventEnvelope,
@@ -23,8 +23,12 @@ import {
   cancelUpdate,
   checkForUpdate,
   downloadAndInstallUpdate,
+  exitApp,
   formatError,
   getAppPlatform,
+  getDynamicColor,
+  getMobileStatus,
+  getSafeAreaInsets,
   getUpdateStatus,
   playbackClose,
   playbackControl,
@@ -34,10 +38,13 @@ import {
   playbackReport,
   playbackState,
   playbackSurface,
+  requestMobilePermission,
   runSampleRoundtrip,
   setDesktopLabels,
   setDesktopSettings,
+  setMobileSettings,
   setUpdateSettings,
+  subscribeAndroidBackButton,
   subscribeExternalSources,
   subscribePlayback,
   subscribeUpdate,
@@ -448,6 +455,91 @@ describe("desktop IPC wrappers", () => {
     expect(calls[0]).toEqual({ cmd: "settings_set_desktop", payload: { desktop } });
     expect(calls[1]?.cmd).toBe("app_platform");
     expect(calls[2]).toEqual({ cmd: "desktop_set_labels", payload: { labels } });
+  });
+
+  test("forwards mobile settings, status, and permission commands", async () => {
+    const settings = {
+      mobile: { wifiOnly: true, batteryAware: false },
+    } as unknown as SettingsDto_Serialize;
+    const status = { supported: false } as unknown as Record<string, unknown>;
+    const insets = { top: 24, right: 0, bottom: 16, left: 0 };
+    const dynamicColor = { available: false, light: null, dark: null };
+    const calls: Array<{ cmd: string; payload: unknown }> = [];
+    mockIPC((cmd, payload) => {
+      calls.push({ cmd, payload });
+      switch (cmd) {
+        case "settings_set_mobile":
+          return settings;
+        case "mobile_status":
+          return status;
+        case "mobile_request_permission":
+          return status;
+        case "mobile_safe_area_insets":
+          return insets;
+        case "mobile_dynamic_color":
+          return dynamicColor;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    const mobile = { wifiOnly: true, batteryAware: false };
+    await expect(setMobileSettings(mobile)).resolves.toBe(settings);
+    await expect(getMobileStatus()).resolves.toBe(status);
+    await expect(requestMobilePermission("local_network")).resolves.toBe(status);
+    await expect(getSafeAreaInsets()).resolves.toBe(insets);
+    await expect(getDynamicColor()).resolves.toBe(dynamicColor);
+
+    expect(calls).toHaveLength(5);
+    expect(calls[0]).toEqual({ cmd: "settings_set_mobile", payload: { mobile } });
+    expect(calls[1]?.cmd).toBe("mobile_status");
+    expect(calls[2]).toEqual({
+      cmd: "mobile_request_permission",
+      payload: { permission: "local_network" },
+    });
+    expect(calls[3]?.cmd).toBe("mobile_safe_area_insets");
+    expect(calls[4]?.cmd).toBe("mobile_dynamic_color");
+  });
+
+  test("subscribes to Android back presses and exits through the app plugin", async () => {
+    const calls: Array<{ cmd: string; payload: Record<string, unknown> }> = [];
+    let channelId = -1;
+    mockIPC((cmd, payload) => {
+      const body = (payload ?? {}) as Record<string, unknown>;
+      calls.push({ cmd, payload: body });
+      switch (cmd) {
+        case "plugin:app|register_listener": {
+          if (!(body["handler"] instanceof Channel)) {
+            throw new Error("handler is not a Channel");
+          }
+          channelId = body["handler"].id;
+          return null;
+        }
+        case "plugin:app|remove_listener":
+        case "plugin:app|exit":
+          return null;
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+
+    const onBack = vi.fn();
+    const unregister = await subscribeAndroidBackButton(onBack);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.cmd).toBe("plugin:app|register_listener");
+    expect(calls[0]?.payload["event"]).toBe("back-button");
+
+    deliver(channelId, 0, { canGoBack: false });
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    await unregister();
+    expect(calls[1]).toEqual({
+      cmd: "plugin:app|remove_listener",
+      payload: { event: "back-button", channelId },
+    });
+
+    await expect(exitApp()).resolves.toBeUndefined();
+    expect(calls[2]).toEqual({ cmd: "plugin:app|exit", payload: { code: 0 } });
   });
 
   test("subscribes to the update stream and forwards update commands", async () => {

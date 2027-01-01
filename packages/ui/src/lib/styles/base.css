@@ -7,6 +7,20 @@
   box-sizing: border-box;
 }
 
+/* Safe-area contract for edge-to-edge windows.
+   On Android the webview draws behind the system bars and display cutout. The
+   native shell bridge writes `--swarm-native-inset-*` from the measured window
+   insets, while browsers with `viewport-fit=cover` may report
+   `env(safe-area-inset-*)`. Taking the maximum avoids padding twice when both
+   sources describe the same bars; unset variables fall back to 0px so the
+   values stay valid on desktop. */
+:root {
+  --swarm-safe-top: max(env(safe-area-inset-top, 0px), var(--swarm-native-inset-top, 0px));
+  --swarm-safe-right: max(env(safe-area-inset-right, 0px), var(--swarm-native-inset-right, 0px));
+  --swarm-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--swarm-native-inset-bottom, 0px));
+  --swarm-safe-left: max(env(safe-area-inset-left, 0px), var(--swarm-native-inset-left, 0px));
+}
+
 html {
   font-family: var(--md-sys-typescale-font);
   -webkit-text-size-adjust: 100%;
@@ -273,14 +287,18 @@ body {
   border: 0;
 }
 
-/* Global reduced-motion safety net; JS-driven renderers check the media query too. */
+/* Global reduced-motion safety net; JS-driven renderers check the media query too.
+   Transitions are disabled outright rather than given a 0.01ms duration: setting
+   only transition-duration on `*` combines with the initial transition-property
+   (`all`) and starts a real transition on every property change (including
+   inherited font-size and color), which makes computed styles lag one frame. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

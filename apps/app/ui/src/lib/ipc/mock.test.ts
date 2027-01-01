@@ -14,17 +14,22 @@ import {
   downloadSearchResult,
   formatError,
   getAppPlatform,
+  getDynamicColor,
+  getMobileStatus,
+  getSafeAreaInsets,
   getSearchProviders,
   getSettings,
   getUpdateStatus,
   listTorrents,
   pauseTorrent,
   removeTorrent,
+  requestMobilePermission,
   runSampleRoundtrip,
   runSearch,
   setCoreViewport,
   setDesktopLabels,
   setDesktopSettings,
+  setMobileSettings,
   setNetworkSettings,
   setProwlarrKey,
   setSearchSettings,
@@ -507,6 +512,67 @@ describe("dev mock IPC", () => {
       payload: { type: "snapshot", pending: [] },
     });
     subscription.close();
+  });
+
+  test("mobile settings, status, and permission failures mirror the shell", async () => {
+    const settings = await getSettings();
+    expect(settings.mobile).toEqual({ wifiOnly: false, batteryAware: false });
+
+    const updated = await setMobileSettings({ wifiOnly: true, batteryAware: true });
+    expect(updated.mobile).toEqual({ wifiOnly: true, batteryAware: true });
+    expect((await getSettings()).mobile).toEqual({ wifiOnly: true, batteryAware: true });
+    await expect(
+      invoke("settings_set_mobile", { mobile: { wifiOnly: true } }),
+    ).resolves.toMatchObject({
+      mobile: { wifiOnly: true, batteryAware: false },
+    });
+    await expect(
+      invoke("settings_set_mobile", { mobile: { wifiOnly: "yes", batteryAware: false } }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "wifi_only", rule: "invalid" },
+    });
+    await expect(
+      invoke("settings_set_mobile", { mobile: { wifiOnly: false, batteryAware: "yes" } }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "battery_aware", rule: "invalid" },
+    });
+
+    await expect(getMobileStatus()).resolves.toEqual({
+      supported: false,
+      blockers: [],
+      network: { connected: false, metered: false, transport: "none" },
+      battery: { percent: null, charging: false, saver: false, deviceIdle: false },
+      storage: { availableBytes: null, low: false, thresholdBytes: 256 * 1024 * 1024 },
+      permissions: { notifications: "unknown", localNetwork: "unknown" },
+      foreground: {
+        running: false,
+        paused: false,
+        lastAction: "none",
+        timedOut: false,
+        lastStartError: "",
+      },
+    });
+
+    await expect(getSafeAreaInsets()).resolves.toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    await expect(getDynamicColor()).resolves.toEqual({
+      available: false,
+      light: null,
+      dark: null,
+    });
+
+    await expect(requestMobilePermission("notifications")).rejects.toMatchObject({
+      code: "mobile_unsupported",
+      message_key: "error.mobile.unsupported",
+      details: { rule: "not_android" },
+    });
+    await expect(
+      invoke("mobile_request_permission", { permission: "camera" }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      details: { field: "permission", rule: "invalid" },
+    });
   });
 
   test("update settings and fail-closed status mirror the shell", async () => {
