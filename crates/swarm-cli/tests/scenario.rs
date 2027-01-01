@@ -44,7 +44,9 @@ fn help_succeeds_and_usage_errors_exit_with_code_two() {
         .expect("run swarm-cli --help");
     assert!(help.status.success(), "help exits 0: {:?}", help.status);
     let text = String::from_utf8_lossy(&help.stdout);
-    for expected in ["add", "list", "stats", "pause", "limits", "scenario"] {
+    for expected in [
+        "add", "list", "stats", "pause", "limits", "scenario", "soak",
+    ] {
         assert!(text.contains(expected), "help missing {expected}:\n{text}");
     }
     assert_eq!(help.stderr.len(), 0, "help wrote to stderr");

@@ -12,9 +12,10 @@ publish = false
 default = []
 # Enables the in-process seeding, loopback tracker, torrent creation and
 # deterministic data helpers used by integration tests and the CLI scenario.
-testing = ["dep:sha2"]
+testing = ["dep:anyhow", "dep:sha2"]
 
 [dependencies]
+anyhow = { version = "1", optional = true }
 async-trait = "0.1"
 bytes = "1"
 librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls", "http-api-client"] }

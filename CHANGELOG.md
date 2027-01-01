@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Soak and chaos harness (Phase 9, T9.3, ADR-0026): added `swarm-cli soak`
+  (default 72 h, 120 torrents; `--duration`, `--torrents`, optional
+  `--workspace`) and internal `swarm-cli soak-worker`, driving the real core,
+  engine, SQLite store, loopback tracker, and multi-torrent seeder. The
+  supervisor kills the worker process (`Child::kill`: SIGKILL on Unix,
+  `TerminateProcess` on Windows), stops and restores the seeder while clearing
+  tracker peers, drains the final downloads, and verifies every file by
+  SHA-256; the worker injects `StorageFull` write faults through a test-only
+  faulting storage factory, rotates `Core` clock offsets (`+37 min`, `-11 h`,
+  `+26 h`, `-45 min`, `-2 days`, `+5 min`, `0`), and runs pause/resume and
+  remove/re-add churn. Added test-only `EngineConfig::force_tracker_interval`,
+  `LibrqbitEngine::start_with_write_fault`, `WriteFault`, and
+  `TestSeeder::start_many`. Fixed failed-torrent recovery: engine pause is now
+  a no-op for backend `Error` torrents, and core resume/force-start/resume-all
+  re-initialize engine-failed torrents. Added `just soak` (short 15 s / 4
+  torrent default; `just soak 259200 120` for the full run),
+  `docs/runbooks/soak.md`, unit tests for plan scaling, clock shifts, and
+  manifest/status parsing, engine `soak_faults` tests, and a 15 s / 4 torrent
+  integration test asserting every fault class and exact kill/flap counts.
+  The short run, package/core/engine tests, and clippy passed locally on
+  Windows; the full 72-hour / 120-torrent run (expected 35 kills and 35 flaps)
+  has not been executed and remains **Needs human verification**.
 - Security hardening (Phase 9, T9.1 - security review, ADR-0025): tightened
   Tauri least privilege to zero desktop ACL permissions (`default.json`
   `permissions: []`) and an Android-only `android-back` capability granting

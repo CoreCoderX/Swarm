@@ -24,8 +24,13 @@
 > review (ADR-0025) tightened capabilities and CSP, added the `xtask policy`
 > and `pnpm-audit` gates to `just check`, expanded fuzzing to all nine
 > `AGENTS.md` §5.3 targets with a nightly one-hour-per-target workflow, and
-> re-validated dependencies (see §22). The Phase 9 gate remains Pending and the
-> nightly fuzz runs remain **Needs human verification**. Still **Needs human verification** from earlier phases: macOS /
+> re-validated dependencies (see §22). T9.3 (ADR-0026) added the
+> `swarm-cli soak`/`soak-worker` soak/chaos harness with a 15 s / 4 torrent
+> verification run in package tests, test-only disk-write fault and tracker
+> refresh seams, and core/engine recovery fixes; the full 72 h / 120 torrent
+> run has not been executed (see §23). The Phase 9 gate remains Pending and the
+> nightly fuzz runs and full soak run remain **Needs human verification**.
+> Still **Needs human verification** from earlier phases: macOS /
 > Linux runtime and installers/Flatpak, physical Android devices, API 37
 > `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
 > screen-reader passes, live Prowlarr/Torznab, signed updater keys/endpoints
@@ -54,13 +59,13 @@
 | Path                  | Kind | Responsibility                                                                                                                                                                                                                                        | Phase 0 state                                                                                                                                                                                                                                                                 |
 | --------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                                                  | present: T1.1                                                                                                                                                                                                                                                                 |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness                              | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                                                                                                                            |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness                              | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment), T9.3 write-fault injection and multi-torrent test seeder (`testing` feature; ADR-0026)                                                                    |
 | `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                                                  | present: T4.1, T4.2, T4.5; `fuzzing` feature exposes pure parser wrappers (T9.1)                                                                                                                                                                                              |
 | `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020)                     | present: T5.1, T5.2, T5.3–T5.6; `fuzzing` feature exposes the Range parser wrapper (T9.1)                                                                                                                                                                                     |
 | `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                                     | present: T1.3                                                                                                                                                                                                                                                                 |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, mobile transfer gate, startup/shutdown                                          | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016), T7.1 mobile gate (ADR-0003)                                                                                                                           |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, mobile transfer gate, startup/shutdown                                          | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016), T7.1 mobile gate (ADR-0003), T9.3 failed-engine resume recovery (ADR-0026)                                                                            |
 | `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                                                | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs, Phase 6 desktop/settings/update DTOs, T7.1 mobile DTOs/error rules                                                                          |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                                           | present: T1.5                                                                                                                                                                                                                                                                 |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`, and `soak`/`soak-worker` chaos harness                                                                                   | present: T1.5, T9.3 soak/chaos harness (ADR-0026)                                                                                                                                                                                                                             |
 | `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop/updater/mobile seams), command forwarding, binding export                                             | present: Phase 4–6 commands incl. search/key/connection, 9 playback commands, 4 desktop/integration commands, `third_party_notices`, 6 update commands, 3 T7.1 mobile commands (72 total), deferred Android bootstrap, `core_subscribe`, graceful shutdown, `export_bindings` |
 | `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                                                 | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings (incl. T7.1 Mobile section) and player screens, shell, gallery, Vitest/Playwright                                                                                                             |
 | `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                                              | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                                                                           |
@@ -501,6 +506,11 @@ ADR-0019, and ADR-0020.
   loopback scenario, `--help`/usage exit codes, and persistence of `limits`
   across separate invocations, with unit tests in `src/main.rs` covering
   argument parsing, path validation, and display sanitization.
+- `swarm-cli soak` and the internal `swarm-cli soak-worker` command implement
+  the T9.3 soak/chaos harness (§23, ADR-0026, `docs/runbooks/soak.md`). The
+  short 15 s / 4 torrent verification run is covered by
+  `crates/swarm-cli/tests/soak.rs`; its plan/clock/manifest/status logic has
+  unit tests in `src/soak.rs`.
 
 ## 10. UI design system and component gallery (T2.1/T2.2, ADR-0008, ADR-0010)
 
@@ -1872,3 +1882,103 @@ this section. Local gates passed: `cargo test` for `xtask`, `swarm-search`
 runs of `nightly-fuzz.yml` (first full one-hour-per-target run) and CI for the
 T9.1 commit; T9.2/T9.4 remain Blocked on T7.5 and the Phase 9 gate remains
 Pending.
+
+## 23. Phase 9 soak and chaos T9.3 (ADR-0026)
+
+### 23.1 Harness architecture
+
+- **Supervisor (`swarm-cli soak`):** defaults to 259,200 s (72 h) and 120
+  torrents. `--duration` accepts 10-604,800 s, `--torrents` accepts 1-500, and
+  optional `--workspace DIR` selects an empty/nonexistent directory preserved
+  for inspection; otherwise a temporary workspace is removed on exit. The
+  supervisor generates `soak-0000`... torrents (two files per torrent:
+  `data.bin` 96 KiB plus `nested/extra.bin` 32 KiB, 8 KiB pieces, deterministic
+  pattern bytes), writes `manifest.txt`, creates `torrents/<hex>.torrent` and
+  `seed/<name>/...`, starts a loopback `TestServer` tracker on
+  `/announce/soak`, hosts every torrent in one `TestSeeder::start_many`
+  session with upload capped at `clamp(total_bytes * 3 / duration, 64 KiB/s,
+4 MiB/s)`, and spawns the worker child with `std::env::current_exe()
+soak-worker --workspace DIR` and inherited stdio. Plan intervals scale from
+  the duration and clamp to the full-run schedule below.
+- **Worker (`swarm-cli soak-worker`):** internal child process that opens
+  `SqliteStore` at `state/swarm.sqlite3`, a loopback-only `EngineConfig`
+  (`127.0.0.1:0`, `TcpOnly`, trackers on, DHT/UPnP/local discovery off,
+  unlimited rate limits, downloads at `state/downloads`, engine persistence at
+  `state/engine`), `LibrqbitEngine::start_with_write_fault`, `Core` with
+  default options (background sampling enabled) and unrestricted mobile
+  transfer conditions. A `ChaosClock` wraps `SystemClock` with an atomic
+  millisecond offset; its epoch time is floored at 0 and local time wraps by
+  weekday/minute-of-week modulo seven days.
+- **Status and recovery:** the worker writes `status.txt` via `status.tmp` +
+  replace every tick and logs tagged lifecycle/fault lines to stdout. Startup
+  recovery calls `Core::list`, resumes persisted `Paused` and `Failed`
+  torrents (counting resumes/disk recoveries), and re-adds manifest torrents
+  missing from the core (covering a kill between churn remove and re-add).
+  `EngineConfig` gains a test-only `force_tracker_interval` applied to
+  librqbit `AddTorrentOptions`, so each added torrent re-announces at
+  `tracker_refresh` and rediscover peers after a flap. The engine treats
+  pausing a torrent in backend `Error` state as a no-op so queue bookkeeping
+  can release its slot; `Core::resume`, `force_start`, and `resume_all`
+  re-initialize engine-failed torrents before queue reconciliation so explicit
+  recovery actually clears librqbit's error state.
+
+### 23.2 Fault schedule
+
+| Fault         | Plan derivation                                                         | Short (15 s, 4)                | Full (72 h, 120)                 | Implementation                                                                                                                                                                                                                                                                              |
+| ------------- | ----------------------------------------------------------------------- | ------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kill -9       | `clamp(D/8, 8 s, 2 h)`                                                  | 8 s, 1 expected                | 2 h, 35 expected                 | Supervisor reads/accumulates the last status counters, calls `Child::kill` (SIGKILL on Unix, `TerminateProcess` on Windows), waits, clears `status.txt`, respawns worker; `restarts == kills`.                                                                                              |
+| Network flap  | every `clamp(D/10, 4 s, 2 h)`, down `clamp(flap_every/4, 300 ms, 20 s)` | every 4 s down 1 s, 3 expected | every 2 h down 20 s, 35 expected | Stops seeder session and sets tracker peers to empty; after down starts new seeder and updates tracker peers. Tracker stays reachable (avoids librqbit's 10 s error backoff).                                                                                                               |
+| Disk-full     | every `clamp(D/12, 5 s, 3 h)`, hold `clamp(disk_every/5, 600 ms, 10 s)` | every 5 s held 1 s             | every 3 h held 10 s              | Test-only `WriteFault` makes faulting storage return `ErrorKind::StorageFull` on `pwrite_all`/`pwrite_all_vectored`; injects after ensuring an active writer (churns a completed torrent if all complete), counts `Failed` torrents seen, clears and resumes failed torrents.               |
+| Clock changes | every `clamp(D/20, 2 s, 1 h)`                                           | every 2 s                      | every 1 h                        | `ChaosClock` offsets rotate `+37 min`, `-11 h`, `+26 h`, `-45 min`, `-2 days`, `+5 min`, `0`.                                                                                                                                                                                               |
+| Pause/resume  | every `clamp(D/30, 1 s, 15 min)`                                        | every 1 s                      | every 15 min                     | Alternates pausing an active torrent and resuming a chaos-paused torrent.                                                                                                                                                                                                                   |
+| Churn         | every `clamp(D/12, 2 s, 30 min)`                                        | every 2 s                      | every 30 min                     | Removes a completed non-paused torrent with file deletion and re-adds from manifest `torrents/<hash>.torrent` with explicit output folder.                                                                                                                                                  |
+| Drain         | `drain_timeout = clamp(D/2, 15 s, 30 min)`                              | 15 s                           | 30 min                           | After duration, supervisor restores seeder if down and writes `drain`; worker clears fault, resets clock offset, resumes paused/failed torrents, waits until all torrents complete and not paused/failed, writes `phase=done` and exits 0; timeout writes `drain_timeout` status and fails. |
+
+### 23.3 Verification and pass criteria
+
+- After drain the supervisor requires child exit success, `phase=done`, and
+  `managed == complete == N`; it verifies every file (`data.bin` and
+  `nested/extra.bin` per torrent) by SHA-256 against the seed files and prints
+  `soak: verified torrents=N files=2N mismatches=0`.
+- Criteria: `kills >= expected_kills` (`floor((duration-1 ms)/kill_every)`),
+  `flaps >= expected_flaps`, and each cumulative worker counter
+  (`disk_faults`, `disk_failures`, `disk_recoveries`, `clock_jumps`, `pauses`,
+  `resumes`, `churn_cycles`) at least 1. Only then does it print `soak: stats
+kills=.. restarts=.. flaps=.. ...` and `soak: PASS` and exit 0; errors use
+  stable `soak failed during <stage> (<kind>)` tokens. Counters are summed from
+  the last persisted worker status before each kill plus the final worker's
+  counters, so they are conservative lower bounds if a kill lands after an
+  event but before status persistence.
+- **Short verification:** `crates/swarm-cli/tests/soak.rs` runs the 15 s /
+  4 torrent scenario end to end and asserts `soak: PASS`, verified 4 torrents /
+  8 files, kill/restart/flap/drain markers, exact `kills=1` and `flaps=3`, and
+  every counter above >= 1. `src/soak.rs` unit tests cover plan scaling,
+  clock shifts, manifest round-trip/rejection, and status round-trip/corruption.
+  `crates/swarm-engine/tests/soak_faults.rs` covers multi-torrent seeding and
+  disk-write fault failure/pause no-op/resume recovery; the extended `core`
+  stats-failure resume test covers explicit resume, force-start, and
+  resume-all clearing engine-failed torrents.
+- **Full run:** `cargo run --release -p swarm-cli -j 2 -- soak --duration
+259200 --torrents 120 --workspace <empty absolute dir>` (or `just soak
+259200 120`). Full plan: kills/flaps every 2 h (35 each), flaps down 20 s,
+  disk faults every 3 h for 10 s, clock jumps every 1 h, pause/resume every
+  15 min, churn every 30 min, tracker refresh 30 s, drain timeout 30 min,
+  upload 64 KiB/s. See `docs/runbooks/soak.md`.
+- **Honesty boundaries:** disk-full is an injected `StorageFull` error at the
+  storage wrapper (not a filled host volume); network flap stops the seeder and
+  empties tracker peers (not an OS NIC/firewall change); clock jumps affect
+  `Core`'s `Clock` (not the OS clock); kills terminate the worker child process
+  (not host power loss).
+
+### 23.4 T9.3 status
+
+Implemented with tests, ADR-0026, runbook, and this section. Local verification
+on 2027-01-01 (Windows): `cargo test -p swarm-cli -j 2` (10 unit, 3 scenario,
+1 short-soak test pass); manual 15 s / 4 torrent run printed verified 4
+torrents / 8 files and `soak: PASS`; `cargo test -p swarm-core --lib -j 2`
+(105 pass); `cargo test -p swarm-engine --all-features -j 2` (all pass);
+clippy `-D warnings` on `swarm-cli`, `swarm-core`, and `swarm-engine` (default
+and all features); `cargo check -p swarm-app --lib -j 2`. **Needs human
+verification:** the full 72-hour / 120-torrent soak (and its 35 expected kills
+and flaps) has not been executed; CI on the T9.3 commit is pending. The Phase 9
+gate remains Pending; T9.2/T9.4 remain Blocked on T7.5.

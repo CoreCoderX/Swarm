@@ -18,6 +18,8 @@
 
 #![forbid(unsafe_code)]
 
+mod soak;
+
 use std::env;
 use std::fmt;
 use std::io::{self, Write as _};
@@ -66,6 +68,10 @@ COMMANDS:
          [--download-bps <N>] [--upload-bps <N>]
                   Show or update queue limits and normal speed limits
   scenario        Run the loopback add-and-complete acceptance scenario
+  soak [--duration <SECS>] [--torrents <N>] [--workspace <DIR>]
+                  Run the soak/chaos harness (default: 259200s, 120 torrents)
+  soak-worker --workspace <DIR>
+                  Internal worker process spawned by `soak`
 
 EXIT CODES:
   0 success, 1 runtime failure, 2 usage error";
@@ -107,6 +113,11 @@ enum CliError {
         stage: &'static str,
         kind: &'static str,
     },
+    #[error("soak failed during {stage} ({kind})")]
+    Soak {
+        stage: &'static str,
+        kind: &'static str,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +145,14 @@ enum Command {
         upload_bps: Option<u64>,
     },
     Scenario,
+    Soak {
+        duration_secs: u64,
+        torrents: usize,
+        workspace: Option<PathBuf>,
+    },
+    SoakWorker {
+        workspace: PathBuf,
+    },
 }
 
 struct Invocation {
@@ -167,6 +186,12 @@ async fn run() -> Result<(), CliError> {
         Parsed::Help => write_line(format_args!("{USAGE}")),
         Parsed::Run(Invocation { state, command }) => match command {
             Command::Scenario => run_scenario().await,
+            Command::Soak {
+                duration_secs,
+                torrents,
+                workspace,
+            } => soak::run_soak(duration_secs, torrents, workspace).await,
+            Command::SoakWorker { workspace } => soak::run_soak_worker(workspace).await,
             other => run_command(state, other).await,
         },
     }
@@ -225,6 +250,8 @@ fn parse_command(word: &str, args: &mut impl Iterator<Item = String>) -> Result<
             expect_no_args(args)?;
             Ok(Command::Scenario)
         }
+        "soak" => parse_soak(args),
+        "soak-worker" => parse_soak_worker(args),
         _ => Err(CliError::Usage("unknown command; run --help")),
     }
 }
@@ -341,6 +368,75 @@ fn parse_limits(args: &mut impl Iterator<Item = String>) -> Result<Command, CliE
         download_bps,
         upload_bps,
     })
+}
+
+fn parse_soak(args: &mut impl Iterator<Item = String>) -> Result<Command, CliError> {
+    let mut duration: Option<u64> = None;
+    let mut torrents: Option<usize> = None;
+    let mut workspace: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--duration" => {
+                let value = next_value(args, "--duration")?;
+                let parsed = parse_number::<u64>(&value, "--duration")?;
+                set_once(&mut duration, parsed, "--duration")?;
+            }
+            "--torrents" => {
+                let value = next_value(args, "--torrents")?;
+                let parsed = parse_number::<usize>(&value, "--torrents")?;
+                set_once(&mut torrents, parsed, "--torrents")?;
+            }
+            "--workspace" => {
+                let value = next_value(args, "--workspace")?;
+                set_once(&mut workspace, PathBuf::from(value), "--workspace")?;
+            }
+            _ if arg.starts_with('-') => {
+                return Err(CliError::Usage("unknown option for soak; run --help"));
+            }
+            _ => return Err(CliError::Usage("soak takes no positional arguments")),
+        }
+    }
+    let duration_secs = duration.unwrap_or(soak::DEFAULT_SOAK_DURATION_SECS);
+    if !(soak::MIN_SOAK_DURATION_SECS..=soak::MAX_SOAK_DURATION_SECS).contains(&duration_secs) {
+        return Err(CliError::InvalidInput {
+            field: "duration",
+            rule: "out_of_range",
+        });
+    }
+    let torrents = torrents.unwrap_or(soak::DEFAULT_SOAK_TORRENTS);
+    if !(1..=soak::MAX_SOAK_TORRENTS).contains(&torrents) {
+        return Err(CliError::InvalidInput {
+            field: "torrents",
+            rule: "out_of_range",
+        });
+    }
+    Ok(Command::Soak {
+        duration_secs,
+        torrents,
+        workspace,
+    })
+}
+
+fn parse_soak_worker(args: &mut impl Iterator<Item = String>) -> Result<Command, CliError> {
+    let mut workspace: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--workspace" => {
+                let value = next_value(args, "--workspace")?;
+                set_once(&mut workspace, PathBuf::from(value), "--workspace")?;
+            }
+            _ if arg.starts_with('-') => {
+                return Err(CliError::Usage(
+                    "unknown option for soak-worker; run --help",
+                ));
+            }
+            _ => return Err(CliError::Usage("soak-worker takes no positional arguments")),
+        }
+    }
+    let Some(workspace) = workspace else {
+        return Err(CliError::Usage("soak-worker requires --workspace"));
+    };
+    Ok(Command::SoakWorker { workspace })
 }
 
 fn set_once<T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(), CliError> {
@@ -576,6 +672,9 @@ async fn execute(core: &Core, command: Command) -> Result<(), CliError> {
             upload_bps,
         } => apply_limits(core, max_downloads, max_seeds, download_bps, upload_bps).await,
         Command::Scenario => Err(CliError::Usage("scenario takes no state directory")),
+        Command::Soak { .. } | Command::SoakWorker { .. } => Err(CliError::Usage(
+            "soak commands manage their own state directory",
+        )),
     }
 }
 
@@ -657,8 +756,8 @@ impl Drop for TempWorkspace {
     }
 }
 
-fn scenario_error(stage: &'static str, error: &TestingError) -> CliError {
-    let kind = match error {
+fn testing_error_kind(error: &TestingError) -> &'static str {
+    match error {
         TestingError::Io { .. } => "io",
         TestingError::Server { .. } => "server",
         TestingError::LockPoisoned { .. } => "lock",
@@ -669,8 +768,14 @@ fn scenario_error(stage: &'static str, error: &TestingError) -> CliError {
         TestingError::InvalidInput { .. } => "input",
         TestingError::HashMismatch { .. } => "hash",
         _ => "other",
-    };
-    CliError::Scenario { stage, kind }
+    }
+}
+
+fn scenario_error(stage: &'static str, error: &TestingError) -> CliError {
+    CliError::Scenario {
+        stage,
+        kind: testing_error_kind(error),
+    }
 }
 
 async fn run_scenario() -> Result<(), CliError> {
@@ -1052,6 +1157,85 @@ mod tests {
             parse(&["limits", "--bogus"]),
             Err(CliError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn parses_soak_and_worker_commands() {
+        let Some(Parsed::Run(invocation)) = parse(&["soak"]).ok() else {
+            panic!("soak defaults should parse");
+        };
+        assert_eq!(
+            invocation.command,
+            Command::Soak {
+                duration_secs: soak::DEFAULT_SOAK_DURATION_SECS,
+                torrents: soak::DEFAULT_SOAK_TORRENTS,
+                workspace: None,
+            }
+        );
+        let Some(Parsed::Run(invocation)) = parse(&[
+            "soak",
+            "--duration",
+            "15",
+            "--torrents",
+            "4",
+            "--workspace",
+            "soak-out",
+        ])
+        .ok() else {
+            panic!("soak options should parse");
+        };
+        assert_eq!(
+            invocation.command,
+            Command::Soak {
+                duration_secs: 15,
+                torrents: 4,
+                workspace: Some(PathBuf::from("soak-out")),
+            }
+        );
+        assert!(matches!(
+            parse(&["soak", "--duration", "9"]),
+            Err(CliError::InvalidInput {
+                field: "duration",
+                rule: "out_of_range"
+            })
+        ));
+        assert!(matches!(
+            parse(&["soak", "--torrents", "0"]),
+            Err(CliError::InvalidInput {
+                field: "torrents",
+                rule: "out_of_range"
+            })
+        ));
+        assert!(matches!(
+            parse(&["soak", "--duration", "10", "--duration", "11"]),
+            Err(CliError::InvalidInput {
+                field: "--duration",
+                rule: "duplicate"
+            })
+        ));
+        assert!(matches!(
+            parse(&["soak", "--bogus"]),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(parse(&["soak", "extra"]), Err(CliError::Usage(_))));
+        assert!(matches!(parse(&["soak-worker"]), Err(CliError::Usage(_))));
+        assert!(matches!(
+            parse(&["soak-worker", "--workspace", "dir", "--workspace", "dir2"]),
+            Err(CliError::InvalidInput {
+                field: "--workspace",
+                rule: "duplicate"
+            })
+        ));
+        let Some(Parsed::Run(invocation)) = parse(&["soak-worker", "--workspace", "dir"]).ok()
+        else {
+            panic!("soak-worker should parse");
+        };
+        assert_eq!(
+            invocation.command,
+            Command::SoakWorker {
+                workspace: PathBuf::from("dir"),
+            }
+        );
     }
 
     #[test]

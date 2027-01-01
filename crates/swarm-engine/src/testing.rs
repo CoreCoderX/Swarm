@@ -16,21 +16,26 @@
 //! All background tasks are owned, observe a [`CancellationToken`], and are
 //! joined when the owner stops.
 
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
-use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+use std::io::{self, IoSlice, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bytes::Bytes;
 use librqbit::limits::LimitsConfig;
 use librqbit::spawn_utils::BlockingSpawner;
+use librqbit::storage::filesystem::FilesystemStorageFactory;
+use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, ListenerMode,
-    ListenerOptions, ManagedTorrent, Session, SessionOptions, TorrentStatsState, create_torrent,
+    ListenerOptions, ManagedTorrent, ManagedTorrentShared, Session, SessionOptions,
+    TorrentMetadata, TorrentStatsState, create_torrent,
 };
 use sha2::{Digest, Sha256};
 use swarm_domain::{Bytes as DomainBytes, InfoHash, MagnetLink, TorrentState};
@@ -975,14 +980,158 @@ fn push_bencode_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 // ---------------------------------------------------------------------------
+// Write-fault injection (disk-full)
+// ---------------------------------------------------------------------------
+
+/// Shared switch that makes a test engine's storage factory fail writes.
+///
+/// This is compiled only with the `testing` feature and is never reachable
+/// from production builds. Toggling it on simulates a full disk at the storage
+/// boundary: librqbit treats a failed piece write as fatal, the torrent enters
+/// its error state (core-visible as `Failed`), and resuming after the switch
+/// is cleared re-runs the initial check and repairs only missing pieces.
+#[derive(Debug, Clone, Default)]
+pub struct WriteFault {
+    active: Arc<AtomicBool>,
+}
+
+impl WriteFault {
+    /// Creates an inactive write-fault switch.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Activates or clears the fault. Takes effect on the next piece write.
+    pub fn set_active(&self, active: bool) {
+        self.active.store(active, Ordering::SeqCst);
+    }
+
+    /// Returns whether piece writes currently fail.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn error() -> anyhow::Error {
+        anyhow::Error::new(io::Error::new(
+            io::ErrorKind::StorageFull,
+            "injected disk-full write fault",
+        ))
+    }
+}
+
+/// Builds a storage factory that writes through to the filesystem unless
+/// `fault` is active.
+pub(crate) fn faulting_storage_factory(fault: WriteFault) -> BoxStorageFactory {
+    FaultingStorageFactory {
+        inner: FilesystemStorageFactory::default(),
+        fault,
+    }
+    .boxed()
+}
+
+#[derive(Clone)]
+struct FaultingStorageFactory {
+    inner: FilesystemStorageFactory,
+    fault: WriteFault,
+}
+
+impl StorageFactory for FaultingStorageFactory {
+    type Storage = FaultingStorage;
+
+    fn create(
+        &self,
+        shared: &ManagedTorrentShared,
+        metadata: &TorrentMetadata,
+    ) -> anyhow::Result<Self::Storage> {
+        let inner = self.inner.create(shared, metadata)?;
+        Ok(FaultingStorage {
+            inner: Box::new(inner),
+            fault: self.fault.clone(),
+        })
+    }
+
+    fn is_type_id(&self, type_id: TypeId) -> bool {
+        // Session persistence only supports the filesystem factory; keep it
+        // recognizable through the test wrapper.
+        self.inner.is_type_id(type_id)
+    }
+
+    fn clone_box(&self) -> BoxStorageFactory {
+        self.clone().boxed()
+    }
+}
+
+struct FaultingStorage {
+    inner: Box<dyn TorrentStorage>,
+    fault: WriteFault,
+}
+
+impl TorrentStorage for FaultingStorage {
+    fn init(
+        &mut self,
+        shared: &ManagedTorrentShared,
+        metadata: &TorrentMetadata,
+    ) -> anyhow::Result<()> {
+        self.inner.init(shared, metadata)
+    }
+
+    fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
+        self.inner.pread_exact(file_id, offset, buf)
+    }
+
+    fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
+        if self.fault.is_active() {
+            return Err(WriteFault::error());
+        }
+        self.inner.pwrite_all(file_id, offset, buf)
+    }
+
+    fn pwrite_all_vectored(
+        &self,
+        file_id: usize,
+        offset: u64,
+        bufs: [IoSlice<'_>; 2],
+    ) -> anyhow::Result<usize> {
+        if self.fault.is_active() {
+            return Err(WriteFault::error());
+        }
+        self.inner.pwrite_all_vectored(file_id, offset, bufs)
+    }
+
+    fn remove_file(&self, file_id: usize, filename: &Path) -> anyhow::Result<()> {
+        self.inner.remove_file(file_id, filename)
+    }
+
+    fn remove_directory_if_empty(&self, path: &Path) -> anyhow::Result<()> {
+        self.inner.remove_directory_if_empty(path)
+    }
+
+    fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()> {
+        self.inner.ensure_file_length(file_id, length)
+    }
+
+    fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
+        Ok(Box::new(Self {
+            inner: self.inner.take()?,
+            fault: self.fault.clone(),
+        }))
+    }
+
+    // `on_piece_completed` is left to its default: the wrapped filesystem
+    // storage does not override it, so there is nothing to forward.
+}
+
+// ---------------------------------------------------------------------------
 // In-process seeder
 // ---------------------------------------------------------------------------
 
 /// In-process seeding session backed by the embedded backend.
 ///
 /// The seeder listens on loopback TCP, has DHT, trackers, and local discovery
-/// disabled, and verifies that its copy of the torrent is complete before
-/// [`TestSeeder::start`] returns.
+/// disabled, and verifies that every hosted torrent is complete before the
+/// constructor returns.
 pub struct TestSeeder {
     session: Arc<Session>,
     listen_addr: SocketAddr,
@@ -1009,10 +1158,37 @@ impl TestSeeder {
         content_dir: &Path,
         upload_bps: Option<u32>,
     ) -> Result<Self, TestingError> {
-        std::fs::create_dir_all(content_dir).map_err(|source| TestingError::Io {
-            operation: "create seeder content directory",
-            source,
-        })?;
+        Self::start_many(vec![(torrent_bytes, content_dir.to_path_buf())], upload_bps).await
+    }
+
+    /// Starts one loopback-only seeder session hosting several torrents.
+    ///
+    /// Each entry carries the serialized `.torrent` and the directory holding
+    /// that torrent's files. All torrents share one listener and the optional
+    /// aggregate upload cap, which keeps large soak swarms inexpensive. Every
+    /// hosted torrent is verified complete before returning.
+    pub async fn start_many<I, B>(entries: I, upload_bps: Option<u32>) -> Result<Self, TestingError>
+    where
+        I: IntoIterator<Item = (B, PathBuf)>,
+        B: Into<Bytes>,
+    {
+        let entries: Vec<(Bytes, PathBuf)> = entries
+            .into_iter()
+            .map(|(bytes, path)| (bytes.into(), path))
+            .collect();
+        let Some((_, first_content_dir)) = entries.first() else {
+            return Err(TestingError::InvalidInput {
+                label: "seeder entries",
+                detail: String::from("at least one torrent is required"),
+            });
+        };
+        let first_content_dir = first_content_dir.clone();
+        for (_, content_dir) in &entries {
+            std::fs::create_dir_all(content_dir).map_err(|source| TestingError::Io {
+                operation: "create seeder content directory",
+                source,
+            })?;
+        }
         let shutdown = CancellationToken::new();
         let options = SessionOptions {
             dht: None,
@@ -1032,13 +1208,14 @@ impl TestSeeder {
             cancellation_token: Some(shutdown.clone()),
             ..SessionOptions::default()
         };
-        let session = Session::new_with_opts(content_dir.to_path_buf(), options)
+        let session = Session::new_with_opts(first_content_dir, options)
             .await
             .map_err(|error| TestingError::Backend {
                 operation: "start_test_seeder",
                 message: error.to_string(),
             })?;
-        match prepare_seeder(session.clone(), torrent_bytes, content_dir, &shutdown).await {
+        let outcome = prepare_seeder_many(session.clone(), entries, &shutdown).await;
+        match outcome {
             Ok(listen_addr) => Ok(Self {
                 session,
                 listen_addr,
@@ -1074,12 +1251,26 @@ impl Drop for TestSeeder {
     }
 }
 
+async fn prepare_seeder_many(
+    session: Arc<Session>,
+    entries: Vec<(Bytes, PathBuf)>,
+    shutdown: &CancellationToken,
+) -> Result<SocketAddr, TestingError> {
+    for (torrent_bytes, content_dir) in entries {
+        prepare_seeder(session.clone(), torrent_bytes, &content_dir, shutdown).await?;
+    }
+    session.listen_addr().ok_or(TestingError::UnexpectedState {
+        label: "test seeder",
+        detail: String::from("seeder session has no listen address"),
+    })
+}
+
 async fn prepare_seeder(
     session: Arc<Session>,
     torrent_bytes: Bytes,
     content_dir: &Path,
     shutdown: &CancellationToken,
-) -> Result<SocketAddr, TestingError> {
+) -> Result<(), TestingError> {
     let output_folder = content_dir
         .to_str()
         .ok_or(TestingError::InvalidInput {
@@ -1117,10 +1308,7 @@ async fn prepare_seeder(
     };
     wait_seeder_initialized(&handle, shutdown).await?;
     wait_seeder_complete(&handle, shutdown).await?;
-    session.listen_addr().ok_or(TestingError::UnexpectedState {
-        label: "test seeder",
-        detail: String::from("seeder session has no listen address"),
-    })
+    Ok(())
 }
 
 async fn wait_seeder_initialized(

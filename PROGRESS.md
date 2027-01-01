@@ -3573,3 +3573,84 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: implement T9.3 soak/chaos harness (ADR-0026) and document full-run
   command/pass criteria.
+
+## 2027-01-01 14:15 - Phase 9 T9.3 soak and chaos harness - Needs human verification
+
+- Last job done: implemented T9.3 on `phase/9-hardening` (ADR-0026). Added
+  `swarm-cli soak` (defaults 259,200 s / 120 torrents; `--duration` 10-604,800,
+  `--torrents` 1-500, optional empty `--workspace` preserved for inspection)
+  and internal `swarm-cli soak-worker`. The supervisor generates N deterministic
+  two-file torrents (`data.bin` 96 KiB, `nested/extra.bin` 32 KiB, 8 KiB
+  pieces), writes `manifest.txt`/`torrents/<hex>.torrent`, runs a loopback
+  `TestServer` tracker plus one `TestSeeder::start_many` session with upload
+  capped at `clamp(total_bytes*3/duration, 64 KiB/s, 4 MiB/s)`, spawns the
+  worker child, kills it via `Child::kill` (SIGKILL on Unix,
+  `TerminateProcess` on Windows), flaps the swarm by stopping the seeder and
+  clearing tracker peers before restoring a fresh seeder, writes `drain`, then
+  requires exit success, `phase=done`, `managed=complete=N`, SHA-256 equality
+  for every downloaded file, expected kill/flap counts, and every worker counter
+  >= 1 before printing `soak: stats ...` and `soak: PASS`. The worker drives the
+  real loopback-only `LibrqbitEngine`, `SqliteStore`, and `Core`; injects
+  `StorageFull` piece-write faults through the new test-only `WriteFault` and
+  faulting storage factory; rotates `Core` clock offsets (`+37 min`, `-11 h`,
+  `+26 h`, `-45 min`, `-2 days`, `+5 min`, `0`); alternates pause/resume and
+  completed-torrent remove/re-add churn; and drains by clearing faults,
+  resetting the clock, and resuming paused/failed torrents. Added test-only
+  `EngineConfig::force_tracker_interval` (librqbit `AddTorrentOptions`) and
+  `TestSeeder::start_many`. Fixed two recovery defects found by the harness:
+  engine pause is now a no-op for backend `Error` torrents so the core can
+  release their slot, and `Core::resume`/`force_start`/`resume_all`
+  re-initialize engine-failed torrents before queue reconciliation. Added
+  `just soak` (short 15 s / 4 torrent default; `just soak 259200 120` for the
+  full run), unit tests (plan scaling, clock shifts, manifest/status
+  round-trip/rejection), engine `soak_faults` tests, and a 15 s / 4 torrent
+  integration test asserting exact `kills=1`/`flaps=3`, all counters > 0,
+  verified 4 torrents / 8 files, and `soak: PASS`. Documented the full 72 h
+  command, pass criteria, and simulation boundaries in
+  `docs/runbooks/soak.md`; updated ADR-0026, architecture section 23, and
+  CHANGELOG.
+- Files: `crates/swarm-cli/src/{soak.rs,main.rs}`,
+  `crates/swarm-cli/tests/{soak.rs,scenario.rs}`,
+  `crates/swarm-engine/src/{testing.rs,config.rs,engine.rs}`,
+  `crates/swarm-engine/tests/soak_faults.rs`,
+  `crates/swarm-engine/Cargo.toml`,
+  `crates/swarm-core/src/{core.rs,core_tests.rs}`, `Cargo.lock`, `justfile`,
+  `TASK.md`, `CHANGELOG.md`, `PROGRESS.md`,
+  `docs/adr/0026-soak-chaos-harness.md`, `docs/runbooks/soak.md`,
+  `docs/architecture.md`.
+- Verified: `cargo test -p swarm-cli -j 2` (10 unit + 3 scenario + 1 short-soak
+  integration test pass; soak test 18.67 s); manual
+  `cargo run -p swarm-cli -j 2 -- soak --duration 15 --torrents 4 --workspace
+  <empty>` printed `soak: verified torrents=4 files=8 mismatches=0`,
+  `soak: stats kills=1 restarts=1 flaps=3 disk_faults=2 disk_failures=6
+  disk_recoveries=4 clock_jumps=5 pauses=7 resumes=6 churn_cycles=3`, and
+  `soak: PASS`; `cargo test -p swarm-core --lib -j 2` (105 pass);
+  `cargo test -p swarm-engine --all-features -j 2` (70 pass across 10 suites,
+  including `soak_faults` 2/2); `cargo clippy -p swarm-cli --all-targets
+  --all-features -j 2 -- -D warnings`; same for `swarm-core`; `swarm-engine`
+  with all targets/all features and with default features; `cargo check -p
+  swarm-app --lib -j 2`; `cargo fmt --all -- --check`; `pnpm exec prettier
+  --check .`; `cargo test -p xtask -j 2`; `cargo run -p xtask -j 2 -- policy`
+  (47 checks OK); `hygiene` (459 files) and `secrets` (608 files) OK; `just
+  --dry-run soak` and `just --dry-run soak 259200 120` expand to the expected
+  commands; `cargo deny check` (advisories/bans/licenses/sources ok); `node
+  scripts/generate-licenses.mjs --check` OK; `node
+  scripts/generate-sbom.mjs --check` deterministic (744565 bytes).
+- Not verified: the full 72-hour / 120-torrent soak (expected 35 kills and 35
+  flaps; run `cargo run --release -p swarm-cli -j 2 -- soak --duration 259200
+  --torrents 120 --workspace <empty absolute dir>` or `just soak 259200 120`,
+  pass criteria in `docs/runbooks/soak.md`) was not executed and remains
+  **Needs human verification**; CI on the T9.3 commit is pending; T9.1 nightly
+  1 h/target fuzz runs remain **Needs human verification**; physical Android
+  device checks for T7.1-T7.3 remain **Needs human verification** and v0.1
+  blockers; T7.4/T7.5 are Blocked by user and T9.2/T9.4 remain Blocked on T7.5;
+  Phase 9 gate remains Pending. Disk-full, network flap, clock changes, and
+  process kill are boundary-level simulations as documented in ADR-0026.
+- Sources: T9.3 requirements in `TASK.md`; ADR-0026; `docs/runbooks/soak.md`;
+  `crates/swarm-cli/src/soak.rs`; vendored `librqbit` session/torrent-state and
+  tracker-comms sources for pause/unpause, `force_tracker_interval`, and
+  tracker backoff behavior; local test and short-soak command output.
+- Commit: this commit.
+- Next: human-run the full 72 h / 120 torrent soak and push for CI checks;
+  record the results, then evaluate the Phase 9 gate. Do not start T7.4, T7.5,
+  T9.2, or T9.4 while Blocked.

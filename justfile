@@ -44,6 +44,11 @@ policy:
 fuzz target:
     cargo fuzz run {{ target }}
 
+# Run the soak/chaos harness (defaults: short 15 s / 4 torrent verification).
+# Use `just soak 259200 120` for the full 72 h / 120 torrent run.
+soak duration="15" torrents="4":
+    cargo run -p swarm-cli -j 2 -- soak --duration {{ duration }} --torrents {{ torrents }}
+
 # Regenerate the TypeScript IPC bindings from the Rust command/type contract.
 bindings:
     cargo run -p swarm-app --features bindings --bin export_bindings -j 2 -- --write
