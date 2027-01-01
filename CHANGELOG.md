@@ -484,6 +484,15 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
 
 ### Fixed
 
+- Phase 9 fuzz hardening (T9.1): `MagnetLink` now rejects a tracker URL whose
+  canonical normalized form exceeds 2,048 bytes even when the decoded input
+  fit the limit. `cargo-fuzz` found that spaces decoded from `+` expand to
+  `%20` during `Url` normalization, so a stored tracker could exceed the cap
+  and the canonical magnet URI would fail to re-parse (`InvalidTracker`). Added
+  a regression test. The `magnet_parse` fuzz target assertion was aligned with
+  the percent-encoded canonical `xt` form, and Android emulator smoke retries
+  now cover transient `adb` offline and exit-255 transport aborts while adbd
+  reconnects.
 - Phase 7 CI stabilization for runs `53097870092` (pull_request) and
   `53097866431` (push) on `e3329c0`: `Cargo.lock` now resolves `zbus` 5.19.3
   and 6.12.0 (with matching `zbus_macros` and `zbus_utils`) for

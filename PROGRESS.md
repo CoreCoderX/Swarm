@@ -3727,3 +3727,35 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: push this branch, open a PR, get all 11 CI jobs green, merge, verify
   post-merge main CI is green, and record the nightly fuzz results.
+
+## 2027-01-01 17:40 - Magnet tracker normalization cap fix found by nightly fuzz
+
+- Last job done: PR #11 passed all 11 CI jobs and was squash-merged to `main`
+  as `0318513`; post-merge main CI run `53133233222` passed all 11 jobs. The
+  rerun nightly fuzz run `53129144210` (on `6d010ee`, whose only later delta
+  from `main` was the Android smoke script and PROGRESS) passed 8/9 targets
+  for 3,600 s each; `magnet_parse` failed after about 7.5 minutes (~1.98M
+  executions) on the new reparse assertion
+  `MagnetLink::parse(&canonical).expect("canonical magnet must reparse")` with
+  `InvalidTracker`. The failing artifact decoded to a 1,350-byte `tr` value
+  whose `Url` normalization expanded to 3,180 bytes (spaces decoded from `+`
+  became `%20`), exceeding `MAX_TRACKER_URL_BYTES` (2,048); the first parse had
+  checked only the pre-normalization length, so the stored tracker violated
+  the cap and reparsing the canonical magnet URI rejected it.
+- Changes: `validate_tracker` now checks the normalized `Url::to_string()`
+  length against `MAX_TRACKER_URL_BYTES` before storing it, and added
+  `rejects_tracker_whose_normalized_url_exceeds_cap` regression test. Updated
+  `CHANGELOG.md` with the fix and the earlier CI stabilization entries.
+- Files: `crates/swarm-domain/src/magnet.rs`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified locally: `cargo fmt --all -- --check`, `cargo test -p swarm-domain
+  -j 2` (41 passed).
+- Not verified yet: CI for this fix branch, post-merge main CI, and a fresh
+  full nightly fuzz run after merging. T9.1 and T9.3 remain **Needs human
+  verification**; Phase 9 gate remains Pending.
+- Sources: GitHub Actions nightly run `53129144210` (`fuzz (magnet_parse)` job
+  `164521419203` log and artifact `18396709000`), main CI run `53133233222`,
+  `crates/swarm-domain/src/magnet.rs`.
+- Commit: this commit.
+- Next: push `fix/magnet-normalized-tracker-cap`, open PR, get 11/11 CI jobs
+  green, merge, verify main CI green, then dispatch a fresh nightly fuzz run
+  and wait for all nine targets to complete 3,600 s.
