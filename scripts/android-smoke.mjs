@@ -147,15 +147,22 @@ function resolveSerial(adbPath, requested) {
   return devices[0];
 }
 
-// An emulator under load can briefly report `offline` while adbd reconnects
-// (for example right after the smoke test kills the app process). Retry adb
-// invocations that failed at the transport layer after waiting for the device
-// to come back online; real command failures are returned unchanged.
+// An emulator under load can briefly report `offline` (or abort an in-flight
+// adb stream with a silent exit 255) while adbd reconnects, for example right
+// after the smoke test kills the app process. Retry adb invocations that
+// failed at the transport layer after waiting for the device to come back
+// online; real command failures are returned unchanged.
 const transportFailurePattern =
-  /(?:^|\n)(?:adb: )?(?:device offline|device '[^']*' not found|no devices\/emulators found|error: closed|error: protocol fault|error: connection reset)/iu;
+  /(?:^|\n)(?:adb: |error: )?(?:device offline|device '[^']*' not found|device still connecting|no devices\/emulators found|closed|protocol fault|connection reset|cannot connect to daemon)/iu;
 
 function isTransportFailure(result) {
-  return result.status !== 0 && transportFailurePattern.test(result.output);
+  if (result.status === 0) {
+    return false;
+  }
+  if (result.status === 255 && result.output.trim() === "") {
+    return true;
+  }
+  return transportFailurePattern.test(result.output);
 }
 
 function waitForDeviceTransport(adbPath, serial, timeoutMs) {

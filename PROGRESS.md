@@ -3676,8 +3676,9 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Changes: corrected the `magnet_parse` canonical-prefix assertion to
   `magnet:?xt=urn%3Abtih%3A`, and added bounded transport-level retry plus a
   `get-state`/`sys.boot_completed` reconnect wait to `scripts/android-smoke.mjs`
-  so transient adb offline/not-found/closed errors retry the idempotent smoke
-  step while real command failures stay unchanged.
+  so transient adb offline/not-found/closed errors and silent exit 255 logcat
+  aborts retry the idempotent smoke step while real command failures stay
+  unchanged.
 - Files: `fuzz/fuzz_targets/magnet_parse.rs`, `scripts/android-smoke.mjs`,
   `PROGRESS.md`.
 - Verified locally: `node --check scripts/android-smoke.mjs`,
