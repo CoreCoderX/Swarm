@@ -445,6 +445,21 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
 
 ### Fixed
 
+- Phase 7 CI stabilization for runs `53097870092` (pull_request) and
+  `53097866431` (push) on `e3329c0`: `Cargo.lock` now resolves `zbus` 5.19.3
+  and 6.12.0 (with matching `zbus_macros` and `zbus_utils`) for
+  RUSTSEC-2026-0752 / GHSA-jpqc-cvpm-8cx4, a D-Bus service deadlock published
+  2027-01-01 that failed `cargo deny check` on all three `check` platforms;
+  `cargo deny check` and `cargo audit` pass. The global reduced-motion rule in
+  `packages/ui/src/lib/styles/base.css` now disables transitions
+  (`transition: none !important`) instead of setting only
+  `transition-duration: 0.01ms` on every element; with the initial
+  `transition-property: all`, the old rule started real transitions on every
+  property change, including inherited `font-size`, so the 200% text-scale
+  Playwright check could read the 16px start value before the next frame
+  instead of 32px and fail the `gallery` job. Fifty fresh-cache Chromium page
+  runs and all 51 Chromium e2e tests passed locally; CI re-verification is
+  pending at commit time.
 - Phase 7 CI stabilization follow-up (CI run `53094838121` on `48210cb`):
   `swarm-core`'s `phase3_e2e` lifecycle test now sets
   `MobileConditions::unrestricted()` after both core starts, matching the

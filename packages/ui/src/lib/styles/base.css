@@ -287,14 +287,18 @@ body {
   border: 0;
 }
 
-/* Global reduced-motion safety net; JS-driven renderers check the media query too. */
+/* Global reduced-motion safety net; JS-driven renderers check the media query too.
+   Transitions are disabled outright rather than given a 0.01ms duration: setting
+   only transition-duration on `*` combines with the initial transition-property
+   (`all`) and starts a real transition on every property change (including
+   inherited font-size and color), which makes computed styles lag one frame. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

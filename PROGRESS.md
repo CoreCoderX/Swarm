@@ -3409,3 +3409,51 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
   record the Phase 7 gate decision.
+
+## 2027-01-01 11:56 - Phase 7 CI stabilization: zbus advisory and reduced-motion transition flake
+
+- Last job done: triaged CI run `53097870092` (pull_request) / `53097866431`
+  (push) on `e3329c0`. `android` (smoke), `android-size`, `package` (all
+  three), `fuzz`, and `msrv` passed. All three `check` jobs failed only
+  `cargo deny check` advisories on new RUSTSEC-2026-0752 (zbus deadlock in
+  D-Bus services, issued 2027-01-01; patched in 5.19.3 and 6.12.0). `gallery`
+  passed on pull_request (with one unrelated phase 5 retry) but failed on push:
+  both attempts of `keeps search and settings within the viewport at 200% text
+  scale` received `16px` instead of `32px`.
+- Root cause (gallery): the global `@media (prefers-reduced-motion: reduce)`
+  rule in `packages/ui/src/lib/styles/base.css` set
+  `transition-duration: 0.01ms !important` on `*`. Because
+  `transition-property` initially defaults to `all`, that started real 0.01ms
+  transitions on every property of every element, including inherited
+  `font-size`; the test read `getComputedStyle(document.body).fontSize` after
+  setting inline typescale custom properties on `<html>`, before the next
+  frame, and got the pre-transition 16px. Reproduced locally with a cold Vite
+  cache: 20 of 30 parallel page runs returned 16px; the trace showed the inline
+  variables were 32px on `<html>` and `document.getAnimations()` listed a
+  running `font-size` transition on `BODY`. Fixed by disabling transitions in
+  the reduced-motion rule with `transition: none !important` (animations still
+  collapse to 0.01ms).
+- Fix (deps): `cargo update -p zbus@5.19.2 --precise 5.19.3` and
+  `cargo update -p zbus@6.11.0 --precise 6.12.0`, which also updated
+  `zbus_macros` to 5.19.3/6.12.0 and `zbus_utils` to 6.3.0; `cargo update` also
+  re-resolved `cssparser-macros` from `syn 3.0.10` to `syn 2.0.119`.
+- Files: `Cargo.lock`, `packages/ui/src/lib/styles/base.css`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified: `cargo deny check` (`advisories ok, bans ok, licenses ok, sources
+  ok`); `cargo audit` exit 0 with 5 allowed warnings; after the CSS fix 50
+  fresh-cache Playwright page runs (10x3 and 4x5) returned 32px with 0 failures
+  (20/30 failed before); full Chromium Playwright project 51/51 passed with
+  `CI=1` against a fresh Vite cache. The local `performance` project failed the
+  scroll FPS threshold on this Windows host (average 17.5-17.9ms and p95 33.3ms
+  vs 17.5/21ms limits) on both attempts; it does not depend on this change and
+  was green in CI. No full `just check` locally.
+- Not verified: GitHub Actions rerun on the pushed follow-up commit; Android
+  emulator smoke was unchanged this round and passed in run `53097870092`.
+  Local `target/`, `.vite`, and Playwright `test-results` caches remain for
+  final gate cleanup.
+- Sources: CI runs `53097870092`/`53097866431` logs and
+  `gallery-playwright-results` artifact; RUSTSEC-2026-0752 /
+  GHSA-jpqc-cvpm-8cx4; local Playwright stress repro.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.

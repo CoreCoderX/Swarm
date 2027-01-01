@@ -101,7 +101,11 @@ is the only crate that imports `librqbit`; its public API is expressed in
 - Clippy runs with `-D warnings`; production code denies `unwrap`/`expect`/`panic`/
   `todo`/`unimplemented`/`dbg!`/prints/panicking indexing/string slicing.
 - `cargo-deny` checks licenses against `deny.toml`, wildcard bans, and
-  crates.io-only sources; `cargo-audit` checks RustSec advisories.
+  crates.io-only sources; `cargo-audit` checks RustSec advisories. The
+  `Cargo.lock` pins `zbus` 5.19.3 and 6.12.0 (patched for the D-Bus service
+  deadlock RUSTSEC-2026-0752 / GHSA-jpqc-cvpm-8cx4); Swarm only uses zbus
+  client-side through keyring/secret-service crates, but the fixed versions
+  are required by `cargo-deny`.
 - UI: Prettier, ESLint (flat config; `eslint-plugin-svelte`), TypeScript strict
   mode, Vitest (including the IPC module's mock-IPC tests).
 - IPC bindings: `just bindings` regenerates
@@ -503,8 +507,15 @@ ADR-0019, and ADR-0020.
   schedules phases, and `MorphingLoader` morphs M3E shapes with a `FramePacer`
   that drops from 60 to 30 fps under sustained slow frames. Reduced motion
   renders static shapes/captions and static centre lines instead of animation.
-  Progress and switch geometry come from component tokens (`--md-comp-progress-*`,
-  `--md-comp-switch-*`).
+  The global reduced-motion rule in `packages/ui/src/lib/styles/base.css`
+  collapses animations to 0.01ms and disables CSS transitions outright with
+  `transition: none !important` rather than setting only a 0.01ms
+  `transition-duration` on `*`; the latter composes with the initial
+  `transition-property: all` and starts real transitions on every property
+  change, including inherited `font-size`/`color`, which makes computed styles
+  lag a frame (the 200% text-scale Playwright check caught the stale 16px
+  value before the next frame). Progress and switch geometry come from
+  component tokens (`--md-comp-progress-*`, `--md-comp-switch-*`).
 - `Menu` is `position: fixed` and anchored by a mount-time attachment that
   positions and focuses synchronously (checked item, first enabled item, or the
   menu), clamps/flips inside its containing block, mirrors RTL start/end, and
