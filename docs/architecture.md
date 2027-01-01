@@ -12,7 +12,9 @@
 > host tests plus a local headless emulator smoke run, while on-device behavior
 > and a green run of the new CI emulator and release-size jobs remain **Needs
 > human verification**. T7.4 (signed AAB/APK, F-Droid metadata, store listing)
-> is not started pending H5/H6 decisions. Still **Needs human verification** from earlier phases: macOS /
+> is blocked by the user pending UI refinement after project completion
+> (application name unconfirmed; keep version 0.1.0 and application ID
+> `dev.swarm.client`; do not release or create tags) and the H5/H6 decisions. Still **Needs human verification** from earlier phases: macOS /
 > Linux runtime and installers/Flatpak, physical Android devices, API 37
 > `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
 > screen-reader passes, live Prowlarr/Torznab, signed updater keys/endpoints

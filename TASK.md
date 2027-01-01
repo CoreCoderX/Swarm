@@ -408,7 +408,7 @@ Estimates are rough working-days for one engineer; use them to size, not to prom
 **T7.1 Android platform plugin** (P0, 6d): foreground service + notification actions, Android Keystore-backed `SecretStore`, wake/Wi-Fi locks as justified by T0.3, storage backend (per ADR-0003), runtime permissions, "Wi-Fi only" and battery-aware settings.
 **T7.2 Mobile UX** (P0, 6d): compact layouts, bottom navigation, sheets instead of dialogs, predictive back, share-sheet and `magnet:` intent handling, edge-to-edge, system dynamic color, on-screen Android subtitle rendering (subtitle cues rendered in the app over the Media3 player).
 **T7.3 Mobile hardening** (P0, 4d): process-death recovery, low-storage handling, Doze behavior, emulator smoke tests in CI, APK/AAB size budget.
-**T7.4 Release** (P1, 3d): signed AAB/APK, F-Droid metadata (no proprietary deps), store-listing text that does not promote infringement.
+**T7.4 Release** (P1, 3d): signed AAB/APK, F-Droid metadata (no proprietary deps), store-listing text that does not promote infringement. **Blocked by user:** "User need UI refinement after completion of project". Application name is unconfirmed; keep version 0.1.0 and application ID `dev.swarm.client`; do not release or create tags.
 
 ### Phase 8 — iOS (blocked on H3)
 Only if H3 flips to "go": foreground-only operation, streaming-first, explicit user expectations, App Store policy review. No work before approval.
@@ -479,11 +479,13 @@ Allowed values: `Not started`, `In progress`, `Blocked`, `Needs human verificati
 | T7.1 | Needs human verification |
 | T7.2 | Needs human verification |
 | T7.3 | Needs human verification |
-| T7.4 | Not started |
+| T7.4 | Blocked |
 | T9.1 | Not started |
 | T9.2 | Not started |
 | T9.3 | Not started |
 | T9.4 | Not started |
+
+**Blocked by user:** T7.4 - User need UI refinement after completion of project. Do not release or create tags; the application name remains unconfirmed, and version 0.1.0 plus application ID `dev.swarm.client` are kept.
 
 | Phase gate | Human approval |
 |---|---|

@@ -3318,3 +3318,21 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: await owner confirmation of the app identity and H5/H6 decisions
   before any T7.4 work.
+
+## 2027-01-01 10:34 - T7.4 marked Blocked by user - Blocked by user
+
+- Last job done: recorded the owner decision that the application name is
+  unconfirmed and T7.4 release work is blocked by the user with reason
+  "User need UI refinement after completion of project"; keep version 0.1.0
+  and application ID `dev.swarm.client`, do not release or create tags. Updated
+  the TASK.md status board (T7.4 -> Blocked), the T7.4 task text and blocker
+  note, and the architecture status summary.
+- Files: `TASK.md`, `docs/architecture.md`, `PROGRESS.md`.
+- Verified: documentation-only change; no code, tests, builds, releases, or
+  tags were created.
+- Not verified: not applicable. Phase 7 gate remains pending; T7.1-T7.3 remain
+  Needs human verification.
+- Sources: owner answer in this session; `TASK.md` 0.3/9; architecture status.
+- Commit: this commit.
+- Next: wait for the owner; no further Phase 7 or T7.4 work until the user
+  lifts the block.
