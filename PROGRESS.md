@@ -3478,3 +3478,31 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
   record the Phase 7 gate decision.
+
+## 2027-01-01 12:30 - Phase 7 gate approval and T7.5 UI refinement dependency - Needs human verification
+
+- Last job done: recorded Phase 7 approval with T7.4 excluded after CI runs
+  `53101916900` (pull_request) and `53101909796` (push) both completed
+  `success` on all 11 jobs at commit
+  `63c1bb664a67f41834d3176166b06c474d709e53` (`check` x3, `package` x3,
+  `android` smoke, `android-size`, `gallery`, `fuzz`, `msrv`); PR #8 is
+  mergeable (`mergeable_state: clean`) on that head. Added T7.5 UI refinement
+  to `TASK.md`, marked Blocked by user ("User need UI refinement after
+  completion of project"; scope not yet defined), with T7.4, T9.2, and T9.4
+  depending on it and Blocked. Listed T7.1-T7.3 physical-device checks as
+  v0.1 blockers. Kept version 0.1.0, application ID `dev.swarm.client`, and
+  made no release, tag, signing-key, or app-name change.
+- Files: `TASK.md`, `docs/architecture.md`, `PROGRESS.md`.
+- Verified: GitHub API run/job results for runs `53101916900` and
+  `53101909796` (all 11 jobs `success` on both); PR #8 API check
+  (`mergeable_state: clean`, head `63c1bb6`). No code changed in this commit.
+- Not verified: physical Android device behavior for T7.1-T7.3 (remains
+  **Needs human verification** and a v0.1 blocker); T7.4 release work and
+  T7.5 UI refinement scope (Blocked); T9.2/T9.4 (Blocked). CI on this
+  documentation-only commit is pending at commit time.
+- Sources: GitHub Actions runs `53101916900` / `53101909796`; PR #8 metadata;
+  `TASK.md`; `docs/architecture.md` section 21.6.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for CI green on the final head, merge
+  PR #8 through GitHub, then create a new branch from updated `main` and work
+  only on T9.1 and T9.3.

@@ -7,14 +7,19 @@
 > plugin (ADR-0020), playback state/playlists, and external-player handoff.
 > Phase 6 delivered desktop integration (ADR-0021), packaging/licensing/SBOM
 > (ADR-0022), signed updates (ADR-0023), and the performance pass (ADR-0024).
-> Phase 7 (Android) is in progress: T7.1 Android platform plugin, T7.2 mobile
-> UX, and T7.3 mobile hardening are implemented (ADR-0003) and verified by
-> host tests plus a local headless emulator smoke run, while on-device behavior
-> and a green run of the new CI emulator and release-size jobs remain **Needs
-> human verification**. T7.4 (signed AAB/APK, F-Droid metadata, store listing)
-> is blocked by the user pending UI refinement after project completion
-> (application name unconfirmed; keep version 0.1.0 and application ID
-> `dev.swarm.client`; do not release or create tags) and the H5/H6 decisions. Still **Needs human verification** from earlier phases: macOS /
+> Phase 7 (Android) is approved (2027-01-01) with T7.1 Android platform
+> plugin, T7.2 mobile UX, and T7.3 mobile hardening implemented (ADR-0003) and
+> verified by host tests, local headless emulator smoke runs, and green CI
+> runs `53101916900` (pull_request) / `53101909796` (push) on all 11 jobs at
+> commit `63c1bb664a67f41834d3176166b06c474d709e53`, including the Android
+> emulator smoke, `android-size`, `gallery`, `check` x3, `package` x3, `fuzz`,
+> and `msrv` jobs. Physical on-device behavior for T7.1-T7.3 remains **Needs
+> human verification** and is a v0.1 blocker. T7.4 (signed AAB/APK, F-Droid
+> metadata, store listing) is excluded from the gate, blocked by the user
+> pending T7.5 UI refinement after project completion (the scope of T7.5 is
+> not yet defined; application name unconfirmed; keep version 0.1.0 and
+> application ID `dev.swarm.client`; do not release or create tags) and the
+> H5/H6 decisions; T9.2 and T9.4 also depend on T7.5 and are Blocked. Still **Needs human verification** from earlier phases: macOS /
 > Linux runtime and installers/Flatpak, physical Android devices, API 37
 > `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
 > screen-reader passes, live Prowlarr/Torznab, signed updater keys/endpoints
@@ -1666,8 +1671,9 @@ reset`). Each phase asserts the activity is resumed, the process is alive,
   start, warm and cold magnet intents, process-death restoration of the same
   task in a new pid, and the forced deep-Doze cycle, with battery/Doze state
   restored afterwards; two consecutive runs passed after the saved-state wait
-  fix (2027-01-01). Real-device behavior and a green run of the new CI steps
-  remain **Needs human verification**.
+  fix (2027-01-01). The CI `android` job is green in runs `53101916900` /
+  `53101909796` on `63c1bb6`; real-device behavior remains **Needs human
+  verification** and is a v0.1 blocker.
 
 ### 21.5 APK/AAB size budget (slice e)
 
@@ -1700,5 +1706,31 @@ reset`). Each phase asserts the activity is resumed, the process is alive,
   unsigned release build and `node scripts/android-size-budget.mjs` passed
   (25.47 MiB APK vs 28.02 MiB budget, 13.16 MiB AAB vs 14.47 MiB budget);
   the over-budget (30 MiB dummy APK) and missing-artifact paths both exited
-  nonzero with clear messages. A green CI run, full multi-ABI release
-  measurements, and signed T7.4 artifacts remain **Needs human verification**.
+  nonzero with clear messages. The CI `android-size` job is green in runs
+  `53101916900` / `53101909796` on `63c1bb6`; full multi-ABI release
+  measurements and signed T7.4 artifacts remain in T7.4 (excluded, Blocked,
+  pending T7.5 UI refinement).
+
+### 21.6 Phase 7 gate record
+
+- **Gate:** Phase 7 approved on 2027-01-01 with T7.4 excluded. CI runs
+  `53101916900` (pull_request) and `53101909796` (push) both completed with
+  `success` on all 11 jobs at commit
+  `63c1bb664a67f41834d3176166b06c474d709e53`; PR #8 was mergeable
+  (`mergeable_state: clean`) on that head. Earlier CI stabilization fixes in
+  `48210cb`, `e3329c0`, `87eb418`, and `63c1bb6` addressed the CLI mobile gate,
+  the emulator saved-state race, the zbus advisory/third-party notices sync,
+  and the reduced-motion transition flake.
+- **Status:** T7.1-T7.3 remain **Needs human verification** for physical
+  Android devices and are v0.1 blockers: T7.1 foreground
+  service/notification actions, Android Keystore `SecretStore`, wake/Wi-Fi
+  locks, runtime permissions, Wi-Fi-only/battery-aware gating, and storage
+  backend; T7.2 edge-to-edge insets, predictive back, share-sheet/`magnet:`
+  intents, system dynamic color, and on-screen Media3 subtitle cues; T7.3
+  process-death recovery, Doze, and low-storage/disk-full handling.
+- **Blocked work:** T7.4 (Release) is Blocked by user and depends on T7.5 UI
+  refinement, which is Blocked by user ("User need UI refinement after
+  completion of project"; scope not yet defined). T9.2 and T9.4 depend on
+  T7.5 and are Blocked. No release, tag, signing key, app-name change, or
+  application-ID change was made; version remains 0.1.0 and application ID
+  `dev.swarm.client`.
