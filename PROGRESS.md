@@ -3696,3 +3696,34 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: push `fix/phase-9-ci`, open a PR, get all CI jobs green, merge, then
   rerun the nightly fuzz workflow and record the results.
+
+## 2027-01-01 16:53 - Android smoke: retry partial-output exit 255 adb transport aborts
+
+- Last job done: PR #10 passed all 11 CI jobs on `d9c19e7` and was
+  squash-merged to `main` as `6d010ee`; nightly fuzz run `53129144210` was
+  dispatched on `main`. The post-merge CI run `53129130512` then passed 10/11
+  jobs, including `check (windows-latest)` and all package/gallery/msrv/fuzz
+  jobs, but `android (x86_64 debug APK)` failed again. This time the smoke
+  test got through cold start, warm/cold magnet intents, process-death
+  recovery, and into the Doze cycle; `settleAndCheck` after Doze hit a
+  transient `adb: device offline`, the new transport retry recovered after
+  one attempt, and the immediately following `adb logcat -d -v brief` call
+  exited 255 with only the `--------- beginning of main` header. The uploaded
+  logcat/emulator artifact confirms another adbd host connection reset
+  (`host-17` terminated, `host-18` connected) with the emulator healthy.
+- Changes: treat any adb exit code 255 (empty or partial output) as a
+  transport failure eligible for the bounded recreate/reconnect retry, keep
+  remote shell failures untouched, broaden host-error patterns, and log the
+  exit code plus single-line truncated output when retrying.
+- Files: `scripts/android-smoke.mjs`, `PROGRESS.md`.
+- Verified locally: `node --check scripts/android-smoke.mjs`,
+  `pnpm exec prettier --check scripts/android-smoke.mjs`,
+  `pnpm exec eslint scripts/android-smoke.mjs --max-warnings=0`.
+- Not verified yet: CI for this fix branch, post-merge main CI, and the
+  nightly fuzz run `53129144210` still running. T9.1 and T9.3 remain **Needs
+  human verification**; Phase 9 gate remains Pending.
+- Sources: GitHub Actions CI run `53129130512` (job `164521370511` log,
+  diagnostics artifact `18397572133`), PR #10 CI run `53127783375`.
+- Commit: this commit.
+- Next: push this branch, open a PR, get all 11 CI jobs green, merge, verify
+  post-merge main CI is green, and record the nightly fuzz results.
