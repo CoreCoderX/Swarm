@@ -36,6 +36,14 @@ hygiene:
 secrets:
     cargo run -p xtask -j 2 -- secrets
 
+# Fail on policy drift: Tauri capabilities, CSP, pinned CI actions, and fuzz coverage.
+policy:
+    cargo run -p xtask -j 2 -- policy
+
+# Run one fuzz target locally (requires nightly Rust + `cargo install cargo-fuzz`).
+fuzz target:
+    cargo fuzz run {{ target }}
+
 # Regenerate the TypeScript IPC bindings from the Rust command/type contract.
 bindings:
     cargo run -p swarm-app --features bindings --bin export_bindings -j 2 -- --write
@@ -51,6 +59,10 @@ deny:
 # Check RustSec advisories against Cargo.lock.
 audit:
     cargo audit
+
+# Fail on high or critical advisories in the JavaScript dependency tree.
+pnpm-audit:
+    pnpm audit --audit-level high
 
 # Check formatting of the JS/TS/Svelte/docs tree without writing files.
 ui-format-check:
@@ -142,4 +154,4 @@ test pkg="": (test-rust pkg) ui-test
 # Run every quality gate. Pass a package name locally (`just check xtask`) to
 # keep Cargo builds narrow; with no argument the whole workspace is checked, as
 # CI does on each OS.
-check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets licenses-check sbom-check deny audit ui-format-check ui-tokens-check ui-lint ui-typecheck ui-test ui-build
+check pkg="": (fmt-check) (lint-rust pkg) (test-rust pkg) bindings-check hygiene secrets policy licenses-check sbom-check deny audit pnpm-audit ui-format-check ui-tokens-check ui-lint ui-typecheck ui-test ui-build

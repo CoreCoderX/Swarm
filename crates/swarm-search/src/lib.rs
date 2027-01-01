@@ -10,6 +10,8 @@
 
 mod bencode;
 mod error;
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 mod internet_archive;
 mod model;
 mod prowlarr;

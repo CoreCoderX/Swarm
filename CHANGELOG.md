@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Security hardening (Phase 9, T9.1 - security review, ADR-0025): tightened
+  Tauri least privilege to zero desktop ACL permissions (`default.json`
+  `permissions: []`) and an Android-only `android-back` capability granting
+  exactly `core:app:allow-exit`, `core:app:allow-register-listener`, and
+  `core:app:allow-remove-listener`; extended the CSP with `form-action 'none'`,
+  `frame-src 'none'`, and `worker-src 'none'`; added eight new `cargo-fuzz`
+  targets (nine total) covering every `AGENTS.md` §5.3 parser with fixture and
+  minimal seeds, pure `fuzzing`-feature parser wrappers, per-provider
+  malformed/oversized negative tests, and a daily `nightly-fuzz.yml` matrix
+  running each target for 3,600 seconds; added `xtask policy` (capabilities,
+  CSP, SHA-pinned read-only workflows, `pnpm-audit`/policy wiring, fuzz
+  coverage) and `pnpm-audit` to `just check`; added a `just fuzz <target>`
+  recipe; updated the threat model; reviewed dependencies (`cargo deny check`
+  clean, `cargo audit` five allowed warnings, `pnpm audit --audit-level high`
+  clean). Local tests, clippy, policy, and stable compilation of all fuzz
+  targets passed; the first nightly one-hour-per-target fuzz run, GitHub
+  Actions CI, and the Phase 9 gate remain pending.
 - Android mobile hardening (Phase 7, T7.3 slice e - APK/AAB size budget):
   measured the unsigned x86_64 release artifacts (APK 25.47 MiB, AAB 13.16
   MiB) and added `scripts/android-size-budget.mjs` plus `just android-size` to

@@ -3506,3 +3506,70 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Next: push to `phase/7-android`, wait for CI green on the final head, merge
   PR #8 through GitHub, then create a new branch from updated `main` and work
   only on T9.1 and T9.3.
+
+## 2027-01-01 13:35 - Phase 9 T9.1 security review - Needs human verification
+
+- Last job done: implemented T9.1 on `phase/9-hardening` (ADR-0025). Tightened
+  `apps/app/src-tauri/capabilities/default.json` to `permissions: []` and
+  restricted `android.json` (`android-back`, `platforms: ["android"]`) to
+  exactly `core:app:allow-exit`, `core:app:allow-register-listener`, and
+  `core:app:allow-remove-listener`; added `form-action 'none'`, `frame-src
+  'none'`, and `worker-src 'none'` to the CSP in `tauri.conf.json`
+  (`style-src-attr 'unsafe-inline'`, `media-src http://127.0.0.1:*`, and
+  `connect-src ipc: http://ipc.localhost` retained after auditing UI forms,
+  styles, and absence of web workers). Extracted pure parser helpers in
+  `swarm-search` (`parse_search_body`, `validate_release`, `validate_item`,
+  `validate_doc`, `archive_torrent_url`, `decode_page`, `collect_page`) and
+  exposed `fuzzing` features (`swarm-search`, `swarm-stream`) with fixed
+  synthetic-origin wrappers and release/Range invariants. Added eight fuzz
+  targets (`magnet_parse`, `torrent_bencode`, `path_sanitize`,
+  `prowlarr_response`, `torznab_response`, `torrents_csv_response`,
+  `internet_archive_response`, `http_range`) alongside existing
+  `subtitle_convert`, extensionless seeds under `fuzz/corpus/`, mirror of
+  root vendored librqbit patches in `fuzz/Cargo.toml`, and regenerated
+  `fuzz/Cargo.lock`. Added `.github/workflows/nightly-fuzz.yml` (daily cron +
+  dispatch, `contents: read`, pinned SHAs, `fail-fast: false`, 9-target matrix,
+  `-max_total_time=3600 -rss_limit_mb=2048 -timeout=10`, artifact upload on
+  failure; existing 60 s PR `subtitle_convert` smoke unchanged). Added
+  `xtask policy` (`policy.rs` + 18 integration tests), `just policy`,
+  `just pnpm-audit`, `just fuzz <target>`, and wired `policy` and `pnpm-audit`
+  into `just check`. Added per-provider malformed/oversized-response/field
+  negative tests and fuzz-wrapper unit tests. Updated
+  `docs/security/threat-model.md` (replaced stale `core:default` claims and
+  added Phase 9 status), added ADR-0025, and updated `docs/architecture.md`
+  and `CHANGELOG.md`.
+- Files: `apps/app/src-tauri/capabilities/{default,android}.json`,
+  `apps/app/src-tauri/tauri.conf.json`,
+  `crates/swarm-search/{Cargo.toml,src/{lib,fuzzing,prowlarr,torznab,torrents_csv,internet_archive}.rs}`,
+  `crates/swarm-stream/{Cargo.toml,src/{lib,fuzzing,server}.rs}`,
+  `fuzz/{Cargo.toml,Cargo.lock,fuzz_targets/*.rs,corpus/}`,
+  `.github/workflows/nightly-fuzz.yml`, `justfile`,
+  `xtask/{Cargo.toml,src/{lib,main,policy}.rs,tests/policy.rs}`, `Cargo.lock`,
+  `docs/security/threat-model.md`, `docs/adr/0025-phase-9-security-hardening.md`,
+  `docs/architecture.md`, `CHANGELOG.md`, `TASK.md`, `PROGRESS.md`.
+- Verified: `cargo test -p xtask -j 2` (9 unit + 18 policy + 7 secrets pass);
+  `cargo test -p swarm-search --features fuzzing -p swarm-stream --features
+  fuzzing -j 2` (42 + 21 tests pass; `swarm-domain` 6 pass);
+  `cargo clippy -p swarm-search -p swarm-stream -p swarm-domain -p xtask
+  --all-targets --all-features -j 2 -- -D warnings`; `cargo check -p
+  swarm-search -p swarm-stream --all-targets -j 2`; `cargo check
+  --manifest-path fuzz/Cargo.toml --all-targets -j 2` (all nine targets
+  compile on stable 1.99.0; root `Cargo.lock` untouched by fuzz work);
+  `cargo check -p swarm-app --lib -j 2` (Tauri build script accepts tightened
+  capabilities); `cargo fmt --all -- --check`; `cargo run -p xtask -j 2 --
+  policy` (47 checks OK); `hygiene` (456 files) and `secrets` (603 files) OK;
+  `cargo deny check` (advisories/bans/licenses/sources ok); `cargo audit`
+  (no vulnerabilities; 5 allowed warnings: chrono, zbus_names, zvariant,
+  zvariant_derive unmaintained, field-offset yanked); `pnpm audit
+  --audit-level high` (no known vulnerabilities); `scripts/generate-licenses.mjs
+  --check`; `scripts/generate-sbom.mjs --check`.
+- Not verified: actually executing any `cargo-fuzz` target for 1 h (nightly
+  Rust + `cargo-fuzz` not installed locally; first `nightly-fuzz.yml` run
+  requires GitHub Actions) and CI on the T9.1 commit � **Needs human
+  verification**. T9.2/T9.4 remain Blocked by T7.5; Phase 9 gate Pending.
+- Sources: Tauri 2.13.1 `src/ipc/authority.rs`, `src/webview/mod.rs`, generated
+  schemas, `@tauri-apps/api` 2.13.0 `app.js`/`core.js`; UI grep for
+  `@tauri-apps` imports, `<form>`, and workers; ADR-0025 evidence list.
+- Commit: this commit.
+- Next: implement T9.3 soak/chaos harness (ADR-0026) and document full-run
+  command/pass criteria.

@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use xtask::{hygiene, secrets};
+use xtask::{hygiene, policy, secrets};
 
 const USAGE: &str = "\
 Usage: cargo xtask <command> [options]
@@ -12,6 +12,7 @@ Usage: cargo xtask <command> [options]
 Commands:
   hygiene [--root <dir>]   Fail if forbidden markers or skipped tests are present
   secrets [--root <dir>]   Fail if high-signal credential patterns are present
+  policy [--root <dir>]    Fail if capability, CSP, workflow, or fuzz policy drifts
   help                     Show this message
 ";
 
@@ -34,6 +35,7 @@ fn dispatch(args: &[String]) -> io::Result<ExitCode> {
     match command.as_str() {
         "hygiene" => run_root_scan(rest, ScanKind::Hygiene),
         "secrets" => run_root_scan(rest, ScanKind::Secrets),
+        "policy" => run_root_scan(rest, ScanKind::Policy),
         "help" | "--help" | "-h" => {
             write_stdout(USAGE)?;
             Ok(ExitCode::SUCCESS)
@@ -50,6 +52,7 @@ fn dispatch(args: &[String]) -> io::Result<ExitCode> {
 enum ScanKind {
     Hygiene,
     Secrets,
+    Policy,
 }
 
 fn run_root_scan(args: &[String], kind: ScanKind) -> io::Result<ExitCode> {
@@ -68,6 +71,11 @@ fn run_root_scan(args: &[String], kind: ScanKind) -> io::Result<ExitCode> {
             let report = secrets::scan_tree(&root)?;
             let has_findings = !report.findings.is_empty();
             (secrets::format_report(&report), has_findings)
+        }
+        ScanKind::Policy => {
+            let report = policy::check_root(&root)?;
+            let has_findings = !report.violations.is_empty();
+            (policy::format_report(&report), has_findings)
         }
     };
     write_stdout(&text)?;

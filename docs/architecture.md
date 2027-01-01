@@ -19,7 +19,13 @@
 > pending T7.5 UI refinement after project completion (the scope of T7.5 is
 > not yet defined; application name unconfirmed; keep version 0.1.0 and
 > application ID `dev.swarm.client`; do not release or create tags) and the
-> H5/H6 decisions; T9.2 and T9.4 also depend on T7.5 and are Blocked. Still **Needs human verification** from earlier phases: macOS /
+> H5/H6 decisions; T9.2 and T9.4 also depend on T7.5 and are Blocked.
+> Phase 9 hardening is in progress on `phase/9-hardening`: T9.1 security
+> review (ADR-0025) tightened capabilities and CSP, added the `xtask policy`
+> and `pnpm-audit` gates to `just check`, expanded fuzzing to all nine
+> `AGENTS.md` §5.3 targets with a nightly one-hour-per-target workflow, and
+> re-validated dependencies (see §22). The Phase 9 gate remains Pending and the
+> nightly fuzz runs remain **Needs human verification**. Still **Needs human verification** from earlier phases: macOS /
 > Linux runtime and installers/Flatpak, physical Android devices, API 37
 > `ACCESS_LOCAL_NETWORK` enforcement, macOS/Linux Tier 1 hosts, manual
 > screen-reader passes, live Prowlarr/Torznab, signed updater keys/endpoints
@@ -45,22 +51,22 @@
 
 ## 2. Crate and package map
 
-| Path                  | Kind | Responsibility                                                                                                                                                                                                                    | Phase 0 state                                                                                                                                                                                                                                                                 |
-| --------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                              | present: T1.1                                                                                                                                                                                                                                                                 |
-| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness          | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                                                                                                                            |
-| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                              | present: T4.1, T4.2, T4.5                                                                                                                                                                                                                                                     |
-| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020) | present: T5.1, T5.2, T5.3–T5.6                                                                                                                                                                                                                                                |
-| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                 | present: T1.3                                                                                                                                                                                                                                                                 |
-| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, mobile transfer gate, startup/shutdown                      | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016), T7.1 mobile gate (ADR-0003)                                                                                                                           |
-| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                            | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs, Phase 6 desktop/settings/update DTOs, T7.1 mobile DTOs/error rules                                                                          |
-| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                       | present: T1.5                                                                                                                                                                                                                                                                 |
-| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop/updater/mobile seams), command forwarding, binding export                         | present: Phase 4–6 commands incl. search/key/connection, 9 playback commands, 4 desktop/integration commands, `third_party_notices`, 6 update commands, 3 T7.1 mobile commands (72 total), deferred Android bootstrap, `core_subscribe`, graceful shutdown, `export_bindings` |
-| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                             | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings (incl. T7.1 Mobile section) and player screens, shell, gallery, Vitest/Playwright                                                                                                             |
-| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                          | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                                                                           |
-| `xtask`               | bin  | Repository automation: `hygiene` and `secrets` scanners                                                                                                                                                                           | present                                                                                                                                                                                                                                                                       |
-| `fuzz/`               | dev  | `cargo-fuzz` target `subtitle_convert` (`AGENTS.md` §5.3, ADR-0017)                                                                                                                                                               | present: T5.2; bounded 60 s CI smoke job added, local run not yet verified (**Needs human verification**)                                                                                                                                                                     |
-| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                  | present: `platform-android` (T7.1 service/notifications/network/locks/permissions/Keystore), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                                                                           |
+| Path                  | Kind | Responsibility                                                                                                                                                                                                                                        | Phase 0 state                                                                                                                                                                                                                                                                 |
+| --------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/swarm-domain` | lib  | Pure types: IDs, enums, value objects, errors (canonical `AppError`), magnet parsing, path sanitization; no IO/tokio                                                                                                                                  | present: T1.1                                                                                                                                                                                                                                                                 |
+| `crates/swarm-engine` | lib  | `TorrentEngine` trait + embedded librqbit adapter (incl. preview, create, piece map, tracker re-add, in-place per-torrent limits, proxy/bind config, BEP 19 web-seed downloads and telemetry); `testing` feature harness                              | present: T1.2, Phase 3 management (ADR-0013), T4.3 web seeds (ADR-0015), in-place limits (T5.1/ADR-0013 amendment)                                                                                                                                                            |
+| `crates/swarm-search` | lib  | `SearchProvider` trait, fail-closed HTTP transport, Prowlarr, generic Torznab, Torrents-CSV, and Internet Archive clients (ADR-0014)                                                                                                                  | present: T4.1, T4.2, T4.5; `fuzzing` feature exposes pure parser wrappers (T9.1)                                                                                                                                                                                              |
+| `crates/swarm-stream` | lib  | Loopback HTTP Range server (validated-origin CORS media/track echo), subtitle conversion, natural-sort playlist/resume rules, `PlayerBackend` seam, validated external-player command construction (ADR-0016, ADR-0017, ADR-0020)                     | present: T5.1, T5.2, T5.3–T5.6; `fuzzing` feature exposes the Range parser wrapper (T9.1)                                                                                                                                                                                     |
+| `crates/swarm-store`  | lib  | SQLite persistence, migrations, corrupt-DB recovery, `Store` and `SecretStore` seams, desktop OS-keychain adapter                                                                                                                                     | present: T1.3                                                                                                                                                                                                                                                                 |
+| `crates/swarm-core`   | lib  | Queue, scheduler, limits, seeding goals, completion actions, event bus, settings, labels, speed history, watch polling, search orchestration, playback orchestration, mobile transfer gate, startup/shutdown                                          | present: T1.4, Phase 3 settings/watch/history/labels (ADR-0013), T4.4 search (ADR-0014), T5.3–T5.6 playback (ADR-0016), T7.1 mobile gate (ADR-0003)                                                                                                                           |
+| `crates/swarm-ipc`    | lib  | IPC wire DTOs, envelopes, constants and pure contract logic (ADR-0007)                                                                                                                                                                                | present: `AppError`, `EventEnvelope`, sample contract, Phase 3 torrent/settings DTOs, Phase 4 search DTOs, Phase 5 playback DTOs, Phase 6 desktop/settings/update DTOs, T7.1 mobile DTOs/error rules                                                                          |
+| `crates/swarm-cli`    | bin  | Terminal harness over `swarm-core`: `add`, `list`, `stats`, `pause`, `resume`, `force-start`, `limits`, loopback `scenario`                                                                                                                           | present: T1.5                                                                                                                                                                                                                                                                 |
+| `apps/app/src-tauri`  | bin  | Thin Tauri 2 shell: plugins, capabilities, `AppState` (store + engine + core + secret store + optional Android/Windows player backend + desktop/updater/mobile seams), command forwarding, binding export                                             | present: Phase 4–6 commands incl. search/key/connection, 9 playback commands, 4 desktop/integration commands, `third_party_notices`, 6 update commands, 3 T7.1 mobile commands (72 total), deferred Android bootstrap, `core_subscribe`, graceful shutdown, `export_bindings` |
+| `apps/app/ui`         | app  | SvelteKit static SPA (Svelte 5 runes)                                                                                                                                                                                                                 | present: typed IPC module, mock IPC (dev/mock only), Torrents, Search, Settings (incl. T7.1 Mobile section) and player screens, shell, gallery, Vitest/Playwright                                                                                                             |
+| `packages/ui`         | lib  | `@swarm/ui` M3E design system: tokens, shapes, motion, icons, components                                                                                                                                                                              | tokens + spring motion + shape engine + Material Symbols subset + components (Phase 2; DataTable row selection; Dialog title clamp)                                                                                                                                           |
+| `xtask`               | bin  | Repository automation: `hygiene`, `secrets`, and `policy` scanners                                                                                                                                                                                    | present: T9.1 `policy` gate (capabilities, CSP, workflow pins/permissions, `pnpm-audit`, fuzz coverage)                                                                                                                                                                       |
+| `fuzz/`               | dev  | Nine `cargo-fuzz` targets covering all `AGENTS.md` §5.3 parsers (`magnet_parse`, `torrent_bencode`, `path_sanitize`, `subtitle_convert`, `prowlarr_response`, `torznab_response`, `torrents_csv_response`, `internet_archive_response`, `http_range`) | present: T5.2 `subtitle_convert` + 60 s PR smoke; T9.1 eight new targets, extensionless seed corpus, and daily 1 h/target nightly matrix; local compile check passed, nightly/libFuzzer runs **Needs human verification**                                                     |
+| `plugins/`            | dev  | Workspace plugin crates: Android platform/player and Windows player plugins (ADR-0019, ADR-0020)                                                                                                                                                      | present: `platform-android` (T7.1 service/notifications/network/locks/permissions/Keystore), `player-android` Media3 backend (T5.4), `player-windows` runtime libmpv backend (T5.4)                                                                                           |
 
 Dependency direction (enforced by review and `cargo-deny`; automated module-graph
 check planned): `domain ← engine | search | stream | store ← core ← ipc ← src-tauri`.
@@ -102,7 +108,16 @@ is the only crate that imports `librqbit`; its public API is expressed in
 
 - Pinned toolchain: Rust 1.99.0 (`rust-toolchain.toml`), edition 2024, MSRV 1.95.
 - `xtask hygiene` fails on forbidden markers (`AGENTS.md` §0.2) and skipped or
-  ignored tests; `xtask secrets` fails on high-signal credential patterns.
+  ignored tests; `xtask secrets` fails on high-signal credential patterns;
+  `xtask policy` (`just policy`, part of `just check`) fails on capability,
+  CSP, workflow-pinning/permission, `pnpm-audit`, or fuzz-coverage drift.
+- `pnpm audit --audit-level high` runs as `just pnpm-audit` inside `just check`.
+- Fuzzing: `fuzz/` is an independent workspace with nine target binaries and a
+  committed lockfile mirroring the root `[patch.crates-io]` librqbit vendoring.
+  `.github/workflows/nightly-fuzz.yml` runs each target daily for 3,600 seconds
+  (dispatchable, `fail-fast: false`, artifacts on failure); the PR `fuzz` job
+  remains a bounded 60-second `subtitle_convert` smoke run. `just fuzz <target>`
+  runs one target locally with nightly Rust and `cargo-fuzz` installed.
 - Clippy runs with `-D warnings`; production code denies `unwrap`/`expect`/`panic`/
   `todo`/`unimplemented`/`dbg!`/prints/panicking indexing/string slicing.
 - `cargo-deny` checks licenses against `deny.toml`, wildcard bans, and
@@ -777,7 +792,8 @@ ADR-0019, and ADR-0020.
   validates WebVTT before serving. The `subtitle_convert` `cargo-fuzz` target
   lives in `fuzz/` (with committed `fuzz/Cargo.lock`); CI runs a bounded 60 s
   smoke run with `cargo fuzz`, while a local run has not been executed in this
-  environment.
+  environment. T9.1 expanded `fuzz/` to nine targets covering every §5.3
+  parser (see §22).
 - **Playback orchestration (T5.3–T5.6):** `swarm-core::PlaybackManager` owns the
   lazy stream server, one active playback session, playlist construction in
   natural episode order, resume-position and watched (≥ 90%) persistence
@@ -886,7 +902,8 @@ WS_EX_NOACTIVATE`, hit-test transparent, no activate) placed from the
   `tauri-plugin-window-state` 2.5.1 (`default-features = false`, all
   `Apache-2.0 OR MIT`). Single-instance registers first and forwards
   arguments plus working directory; it restores/focuses the main window.
-  No JavaScript plugin capabilities are added (`core:default` only).
+  No JavaScript plugin capabilities are added in T6.1; T9.1 later removed all
+  desktop ACL permissions from the default capability (`permissions: []`, §22).
 - **Tray, notifications, autostart, close behavior:** the tray is built lazily
   from a blocking worker on the first `desktop_set_labels` call (Tauri
   tray/menu calls wait on the main thread); labels come from the UI catalog,
@@ -1001,8 +1018,8 @@ WS_EX_NOACTIVATE`, hit-test transparent, no activate) placed from the
   2.14.1 and `reqwest` stay inside the desktop adapter
   `apps/app/src-tauri/src/desktop/updater.rs`; third-party types never cross
   the seam. The plugin is registered from Rust on desktop only, after the
-  deep-link plugin, with capabilities unchanged (`core:default` only; no JS
-  updater permissions). The desktop adapter module is compiled only for
+  deep-link plugin, with capabilities unchanged at T6.3 (no JS updater
+  permissions; T9.1 later emptied the desktop capability, §22). The desktop adapter module is compiled only for
   Windows/macOS/Linux (`cfg(any(target_os = "windows", target_os = "macos",
 target_os = "linux"))`), not for Android.
 - **Provisioning (fail closed):** `SWARM_UPDATER_PUBKEY`,
@@ -1280,10 +1297,13 @@ target_os = "linux"))`), not for Android.
   sets `android:enableOnBackInvokedCallback="true"` on `<application>`; the
   merged debug manifest produced by `:app:processUniversalDebugMainManifest`
   contains the attribute. `apps/app/src-tauri/capabilities/android.json`
-  (`android-back`, `platforms: ["android"]`) grants only
-  `core:app:allow-exit`; back-listener registration and removal come from
-  `core:app:default`. Desktop capabilities remain `core:default` only, and no
-  plugin commands beyond the stock Tauri app plugin are exposed.
+  (`android-back`, `platforms: ["android"]`) originally granted only
+  `core:app:allow-exit` with back-listener registration/removal from
+  `core:app:default`; T9.1 tightened it to exactly
+  `core:app:allow-exit`, `core:app:allow-register-listener`, and
+  `core:app:allow-remove-listener`, while the desktop capability now grants no
+  core or plugin permissions (§22). No plugin commands beyond the stock Tauri
+  app plugin are exposed.
 - **Back controller:** `apps/app/ui/src/lib/layout/back.ts` is the pure routing
   policy (`handleAndroidBack`) and subscription lifecycle
   (`connectAndroidBack`). Order: dismiss the topmost overlay via
@@ -1734,3 +1754,121 @@ reset`). Each phase asserts the activity is resumed, the process is alive,
   T7.5 and are Blocked. No release, tag, signing key, app-name change, or
   application-ID change was made; version remains 0.1.0 and application ID
   `dev.swarm.client`.
+
+## 22. Phase 9 security review T9.1 (ADR-0025)
+
+### 22.1 Least-privilege capabilities and CSP
+
+- **Desktop capability (`apps/app/src-tauri/capabilities/default.json`):**
+  `identifier: "default"`, `windows: ["main"]`, `permissions: []`. Tauri
+  ACLs gate core/plugin commands; Swarm's own `#[tauri::command]` handlers are
+  not ACL-gated, so the WebView keeps working with zero Tauri core/plugin
+  permissions. Desktop plugins (autostart, deep-link, notification,
+  single-instance, window-state, updater, libmpv, external player) are invoked
+  only from Rust. The UI imports only Swarm IPC commands,
+  `@tauri-apps/api/core` (`Channel`, `isTauri`), and `@tauri-apps/api/app`
+  (`exit`, `onBackButtonPress`).
+- **Android capability (`apps/app/src-tauri/capabilities/android.json`):**
+  `identifier: "android-back"`, `platforms: ["android"]`, `windows: ["main"]`,
+  `permissions: ["core:app:allow-exit", "core:app:allow-register-listener",
+"core:app:allow-remove-listener"]`. This replaces `core:app:default` with the
+  exact three stock app-plugin permissions needed by the predictive-back
+  controller; no filesystem, shell, HTTP, or desktop plugin permission exists.
+- **CSP (`apps/app/src-tauri/tauri.conf.json`):** unchanged baseline plus three
+  directives: `form-action 'none'; frame-src 'none'; worker-src 'none'`. The
+  final policy is `default-src 'self'; script-src 'self'; style-src 'self';
+style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self';
+connect-src 'self' ipc: http://ipc.localhost; media-src 'self'
+http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors
+'none'; form-action 'none'; frame-src 'none'; worker-src 'none'`. No
+  `unsafe-inline`/`unsafe-eval` appears in `script-src` and no `unsafe-eval`
+  appears anywhere. `style-src-attr 'unsafe-inline'` stays because the UI sets
+  dynamic inline style attributes; `media-src http://127.0.0.1:*` stays for
+  loopback stream playback; every UI `<form>` calls `preventDefault()` in its
+  `onsubmit` handler and no web worker is used, so the new directives are
+  behavior-preserving.
+
+### 22.2 Policy gate, audit wiring, and dependency review
+
+- **`xtask policy` (`just policy`, part of `just check`):** validates exact
+  capability files/identifiers/windows/platforms/permission sets, the full CSP
+  directive baseline (rejecting missing, duplicate, or extra directives),
+  the `pnpm-audit` and `policy` recipes and their presence in `just check`,
+  top-level read-only `permissions:` and full 40-hex SHA (or local `./`) pins
+  for every `uses:` in every `.github/workflows/*.yml`, and the
+  `fuzz/Cargo.toml` target set, target source files, nightly schedule,
+  `workflow_dispatch`, 3,600-second duration, and complete matrix coverage (flow
+  sequence or block list).
+  Integration tests in `xtask/tests/policy.rs` build throwaway trees and cover
+  each rule with positive and negative cases.
+- **Dependency review (2027-01-01):** `cargo deny check` reports advisories,
+  bans, licenses, and sources all ok; `cargo audit` reports no vulnerabilities
+  and five allowed warnings (unmaintained `chrono` RUSTSEC-2026-0543,
+  `zbus_names` RUSTSEC-2026-0371, `zvariant` RUSTSEC-2026-0370,
+  `zvariant_derive` RUSTSEC-2026-0372; yanked `field-offset`), unchanged from
+  the Phase 7 baseline; `pnpm audit --audit-level high` reports no known
+  vulnerabilities and is now in `just check`; `scripts/generate-licenses.mjs
+--check` and `scripts/generate-sbom.mjs --check` pass (`xtask` gained only
+  the already-locked `serde_json` dependency, so `Cargo.lock` only adds that
+  dependency edge; the third-party notices report and SBOM generator
+  determinism check are unchanged).
+
+### 22.3 Fuzzing coverage and nightly workflow
+
+- **Pure fuzz entry points:** `swarm-search` and `swarm-stream` gained a
+  non-default `fuzzing` feature (`#[cfg(feature = "fuzzing")] pub mod
+fuzzing`). `swarm-search::fuzzing` exposes parse wrappers with fixed
+  synthetic origins (`https://prowlarr.invalid/`, `https://torznab.invalid/`,
+  `https://archive.org/`) for Prowlarr, Torznab, Torrents-CSV, and Internet
+  Archive bodies, `validate_torrent_bytes`, and `release_invariants_hold`
+  (result-id prefix and text caps, title/label sanitization round-trip, size and
+  category bounds/uniqueness, magnet/hash agreement, and scheme/host/userinfo/
+  secret-query/fragment rules per provider source). Production provider code
+  now calls the same extracted pure helpers (`parse_search_body`,
+  `validate_release`, `validate_item`, `validate_doc`,
+  `archive_torrent_url`, `decode_page`, `collect_page`). `swarm-stream::fuzzing`
+  exposes `parse_http_range` wrapping the loopback server's `parse_range`.
+- **Nine targets:** `magnet_parse`, `torrent_bencode`, `path_sanitize`,
+  `subtitle_convert` (existing), `prowlarr_response`, `torznab_response`,
+  `torrents_csv_response`, `internet_archive_response`, and `http_range`.
+  Targets assert parser invariants rather than only non-crashing: magnet
+  canonical round-trip (within `MAX_MAGNET_BYTES`) and tracker/name bounds,
+  bencode determinism and expected-hash accept/reject, path sanitizer output
+  rules, subtitle output prefix/length/NUL rules, provider release invariants
+  (plus duplicate-free Internet Archive IDs and bounded row/limit counts), and
+  HTTP Range full/partial/`None` invariants including zero-length entities.
+  Seeds live in `fuzz/corpus/<target>/` (fixture-derived Prowlarr/Torznab/
+  Torrents-CSV/Internet Archive/torrent bodies plus minimal magnet/path/range
+  inputs). `fuzz/Cargo.toml` mirrors the root `[patch.crates-io]` librqbit
+  vendoring entries and `fuzz/Cargo.lock` is regenerated accordingly.
+- **Workflow:** `.github/workflows/nightly-fuzz.yml` runs daily
+  (`cron: "41 3 * * *"`) and on `workflow_dispatch`, with top-level
+  `permissions: contents: read`, pinned action SHAs, a 90-minute job timeout,
+  `fail-fast: false`, a nine-target flow-style matrix, `cargo fetch --locked
+--manifest-path fuzz/Cargo.toml`, and
+  `cargo fuzz run ${{ matrix.target }} -- -max_total_time=3600
+-rss_limit_mb=2048 -timeout=10`, uploading `fuzz/artifacts/<target>` on
+  failure. `ci.yml`'s existing 60-second `subtitle_convert` smoke job is
+  unchanged. `just fuzz <target>` runs one target locally when nightly Rust
+  and `cargo-fuzz` are installed.
+- **Verification:** provider tests include malformed, invalid-JSON/XML,
+  oversized-body (`MAX_PROVIDER_RESPONSE_BYTES + 1`), oversized-URL, and
+  oversized-field/title/row cases; new fuzz-wrapper unit tests cover wrapper
+  parsing and invariant rejection. Locally on stable Rust 1.99.0,
+  `cargo check --manifest-path fuzz/Cargo.toml --all-targets -j 2` succeeds
+  (all nine binaries compile). Actually executing any `cargo-fuzz` target
+  requires nightly Rust + `cargo-fuzz` (not installed here) and the nightly
+  one-hour-per-target runs remain **Needs human verification**.
+
+### 22.4 T9.1 status
+
+T9.1 changes are implemented with tests, ADR-0025, updated threat model, and
+this section. Local gates passed: `cargo test` for `xtask`, `swarm-search`
+(with `fuzzing`), `swarm-stream` (with `fuzzing`), `swarm-domain`; clippy
+`--all-targets --all-features -D warnings`; `cargo run -p xtask -- policy`; `cargo check -p swarm-app --lib -j 2`
+(Tauri build script validates the tightened capabilities); `cargo deny check`;
+`cargo audit`; `pnpm audit --audit-level high`; `licenses-check`;
+`sbom-check`. **Needs human verification:** GitHub Actions
+runs of `nightly-fuzz.yml` (first full one-hour-per-target run) and CI for the
+T9.1 commit; T9.2/T9.4 remain Blocked on T7.5 and the Phase 9 gate remains
+Pending.

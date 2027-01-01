@@ -61,7 +61,7 @@ struct RawResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct RawItem {
+pub(crate) struct RawItem {
     #[serde(default)]
     infohash: Option<String>,
     #[serde(default)]
@@ -154,9 +154,7 @@ impl TorrentsCsvProvider {
                                 "invalid_content_type",
                             ));
                         }
-                        return serde_json::from_slice::<RawResponse>(&response.body).map_err(
-                            |_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"),
-                        );
+                        return decode_page(&response.body);
                     }
                     400 => {
                         return Err(ProviderError::new(
@@ -197,29 +195,72 @@ impl TorrentsCsvProvider {
             }
         }
     }
+}
 
-    fn validate_item(item: &RawItem, index: usize) -> Option<SearchRelease> {
-        let info_hash = parse_optional_info_hash(item.infohash.as_deref())
-            .ok()
-            .flatten()?;
-        let title = sanitize_text(item.name.as_deref()?, crate::MAX_TITLE_CHARS)?;
-        let size_bytes = parse_optional_size_i64(item.size_bytes).ok()?;
-        let magnet = build_magnet(info_hash, &title)?;
-        let published_unix_secs = item.created_unix.filter(|value| *value >= 0);
-        Some(SearchRelease {
-            provider: ProviderId::TorrentsCsv,
-            result_id: format!("tcsv-{index}"),
-            title,
-            info_hash: Some(info_hash),
-            size_bytes,
-            seeders: item.seeders.and_then(clamp_count),
-            leechers: item.leechers.and_then(clamp_count),
-            category_ids: Vec::new(),
-            source_label: Some("Torrents-CSV".to_owned()),
-            published_unix_secs,
-            source: ReleaseSource::Magnet(magnet),
-        })
+fn decode_page(body: &[u8]) -> Result<RawResponse, ProviderError> {
+    serde_json::from_slice::<RawResponse>(body)
+        .map_err(|_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"))
+}
+
+fn collect_page(
+    response: RawResponse,
+    start_index: usize,
+    limit: usize,
+) -> (Vec<SearchRelease>, Option<u64>) {
+    let RawResponse { torrents, next } = response;
+    let mut releases = Vec::new();
+    for raw in torrents {
+        if start_index.saturating_add(releases.len()) >= limit {
+            break;
+        }
+        let Ok(item) = serde_json::from_value::<RawItem>(raw) else {
+            continue;
+        };
+        let index = start_index.saturating_add(releases.len());
+        if let Some(release) = validate_item(&item, index) {
+            releases.push(release);
+        }
     }
+    (releases, next)
+}
+
+/// Parses one Torrents-CSV search response body into validated releases.
+///
+/// Production pagination uses [`decode_page`] and [`collect_page`] directly;
+/// this single-page wrapper exists for fuzz targets and unit tests.
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) fn parse_search_body(
+    body: &[u8],
+    limit: u32,
+) -> Result<Vec<SearchRelease>, ProviderError> {
+    let response = decode_page(body)?;
+    let limit = usize::try_from(limit.clamp(1, MAX_QUERY_LIMIT)).unwrap_or(usize::MAX);
+    let (releases, _next) = collect_page(response, 0, limit);
+    Ok(releases)
+}
+
+/// Validates one Torrents-CSV item against the release bounds.
+pub(crate) fn validate_item(item: &RawItem, index: usize) -> Option<SearchRelease> {
+    let info_hash = parse_optional_info_hash(item.infohash.as_deref())
+        .ok()
+        .flatten()?;
+    let title = sanitize_text(item.name.as_deref()?, crate::MAX_TITLE_CHARS)?;
+    let size_bytes = parse_optional_size_i64(item.size_bytes).ok()?;
+    let magnet = build_magnet(info_hash, &title)?;
+    let published_unix_secs = item.created_unix.filter(|value| *value >= 0);
+    Some(SearchRelease {
+        provider: ProviderId::TorrentsCsv,
+        result_id: format!("tcsv-{index}"),
+        title,
+        info_hash: Some(info_hash),
+        size_bytes,
+        seeders: item.seeders.and_then(clamp_count),
+        leechers: item.leechers.and_then(clamp_count),
+        category_ids: Vec::new(),
+        source_label: Some("Torrents-CSV".to_owned()),
+        published_unix_secs,
+        source: ReleaseSource::Magnet(magnet),
+    })
 }
 
 fn build_magnet(info_hash: swarm_domain::InfoHash, title: &str) -> Option<MagnetLink> {
@@ -266,27 +307,17 @@ impl SearchProvider for TorrentsCsvProvider {
         let normalized = normalize_query(&query).ok_or_else(|| {
             ProviderError::new(ProviderErrorKind::InvalidQuery, "query_too_short")
         })?;
-        let limit = request.limit.clamp(1, MAX_QUERY_LIMIT) as usize;
+        let limit = usize::try_from(request.limit.clamp(1, MAX_QUERY_LIMIT)).unwrap_or(usize::MAX);
         let mut releases = Vec::new();
         let mut after: Option<u64> = None;
         for _page in 0..MAX_PAGES {
             let response = self.fetch_page(&normalized, after, cancel).await?;
-            for raw in response.torrents {
-                if releases.len() >= limit {
-                    break;
-                }
-                let Ok(item) = serde_json::from_value::<RawItem>(raw) else {
-                    continue;
-                };
-                let index = releases.len();
-                if let Some(release) = Self::validate_item(&item, index) {
-                    releases.push(release);
-                }
-            }
+            let (page, next) = collect_page(response, releases.len(), limit);
+            releases.extend(page);
             if releases.len() >= limit {
                 break;
             }
-            match response.next {
+            match next {
                 Some(next) if Some(next) != after => after = Some(next),
                 _ => break,
             }
@@ -590,5 +621,46 @@ mod tests {
             .expect_err("cancelled");
         assert_eq!(error.reason, "cancelled");
         server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_oversized_and_oversized_field_input() {
+        let oversized = "a".repeat(MAX_PROVIDER_RESPONSE_BYTES.saturating_add(1));
+        let server = StubServer::start(move |_| StubResponse::json(200, oversized.clone())).await;
+        let provider = provider_for(&server);
+        let cancel = CancellationToken::new();
+        let error = provider
+            .search(request("legal", 10), &cancel)
+            .await
+            .expect_err("oversized body");
+        assert_eq!(error.reason, "response_too_large");
+        server.stop().await;
+
+        let error = parse_search_body(b"not-json", 10).expect_err("malformed json");
+        assert_eq!(error.reason, "invalid_response");
+
+        let long_title = "T".repeat(crate::MAX_TITLE_CHARS.saturating_add(200));
+        let body = serde_json::json!({
+            "torrents": [
+                {
+                    "infohash": "1111111111111111111111111111111111111111",
+                    "name": long_title,
+                    "size_bytes": 10
+                },
+                {
+                    "infohash": "2222222222222222222222222222222222222222",
+                    "name": "Second",
+                    "size_bytes": 10
+                }
+            ],
+            "next": null
+        });
+        let releases =
+            parse_search_body(body.to_string().as_bytes(), 1).expect("parse capped page");
+        assert_eq!(releases.len(), 1);
+        assert_eq!(
+            releases.first().expect("release").title.chars().count(),
+            crate::MAX_TITLE_CHARS
+        );
     }
 }

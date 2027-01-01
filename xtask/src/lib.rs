@@ -7,4 +7,5 @@
 #![forbid(unsafe_code)]
 
 pub mod hygiene;
+pub mod policy;
 pub mod secrets;

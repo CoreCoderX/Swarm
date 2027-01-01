@@ -1,0 +1,70 @@
+name: Nightly fuzz
+
+on:
+  schedule:
+    # Full-depth fuzz run for every target (AGENTS.md §5.3, T9.1).
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+# Least privilege: fuzzing only reads the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          [
+            magnet_parse,
+            torrent_bencode,
+            path_sanitize,
+            subtitle_convert,
+            prowlarr_response,
+            torznab_response,
+            torrents_csv_response,
+            internet_archive_response,
+            http_range,
+          ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install nightly Rust toolchain for cargo-fuzz
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "nightly-2026-12-01"
+
+      - name: Install cargo-fuzz
+        env:
+          # Overrides rust-toolchain.toml (1.99.0) for this job only.
+          RUSTUP_TOOLCHAIN: "nightly-2026-12-01"
+        run: cargo install cargo-fuzz --version =0.13.2 --locked
+
+      - name: Fetch pinned fuzz dependencies
+        env:
+          RUSTUP_TOOLCHAIN: "nightly-2026-12-01"
+        run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
+
+      - name: Run ${{ matrix.target }} fuzz target (3600 s)
+        working-directory: fuzz
+        env:
+          RUSTUP_TOOLCHAIN: "nightly-2026-12-01"
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=3600 -rss_limit_mb=2048 -timeout=10
+
+      - name: Upload fuzz artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 14

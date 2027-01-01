@@ -15,6 +15,9 @@ default = []
 testing = []
 # Builds the manual live provider check binary. Never used by automated tests.
 live-check = []
+# Exposes pure response parsers for the out-of-tree fuzzing workspace. Never
+# enabled in production builds.
+fuzzing = []
 
 [[bin]]
 name = "live_search_check"

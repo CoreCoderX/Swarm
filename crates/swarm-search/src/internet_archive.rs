@@ -161,63 +161,6 @@ impl InternetArchiveProvider {
         Ok(url)
     }
 
-    fn torrent_url(&self, identifier: &str) -> Result<Url, ProviderError> {
-        let mut url = self.base.clone();
-        url.set_path(&format!(
-            "/download/{identifier}/{identifier}_archive.torrent"
-        ));
-        url.set_query(None);
-        url.set_fragment(None);
-        ensure_url_allowed(&self.policy, &url, self.allow_private_for_tests)?;
-        Ok(url)
-    }
-
-    fn validate_doc(&self, doc: &Value, index: usize) -> Option<SearchRelease> {
-        let object = doc.as_object()?;
-        let identifier = object.get("identifier")?.as_str()?;
-        if !is_valid_identifier(identifier) {
-            return None;
-        }
-        let title = match object.get("title") {
-            Some(Value::String(title)) => title.clone(),
-            Some(Value::Array(parts)) => {
-                let strings: Vec<&str> = parts.iter().filter_map(Value::as_str).collect();
-                if strings.is_empty() {
-                    return None;
-                }
-                strings.join(" ")
-            }
-            _ => return None,
-        };
-        let title = sanitize_text(&title, crate::MAX_TITLE_CHARS)?;
-        let size_bytes = match object.get("item_size") {
-            None | Some(Value::Null) => None,
-            Some(Value::Number(number)) => {
-                let value = number.as_i64()?;
-                Some(parse_size_i64(value).ok()?)
-            }
-            Some(_) => return None,
-        };
-        let source_label = object
-            .get("mediatype")
-            .and_then(Value::as_str)
-            .and_then(|kind| sanitize_text(kind, crate::MAX_SOURCE_LABEL_CHARS));
-        let torrent_url = self.torrent_url(identifier).ok()?;
-        Some(SearchRelease {
-            provider: ProviderId::InternetArchive,
-            result_id: format!("ia-{index}"),
-            title,
-            info_hash: None,
-            size_bytes,
-            seeders: None,
-            leechers: None,
-            category_ids: Vec::new(),
-            source_label,
-            published_unix_secs: None,
-            source: ReleaseSource::TorrentUrl(torrent_url),
-        })
-    }
-
     async fn run_search(
         &self,
         request: ProviderSearchRequest,
@@ -273,26 +216,95 @@ impl InternetArchiveProvider {
                 "invalid_content_type",
             ));
         }
-        let parsed: RawResponse = serde_json::from_slice(&response.body)
-            .map_err(|_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"))?;
-        let mut seen = HashSet::new();
-        let mut releases = Vec::new();
-        for (index, doc) in parsed.response.docs.iter().enumerate() {
-            if releases.len() >= usize::try_from(rows).unwrap_or(usize::MAX) {
-                break;
-            }
-            if let Some(release) = self.validate_doc(doc, index)
-                && seen.insert(release.result_id.clone())
-            {
-                releases.push(release);
-            }
-        }
+        let releases = parse_search_body(&self.base, &response.body, rows)?;
         log_outcome(ProviderId::InternetArchive, "search", "ok");
         Ok(ProviderSearchResult {
             releases,
             degraded: Vec::new(),
         })
     }
+}
+
+/// Builds the same-origin Archive `.torrent` URL for a validated identifier.
+pub(crate) fn archive_torrent_url(base: &Url, identifier: &str) -> Url {
+    let mut url = base.clone();
+    url.set_path(&format!(
+        "/download/{identifier}/{identifier}_archive.torrent"
+    ));
+    url.set_query(None);
+    url.set_fragment(None);
+    url
+}
+
+/// Parses an Internet Archive `advancedsearch.php` JSON body into releases.
+pub(crate) fn parse_search_body(
+    base: &Url,
+    body: &[u8],
+    rows: u32,
+) -> Result<Vec<SearchRelease>, ProviderError> {
+    let parsed: RawResponse = serde_json::from_slice(body)
+        .map_err(|_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"))?;
+    let rows = rows.clamp(1, MAX_ROWS);
+    let mut seen = HashSet::new();
+    let mut releases = Vec::new();
+    for (index, doc) in parsed.response.docs.iter().enumerate() {
+        if releases.len() >= usize::try_from(rows).unwrap_or(usize::MAX) {
+            break;
+        }
+        if let Some(release) = validate_doc(base, doc, index)
+            && seen.insert(release.result_id.clone())
+        {
+            releases.push(release);
+        }
+    }
+    Ok(releases)
+}
+
+/// Validates one Internet Archive search document against the release bounds.
+pub(crate) fn validate_doc(base: &Url, doc: &Value, index: usize) -> Option<SearchRelease> {
+    let object = doc.as_object()?;
+    let identifier = object.get("identifier")?.as_str()?;
+    if !is_valid_identifier(identifier) {
+        return None;
+    }
+    let title = match object.get("title") {
+        Some(Value::String(title)) => title.clone(),
+        Some(Value::Array(parts)) => {
+            let strings: Vec<&str> = parts.iter().filter_map(Value::as_str).collect();
+            if strings.is_empty() {
+                return None;
+            }
+            strings.join(" ")
+        }
+        _ => return None,
+    };
+    let title = sanitize_text(&title, crate::MAX_TITLE_CHARS)?;
+    let size_bytes = match object.get("item_size") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => {
+            let value = number.as_i64()?;
+            Some(parse_size_i64(value).ok()?)
+        }
+        Some(_) => return None,
+    };
+    let source_label = object
+        .get("mediatype")
+        .and_then(Value::as_str)
+        .and_then(|kind| sanitize_text(kind, crate::MAX_SOURCE_LABEL_CHARS));
+    let torrent_url = archive_torrent_url(base, identifier);
+    Some(SearchRelease {
+        provider: ProviderId::InternetArchive,
+        result_id: format!("ia-{index}"),
+        title,
+        info_hash: None,
+        size_bytes,
+        seeders: None,
+        leechers: None,
+        category_ids: Vec::new(),
+        source_label,
+        published_unix_secs: None,
+        source: ReleaseSource::TorrentUrl(torrent_url),
+    })
 }
 
 #[async_trait]
@@ -571,11 +583,10 @@ mod tests {
             category_ids: Vec::new(),
             source_label: None,
             published_unix_secs: None,
-            source: ReleaseSource::TorrentUrl(
-                provider
-                    .torrent_url("vietnam-travel-guide_202101")
-                    .expect("url"),
-            ),
+            source: ReleaseSource::TorrentUrl(archive_torrent_url(
+                &provider.base,
+                "vietnam-travel-guide_202101",
+            )),
         };
         let download = provider
             .download(&release, &cancel)
@@ -602,7 +613,7 @@ mod tests {
         })
         .await;
         let provider = provider_for(&server);
-        release.source = ReleaseSource::TorrentUrl(provider.torrent_url("item").expect("url"));
+        release.source = ReleaseSource::TorrentUrl(archive_torrent_url(&provider.base, "item"));
         let error = provider
             .download(&release, &cancel)
             .await
@@ -616,7 +627,7 @@ mod tests {
         })
         .await;
         let provider = provider_for(&server);
-        release.source = ReleaseSource::TorrentUrl(provider.torrent_url("item").expect("url"));
+        release.source = ReleaseSource::TorrentUrl(archive_torrent_url(&provider.base, "item"));
         let error = provider
             .download(&release, &cancel)
             .await
@@ -648,5 +659,40 @@ mod tests {
             .expect_err("bad json");
         assert_eq!(error.reason, "invalid_response");
         server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_oversized_and_oversized_field_input() {
+        let oversized = "a".repeat(MAX_PROVIDER_RESPONSE_BYTES.saturating_add(1));
+        let server = StubServer::start(move |_| StubResponse::json(200, oversized.clone())).await;
+        let provider = provider_for(&server);
+        let cancel = CancellationToken::new();
+        let error = provider
+            .search(request("legal", 5), &cancel)
+            .await
+            .expect_err("oversized body");
+        assert_eq!(error.reason, "response_too_large");
+        server.stop().await;
+
+        let base = Url::parse("https://archive.org/").expect("base");
+        let error = parse_search_body(&base, b"not-json", 5).expect_err("malformed json");
+        assert_eq!(error.reason, "invalid_response");
+
+        let long_title = "T".repeat(crate::MAX_TITLE_CHARS.saturating_add(200));
+        let body = serde_json::json!({
+            "response": {
+                "docs": [
+                    {"identifier": "oversized-title", "title": long_title, "item_size": 1},
+                    {"identifier": "valid-second", "title": "Second", "item_size": 1}
+                ]
+            }
+        });
+        let releases =
+            parse_search_body(&base, body.to_string().as_bytes(), 1).expect("parse capped rows");
+        assert_eq!(releases.len(), 1);
+        assert_eq!(
+            releases.first().expect("release").title.chars().count(),
+            crate::MAX_TITLE_CHARS
+        );
     }
 }

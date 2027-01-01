@@ -592,91 +592,102 @@ impl ProwlarrProvider {
                 cancel,
             )
             .await?;
-        let raw: Vec<Value> = serde_json::from_slice(&response.body)
-            .map_err(|_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"))?;
-        let mut releases = Vec::new();
-        for raw_item in &raw {
-            let Some(object) = raw_item.as_object() else {
-                continue;
-            };
-            let index = releases.len();
-            if let Some(release) = self.validate_release(object, index) {
-                releases.push(release);
-            }
-        }
-        Ok(releases)
+        parse_search_body(&self.base, &response.body)
     }
+}
 
-    fn validate_release(&self, object: &Map<String, Value>, index: usize) -> Option<SearchRelease> {
-        let title = sanitize_text(object.get("title")?.as_str()?, crate::MAX_TITLE_CHARS)?;
-        let protocol = object.get("protocol")?.as_str()?;
-        if !protocol.eq_ignore_ascii_case("torrent") {
-            return None;
+/// Parses and validates a Prowlarr `/api/v1/search` JSON response body.
+pub(crate) fn parse_search_body(
+    base: &Url,
+    body: &[u8],
+) -> Result<Vec<SearchRelease>, ProviderError> {
+    let raw: Vec<Value> = serde_json::from_slice(body)
+        .map_err(|_| ProviderError::new(ProviderErrorKind::Failed, "invalid_response"))?;
+    let mut releases = Vec::new();
+    for raw_item in &raw {
+        let Some(object) = raw_item.as_object() else {
+            continue;
+        };
+        let index = releases.len();
+        if let Some(release) = validate_release(base, object, index) {
+            releases.push(release);
         }
-        let info_hash = match optional_string(object, "infoHash") {
-            Ok(value) => parse_optional_info_hash(value).ok()?,
-            Err(()) => return None,
-        };
-        let size_bytes = match object.get("size") {
-            None | Some(Value::Null) => None,
-            Some(Value::Number(number)) => {
-                let value = number.as_i64()?;
-                parse_optional_size_i64(Some(value)).ok()?
-            }
-            Some(_) => return None,
-        };
-        let seeders = optional_count(object, "seeders").ok()?;
-        let leechers = optional_count(object, "leechers").ok()?;
-        let source_label = match optional_string(object, "indexer") {
-            Ok(value) => {
-                value.and_then(|label| sanitize_text(label, crate::MAX_SOURCE_LABEL_CHARS))
-            }
-            Err(()) => return None,
-        };
-        let published_unix_secs = match optional_string(object, "publishDate") {
-            Ok(value) => value.and_then(parse_rfc3339_unix),
-            Err(()) => return None,
-        };
-        let category_ids = parse_categories(object.get("categories"));
-
-        let Ok(download_url) = optional_string(object, "downloadUrl") else {
-            return None;
-        };
-        let Ok(magnet_url) = optional_string(object, "magnetUrl") else {
-            return None;
-        };
-        let mut parsed_download = None;
-        let mut parsed_magnet = None;
-        if let Some(raw) = download_url {
-            parsed_download = Some(parse_result_url(raw, &self.base).ok()?);
-        }
-        if let Some(raw) = magnet_url {
-            parsed_magnet = Some(parse_result_url(raw, &self.base).ok()?);
-        }
-        let source = choose_source(parsed_download, parsed_magnet)?;
-        let info_hash = match &source {
-            ReleaseSource::Magnet(link) => {
-                if info_hash.is_some_and(|hash| hash != link.info_hash()) {
-                    return None;
-                }
-                Some(link.info_hash())
-            }
-            _ => info_hash,
-        };
-        Some(SearchRelease {
-            provider: ProviderId::Prowlarr,
-            result_id: format!("prowlarr-{index}"),
-            title,
-            info_hash,
-            size_bytes,
-            seeders,
-            leechers,
-            category_ids,
-            source_label,
-            published_unix_secs,
-            source,
-        })
     }
+    Ok(releases)
+}
+
+/// Validates one Prowlarr search result object against the configured origin.
+pub(crate) fn validate_release(
+    base: &Url,
+    object: &Map<String, Value>,
+    index: usize,
+) -> Option<SearchRelease> {
+    let title = sanitize_text(object.get("title")?.as_str()?, crate::MAX_TITLE_CHARS)?;
+    let protocol = object.get("protocol")?.as_str()?;
+    if !protocol.eq_ignore_ascii_case("torrent") {
+        return None;
+    }
+    let info_hash = match optional_string(object, "infoHash") {
+        Ok(value) => parse_optional_info_hash(value).ok()?,
+        Err(()) => return None,
+    };
+    let size_bytes = match object.get("size") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => {
+            let value = number.as_i64()?;
+            parse_optional_size_i64(Some(value)).ok()?
+        }
+        Some(_) => return None,
+    };
+    let seeders = optional_count(object, "seeders").ok()?;
+    let leechers = optional_count(object, "leechers").ok()?;
+    let source_label = match optional_string(object, "indexer") {
+        Ok(value) => value.and_then(|label| sanitize_text(label, crate::MAX_SOURCE_LABEL_CHARS)),
+        Err(()) => return None,
+    };
+    let published_unix_secs = match optional_string(object, "publishDate") {
+        Ok(value) => value.and_then(parse_rfc3339_unix),
+        Err(()) => return None,
+    };
+    let category_ids = parse_categories(object.get("categories"));
+
+    let Ok(download_url) = optional_string(object, "downloadUrl") else {
+        return None;
+    };
+    let Ok(magnet_url) = optional_string(object, "magnetUrl") else {
+        return None;
+    };
+    let mut parsed_download = None;
+    let mut parsed_magnet = None;
+    if let Some(raw) = download_url {
+        parsed_download = Some(parse_result_url(raw, base).ok()?);
+    }
+    if let Some(raw) = magnet_url {
+        parsed_magnet = Some(parse_result_url(raw, base).ok()?);
+    }
+    let source = choose_source(parsed_download, parsed_magnet)?;
+    let info_hash = match &source {
+        ReleaseSource::Magnet(link) => {
+            if info_hash.is_some_and(|hash| hash != link.info_hash()) {
+                return None;
+            }
+            Some(link.info_hash())
+        }
+        _ => info_hash,
+    };
+    Some(SearchRelease {
+        provider: ProviderId::Prowlarr,
+        result_id: format!("prowlarr-{index}"),
+        title,
+        info_hash,
+        size_bytes,
+        seeders,
+        leechers,
+        category_ids,
+        source_label,
+        published_unix_secs,
+        source,
+    })
 }
 
 fn optional_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, ()> {
@@ -1733,5 +1744,50 @@ mod tests {
             assert!(!error.to_string().contains(TEST_KEY));
             server.stop().await;
         }
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_oversized_and_oversized_field_input() {
+        let oversized = "a".repeat(MAX_PROVIDER_RESPONSE_BYTES.saturating_add(1));
+        let server = StubServer::start(move |_| StubResponse::json(200, oversized.clone())).await;
+        let provider = provider_for(&server);
+        let cancel = CancellationToken::new();
+        let error = provider
+            .search(request("legal", 10), &cancel)
+            .await
+            .expect_err("oversized body");
+        assert_eq!(error.reason, "response_too_large");
+        server.stop().await;
+
+        let base = Url::parse("https://prowlarr.invalid/").expect("base");
+        let error = parse_search_body(&base, b"not-json").expect_err("malformed json");
+        assert_eq!(error.reason, "invalid_response");
+
+        let long_url = format!(
+            "https://prowlarr.invalid/download/1?link={}",
+            "a".repeat(MAX_RESULT_URL_BYTES)
+        );
+        let oversized_url = serde_json::json!([{
+            "title": "Valid Title",
+            "protocol": "torrent",
+            "downloadUrl": long_url,
+        }]);
+        let releases = parse_search_body(&base, oversized_url.to_string().as_bytes())
+            .expect("parse oversized url");
+        assert_eq!(releases.len(), 0);
+
+        let long_title = "T".repeat(crate::MAX_TITLE_CHARS.saturating_add(200));
+        let oversized_title = serde_json::json!([{
+            "title": long_title,
+            "protocol": "torrent",
+            "downloadUrl": "https://prowlarr.invalid/download/1",
+        }]);
+        let releases = parse_search_body(&base, oversized_title.to_string().as_bytes())
+            .expect("parse oversized title");
+        assert_eq!(releases.len(), 1);
+        assert_eq!(
+            releases.first().expect("release").title.chars().count(),
+            crate::MAX_TITLE_CHARS
+        );
     }
 }
