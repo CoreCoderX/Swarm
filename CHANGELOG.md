@@ -445,6 +445,16 @@ licenses-check` in `just check`/CI; added the in-app Settings -> About
 
 ### Fixed
 
+- Phase 7 CI stabilization after fail-closed low-storage startup and the first
+  emulator smoke run: `swarm-cli` now sets
+  `MobileConditions::unrestricted()` after starting the core in both the
+  persistent CLI and the `scenario` harness, so desktop CLI transfers are not
+  held paused by the core's fail-closed unknown-storage gate; and
+  `scripts/android-smoke.mjs` waits for ActivityManager to finish handling
+  `dev.swarm.client` process death (its process record is removed) before
+  relaunching, closing a race where a launch issued during death cleanup
+  started a process with no resumed activity. Local `scenario` tests passed;
+  CI verification is pending at commit time.
 - `MagnetLink::to_uri()` now emits the canonical percent-encoded
   `magnet:?xt=urn%3Atbih%3A<hash>` form instead of the non-canonical
   unescaped URN, matching the round-trip parser contract and external-source

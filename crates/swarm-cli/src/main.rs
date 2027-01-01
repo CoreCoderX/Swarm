@@ -28,8 +28,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarm_core::{
-    AddTorrentRequest, Core, CoreError, CoreEvent, CoreOptions, QueueLimits, SpeedLimits,
-    SystemClock,
+    AddTorrentRequest, Core, CoreError, CoreEvent, CoreOptions, MobileConditions, QueueLimits,
+    SpeedLimits, SystemClock,
 };
 use swarm_domain::{InfoHash, MagnetLink, Rate, TorrentState};
 use swarm_engine::testing::{
@@ -448,13 +448,26 @@ async fn open_core(state_dir: &Path) -> Result<Core, CliError> {
     let engine: Arc<dyn TorrentEngine> = Arc::new(engine);
     let store: Arc<dyn Store> = Arc::new(store);
     let clock = Arc::new(SystemClock::new());
-    match Core::start(engine.clone(), store, clock, CoreOptions::default()).await {
-        Ok((core, _report)) => Ok(core),
-        Err(error) => {
-            drop(engine.shutdown().await);
-            Err(CliError::Core(error))
-        }
+    let (core, _report) =
+        match Core::start(engine.clone(), store, clock, CoreOptions::default()).await {
+            Ok(started) => started,
+            Err(error) => {
+                drop(engine.shutdown().await);
+                return Err(CliError::Core(error));
+            }
+        };
+    // The CLI is a desktop harness: no mobile transfer restrictions apply, and
+    // the core's fail-closed initial conditions would otherwise keep every
+    // torrent paused on unknown storage.
+    if let Err(error) = core
+        .set_transfer_conditions(MobileConditions::unrestricted())
+        .await
+    {
+        drop(core.shutdown().await);
+        drop(engine.shutdown().await);
+        return Err(CliError::Core(error));
     }
+    Ok(core)
 }
 
 async fn run_command(state: Option<PathBuf>, command: Command) -> Result<(), CliError> {
@@ -731,6 +744,14 @@ async fn scenario_with_seeder(
                 return Err(CliError::Core(error));
             }
         };
+    if let Err(error) = core
+        .set_transfer_conditions(MobileConditions::unrestricted())
+        .await
+    {
+        drop(core.shutdown().await);
+        drop(engine.shutdown().await);
+        return Err(CliError::Core(error));
+    }
     let outcome = scenario_work(&core, seed_dir, created, &download_root).await;
     let shutdown = core.shutdown().await;
     match outcome {

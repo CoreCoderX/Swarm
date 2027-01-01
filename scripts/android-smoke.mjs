@@ -192,6 +192,13 @@ function pidOf(adb) {
   return result.output.trim().split(/\s+/)[0] ?? "";
 }
 
+function hasProcessRecord(adb) {
+  const output = adb.shell("dumpsys activity processes", { timeout: 30_000 }).output;
+  return output
+    .split(/\r?\n/)
+    .some((line) => line.includes("ProcessRecord{") && line.includes(`${packageName}/`));
+}
+
 function resumedLine(adb) {
   const output = adb.shell("dumpsys activity activities", { timeout: 30_000 }).output;
   for (const line of output.split(/\r?\n/)) {
@@ -214,6 +221,15 @@ function waitForResumed(adb, context) {
 
 function waitForStopped(adb, context) {
   waitFor(`${context}: ${packageName} process to exit`, () => pidOf(adb) === "", 20_000);
+  // The kernel removes the pid before ActivityManager finishes handling the
+  // death and removing the old process/activity records. Launching in that
+  // window can start a fresh process whose activity is torn down by the
+  // pending death cleanup, leaving no resumed activity.
+  waitFor(
+    `${context}: ActivityManager to finish handling ${packageName} process death`,
+    () => !hasProcessRecord(adb),
+    20_000,
+  );
 }
 
 function assertNoCrash(adb, context) {

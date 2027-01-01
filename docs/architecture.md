@@ -1625,9 +1625,13 @@ IDLE`, wait past the controller refresh, `unforce`, `dumpsys battery
 reset`). Each phase asserts the activity is resumed, the process is alive,
   and logcat contains no `FATAL EXCEPTION`/ANR for `dev.swarm.client`; the
   script restores Doze and battery state in a `finally` block and fails with a
-  clear message on timeout or unexpected `am start` output. It is destructive
-  (clears app data, toggles battery/Doze state) and requires a debuggable APK
-  for `run-as`.
+  clear message on timeout or unexpected `am start` output. After
+  `am force-stop` and after the `kill -9` process-death probe, the script waits
+  until both `pidof` is empty and ActivityManager has removed the
+  `dev.swarm.client` `ProcessRecord` before launching again, so a launch cannot
+  race pending process-death cleanup and leave a new process without a resumed
+  activity. It is destructive (clears app data, toggles battery/Doze state)
+  and requires a debuggable APK for `run-as`.
 - **CI:** the `android` job in `.github/workflows/ci.yml`, after building and
   verifying the x86_64 debug APK, installs the SDK `emulator` package and
   `system-images;android-36;google_apis;x86_64` with `sdkmanager`, enables KVM

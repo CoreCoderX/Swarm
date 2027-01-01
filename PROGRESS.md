@@ -3336,3 +3336,36 @@ delete older entries. Format follows `AGENT.md` §0.5.
 - Commit: this commit.
 - Next: wait for the owner; no further Phase 7 or T7.4 work until the user
   lifts the block.
+
+## 2027-01-01 10:58 - Phase 7 CI stabilization: CLI mobile gate and emulator smoke race
+
+- Last job done: triaged PR #8 CI run `53092773401` on `5fd798a`. All three
+  `check` jobs failed only `swarm-cli` scenario: after T7.3 slice (c) made the
+  core fail closed on unknown storage, the CLI never set known mobile
+  conditions, so the scenario torrent stayed paused and hit its 60 s timeout.
+  The `android` job built the APK but failed the smoke process-death step:
+  `kill -9` removed the pid while ActivityManager was still cleaning up the old
+  activity, and the immediate launcher intent started a process that was left
+  frozen with no resumed activity. The `android-size` job and the other jobs
+  passed.
+- Fix: `crates/swarm-cli/src/main.rs` now calls
+  `set_transfer_conditions(MobileConditions::unrestricted())` after
+  `Core::start` in both `open_core` and `scenario_with_seeder` (desktop CLI
+  harness has no mobile restrictions). `scripts/android-smoke.mjs` now waits
+  for the `dev.swarm.client` `ProcessRecord` to disappear from `dumpsys
+  activity processes` after `pidof` is empty (shared by force-stop and the
+  process-death `kill -9`) before launching again. Updated architecture 21.4
+  and changelog.
+- Files: `crates/swarm-cli/src/main.rs`, `scripts/android-smoke.mjs`,
+  `docs/architecture.md`, `CHANGELOG.md`, `PROGRESS.md`.
+- Verified: `cargo fmt --all -- --check`; `cargo test -p swarm-cli --test
+  scenario -j 2` (3 passed, including the local scenario completion);
+  `node --check`, `node scripts/android-smoke.mjs --help`, Prettier and ESLint
+  on the smoke script.
+- Not verified: GitHub Actions re-run on the pushed commit (CI pending at
+  commit time); local Android rebuild/smoke re-run.
+- Sources: CI run `53092773401` logs and `android-smoke-diagnostics` artifact;
+  `crates/swarm-cli/src/main.rs`; `scripts/android-smoke.mjs`.
+- Commit: this commit.
+- Next: push to `phase/7-android`, wait for all PR #8 CI jobs to pass, then
+  record the Phase 7 gate decision.
